@@ -14,23 +14,26 @@ import java.nio.ByteBuffer
  * The planes are uploaded unconverted because some drivers turn video into RGB
  * with the wrong colour matrix. The compositor converts them instead.
  */
-class VideoReader(path: String) : AutoCloseable {
+class VideoReader(path: String) : Picture, AutoCloseable {
     /** Y, U and V. */
-    val textures = IntArray(3)
+    override val textures = IntArray(3)
 
     /** Column-major matrix from stored YUV to RGB, and the value to subtract first. */
-    var yuvToRgb = FloatArray(9)
+    override var yuvToRgb = FloatArray(9)
         private set
-    var yuvOffset = FloatArray(3)
+    override var yuvOffset = FloatArray(3)
         private set
 
     /** Visible part of the picture: left, top, width, height, from 0 to 1. */
-    var crop = floatArrayOf(0f, 0f, 1f, 1f)
+    override var crop = floatArrayOf(0f, 0f, 1f, 1f)
         private set
-    var codedWidth = 0
+    override var codedWidth = 0
         private set
-    var codedHeight = 0
+    override var codedHeight = 0
         private set
+
+    override val rotation: Int
+    override val isRgb = false
 
     private val extractor = MediaExtractor()
     private val codec: MediaCodec
@@ -54,6 +57,7 @@ class VideoReader(path: String) : AutoCloseable {
         } ?: throw IllegalArgumentException("No video in $path")
         extractor.selectTrack(track)
         trackFormat = extractor.getTrackFormat(track)
+        rotation = trackFormat.getInteger(MediaFormat.KEY_ROTATION, 0)
 
         GLES30.glGenTextures(3, textures, 0)
         for (id in textures) {
@@ -153,7 +157,7 @@ class VideoReader(path: String) : AutoCloseable {
     /** Uses the file's colour tags. Untagged video follows the usual convention by size. */
     private fun setColor(output: MediaFormat, visibleHeight: Int) {
         fun tag(key: String) = trackFormat.getInteger(key, output.getInteger(key, 0))
-        val (kr, kb) = when (tag(MediaFormat.KEY_COLOR_STANDARD)) {
+        val (kr, kb) = when (matrixOf(tag(MediaFormat.KEY_COLOR_STANDARD))) {
             MediaFormat.COLOR_STANDARD_BT709 -> 0.2126f to 0.0722f
             MediaFormat.COLOR_STANDARD_BT2020 -> 0.2627f to 0.0593f
             MediaFormat.COLOR_STANDARD_BT601_PAL,
@@ -172,6 +176,19 @@ class VideoReader(path: String) : AutoCloseable {
             2 * (1 - kr) * c, -2 * kr * (1 - kr) / kg * c, 0f,
         )
     }
+
+    /**
+     * Files that state only part of their colour information get an internal
+     * Android code, 64 + primaries + 7 * matrix, instead of a public constant.
+     */
+    private fun matrixOf(standard: Int): Int =
+        if (standard !in 64 until 64 + 49) standard
+        else when ((standard - 64) / 7) {
+            1 -> MediaFormat.COLOR_STANDARD_BT709
+            2, 3 -> MediaFormat.COLOR_STANDARD_BT601_NTSC
+            5, 6 -> MediaFormat.COLOR_STANDARD_BT2020
+            else -> 0
+        }
 
     private fun restartAt(timeUs: Long) {
         codec.flush()

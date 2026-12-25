@@ -31,7 +31,7 @@ class ExportTest {
                 VideoReader(clip("b_sdr.mp4")).use { b ->
                     Compositor(1920, 1080).use { compositor ->
                         val out = File(files, "export.mp4").path
-                        VideoWriter(out, 1920, 1080, 30, 40_000_000).use { writer ->
+                        MediaWriter(out, 1920, 1080, 30f, 40_000_000, hasAudio = false).use { writer ->
                             val window = gl.createWindow(writer.surface)
                             gl.makeCurrent(window)
                             for (i in 0 until frames) {
@@ -51,7 +51,7 @@ class ExportTest {
                                 gl.present(window, i * 1_000_000_000L / 30)
                                 writer.drain()
                             }
-                            writer.finish()
+                            writer.finish(0)
                             gl.destroyWindow(window)
                         }
                     }

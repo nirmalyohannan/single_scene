@@ -66,20 +66,23 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
     }
 
     /** Draws on top of what is already there. */
-    fun draw(video: VideoReader, look: LayerLook) {
+    fun draw(picture: Picture, look: LayerLook) {
         GLES30.glUseProgram(layerProgram)
         fun at(name: String) = GLES30.glGetUniformLocation(layerProgram, name)
         for ((i, name) in arrayOf("uY", "uU", "uV").withIndex()) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + i)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, video.textures[i])
+            // An RGB picture has one texture; the shader ignores the others.
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, picture.textures.getOrElse(i) { 0 })
             GLES30.glUniform1i(at(name), i)
         }
-        GLES30.glUniformMatrix3fv(at("uYuvToRgb"), 1, false, video.yuvToRgb, 0)
-        GLES30.glUniform3fv(at("uYuvOffset"), 1, video.yuvOffset, 0)
-        GLES30.glUniform4fv(at("uCrop"), 1, video.crop, 0)
+        GLES30.glUniformMatrix3fv(at("uYuvToRgb"), 1, false, picture.yuvToRgb, 0)
+        GLES30.glUniform3fv(at("uYuvOffset"), 1, picture.yuvOffset, 0)
+        GLES30.glUniform4fv(at("uCrop"), 1, picture.crop, 0)
         GLES30.glUniform2f(
-            at("uPixel"), 1f / video.codedWidth, 1f / video.codedHeight,
+            at("uPixel"), 1f / picture.codedWidth, 1f / picture.codedHeight,
         )
+        GLES30.glUniform1i(at("uIsRgb"), if (picture.isRgb) 1 else 0)
+        GLES30.glUniform1i(at("uTurns"), picture.rotation / 90)
         GLES30.glUniform4f(at("uRect"), look.left, look.top, look.width, look.height)
         GLES30.glUniform1f(at("uOpacity"), look.opacity)
         GLES30.glUniform1f(at("uGain"), look.gain)
@@ -117,17 +120,23 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
 layout(location = 0) in vec2 aCorner;
 uniform vec4 uRect;
 uniform vec4 uCrop;
+uniform int uTurns;
 out vec2 vTexture;
 void main() {
   vec2 p = uRect.xy + aCorner * uRect.zw;
   gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
-  vTexture = uCrop.xy + aCorner * uCrop.zw;
+  vec2 t = aCorner;
+  if (uTurns == 1) t = vec2(aCorner.y, 1.0 - aCorner.x);
+  if (uTurns == 2) t = 1.0 - aCorner;
+  if (uTurns == 3) t = vec2(1.0 - aCorner.y, aCorner.x);
+  vTexture = uCrop.xy + t * uCrop.zw;
 }"""
         const val LAYER_FRAGMENT = """#version 300 es
 precision highp float;
 uniform sampler2D uY;
 uniform sampler2D uU;
 uniform sampler2D uV;
+uniform bool uIsRgb;
 uniform mat3 uYuvToRgb;
 uniform vec3 uYuvOffset;
 uniform vec4 uCrop;
@@ -142,11 +151,13 @@ void main() {
   vec2 p = clamp(vTexture, uCrop.xy + uPixel * 0.5, uCrop.xy + uCrop.zw - uPixel * 0.5);
   // 4:2:0 chroma sits on the left luma sample, half a pixel from the middle.
   vec2 q = min(p + vec2(uPixel.x * 0.5, 0.0), uCrop.xy + uCrop.zw - uPixel);
+  vec4 rgb = texture(uY, p);
+  float alpha = uIsRgb ? rgb.a : 1.0;
   vec3 yuv = vec3(texture(uY, p).r, texture(uU, q).r, texture(uV, q).r);
-  vec3 c = uYuvToRgb * (yuv - uYuvOffset) * uGain;
+  vec3 c = (uIsRgb ? rgb.rgb : uYuvToRgb * (yuv - uYuvOffset)) * uGain;
   float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(vec3(luma), c, uSaturation);
-  color = vec4(c * uOpacity, uOpacity);
+  color = vec4(c * uOpacity, alpha * uOpacity);
 }"""
         const val OUTPUT_VERTEX = """#version 300 es
 layout(location = 0) in vec2 aCorner;
