@@ -1,0 +1,298 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:scene_core/scene_core.dart';
+
+import '../data/project_store.dart';
+import '../engine/media_engine.dart';
+
+/// Connects one open project to the engine, the storage and the screen.
+class EditorController extends ChangeNotifier {
+  EditorController(Project project, this._store, this._engine)
+    : editor = Editor(project),
+      _timelineId = project.timelines.first.id {
+    _subscriptions = [
+      _engine.positions.listen(_onPosition),
+      _engine.previewErrors.listen(_report),
+    ];
+  }
+
+  static const _previewShortSide = 540;
+
+  final Editor editor;
+  final ProjectStore _store;
+  final MediaEngine _engine;
+  final _messages = StreamController<String>.broadcast();
+  final _thumbnails = <(String, int), Future<Uint8List?>>{};
+  final _positions = <String, int>{};
+  late final List<StreamSubscription<Object?>> _subscriptions;
+
+  String _timelineId;
+  String? _selectedClipId;
+  (int, int)? _previewSize;
+  Timer? _saveTimer;
+  Future<void> _saving = Future.value();
+  Project? _saved;
+  var _playing = false;
+  var _importing = false;
+  var _active = false;
+  var _disposed = false;
+
+  /// Playhead in ticks. Separate from the rest because it changes constantly.
+  final position = ValueNotifier(0);
+  int? textureId;
+
+  /// Problems to show to the user.
+  Stream<String> get messages => _messages.stream;
+  Project get project => editor.project;
+  Timeline get timeline => project.timelineById(_timelineId);
+  bool get playing => _playing;
+  bool get importing => _importing;
+  Track get mainTrack =>
+      timeline.tracks.firstWhere((t) => t.kind == TrackKind.video);
+
+  (Track, Clip)? get selected {
+    for (final track in timeline.tracks) {
+      for (final clip in track.clips) {
+        if (clip.id == _selectedClipId) return (track, clip);
+      }
+    }
+    return null;
+  }
+
+  void _report(String message) {
+    if (!_disposed) _messages.add(message);
+  }
+
+  void _onPosition((int, bool) update) {
+    final (ticks, playing) = update;
+    if (playing || _playing) position.value = ticks;
+    if (_playing != playing) {
+      _playing = playing;
+      notifyListeners();
+    }
+  }
+
+  // Preview
+
+  /// Opens the preview. Call when the editor becomes visible.
+  Future<void> resume() async {
+    _active = true;
+    await _updatePreview();
+  }
+
+  /// Frees the decoders and the screen surface while in the background.
+  Future<void> suspend() async {
+    _active = false;
+    _playing = false;
+    _previewSize = null;
+    textureId = null;
+    await _engine.closePreview();
+    await flush();
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> _updatePreview() async {
+    if (!_active || _disposed) return;
+    final size = scaledSize(timeline, _previewShortSide);
+    if (size != _previewSize) {
+      _previewSize = size;
+      final id = await _engine.openPreview(size.$1, size.$2);
+      if (_disposed || !_active) return;
+      textureId = id;
+      notifyListeners();
+    }
+    await _engine.setScene(sceneOf(project, timeline));
+    if (!_playing) await _engine.seek(position.value);
+  }
+
+  void seek(int ticks) {
+    position.value = ticks.clamp(0, timeline.duration);
+    unawaited(_engine.seek(position.value));
+  }
+
+  void togglePlay() => unawaited(_playing ? _engine.pause() : _engine.play());
+
+  // Editing
+
+  /// Runs commands as one undo step. Problems are shown to the user.
+  EditResult? run(List<CommandCall> calls) {
+    try {
+      final result = editor.apply(calls);
+      _changed();
+      return result;
+    } on EditException catch (e) {
+      _report(e.message);
+      return null;
+    }
+  }
+
+  /// Runs a command on the open timeline.
+  EditResult? edit(String name, [Map<String, Object?> args = const {}]) => run([
+    CommandCall(name, {'timelineId': _timelineId, ...args}),
+  ]);
+
+  void undo() {
+    if (editor.undo()) _changed();
+  }
+
+  void redo() {
+    if (editor.redo()) _changed();
+  }
+
+  void _changed() {
+    if (!project.timelines.any((t) => t.id == _timelineId)) {
+      _timelineId = project.timelines.first.id;
+      position.value = _positions[_timelineId] ?? 0;
+    }
+    if (position.value > timeline.duration) position.value = timeline.duration;
+    if (selected == null) _selectedClipId = null;
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 400), flush);
+    notifyListeners();
+    unawaited(_updatePreview());
+  }
+
+  void select(String? clipId) {
+    _selectedClipId = clipId;
+    notifyListeners();
+  }
+
+  void openTimeline(String id) {
+    if (id == _timelineId) return;
+    _positions[_timelineId] = position.value;
+    _timelineId = id;
+    _selectedClipId = null;
+    position.value = (_positions[id] ?? 0).clamp(0, timeline.duration);
+    unawaited(_engine.pause());
+    notifyListeners();
+    unawaited(_updatePreview());
+  }
+
+  void addTimeline({required bool clone}) {
+    final result = clone
+        ? edit('timeline_clone')
+        : run([
+            CommandCall('timeline_create', {
+              'name': 'Timeline ${project.timelines.length + 1}',
+              'width': timeline.width,
+              'height': timeline.height,
+              'frameRate': timeline.frameRate.toJson(),
+            }),
+          ]);
+    if (result == null) return;
+    // A clone opens at the same moment as the original.
+    if (clone) _positions[result.createdIds.first] = position.value;
+    openTimeline(result.createdIds.first);
+  }
+
+  /// Cuts the selected clip, or the main clip, at the playhead.
+  void split() {
+    final at = position.value;
+    bool under(Clip c) => at > c.start && at < c.end;
+    final clip = selected?.$2 ?? mainTrack.clips.where(under).firstOrNull;
+    if (clip == null || !under(clip)) {
+      return _report('Move the playhead inside a clip to split it');
+    }
+    edit('clip_split', {
+      'clipId': clip.id,
+      'atFrame': timeline.frameRate.nearestFrame(at),
+    });
+  }
+
+  /// The main track has no gaps, so its later clips follow an edit.
+  bool ripples(Track track) => track.id == mainTrack.id;
+
+  // Media
+
+  Future<void> importMedia() async {
+    if (_importing) return;
+    _importing = true;
+    notifyListeners();
+    try {
+      final picked = await ImagePicker().pickMultipleMedia();
+      final failed = <String>[];
+      for (final file in picked) {
+        if (!await _importOne(file)) failed.add(file.name);
+      }
+      if (failed.isNotEmpty) _report('Could not read ${failed.join(', ')}');
+    } on PlatformException catch (e) {
+      _report(e.message ?? 'The gallery could not be opened');
+    } on FileSystemException catch (e) {
+      _report('Could not save the media: ${e.osError?.message ?? e.message}');
+    } finally {
+      _importing = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<bool> _importOne(XFile file) async {
+    final facts = await _engine.probe(file.path);
+    if (facts == null || _disposed) return false;
+    final path = await _store.importFile(
+      project.id,
+      File(file.path),
+      file.name,
+    );
+    final added = run([
+      CommandCall('media_add', {
+        'kind': facts.kind.name,
+        'path': path,
+        'name': file.name,
+        if (facts.kind != MediaKind.image) 'durationTicks': facts.duration,
+        'width': facts.width,
+        'height': facts.height,
+        'hasAudio': facts.hasAudio,
+      }),
+    ]);
+    if (added == null) return false;
+    final track = facts.kind == MediaKind.audio
+        ? timeline.tracks.firstWhere((t) => t.kind == TrackKind.audio)
+        : mainTrack;
+    return edit('clip_add', {
+          'trackId': track.id,
+          'mediaId': added.createdIds.single,
+        }) !=
+        null;
+  }
+
+  Future<Uint8List?> thumbnail(MediaItem media, int ticks) {
+    final second = ticks ~/ ticksPerSecond;
+    return _thumbnails[(media.id, second)] ??= _engine
+        .thumbnail(media.path, second * ticksPerSecond, 96)
+        .catchError((Object _) => null);
+  }
+
+  // Saving
+
+  /// Writes unsaved changes now.
+  Future<void> flush() {
+    _saveTimer?.cancel();
+    return _saving = _saving.then((_) async {
+      final current = project;
+      if (identical(current, _saved)) return;
+      try {
+        await _store.save(current);
+        _saved = current;
+      } on FileSystemException catch (e) {
+        _report('Could not save: ${e.osError?.message ?? e.message}');
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    for (final s in _subscriptions) {
+      unawaited(s.cancel());
+    }
+    unawaited(_engine.closePreview());
+    unawaited(flush());
+    unawaited(_messages.close());
+    position.dispose();
+    super.dispose();
+  }
+}

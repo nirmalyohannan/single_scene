@@ -2,7 +2,7 @@
 
 > **Last reviewed:** 2026-12-25 · **Baseline commit:** `no-git` · **Scope:** full
 
-Single Scene is a planned mobile video editor and colour-grading app in Flutter. The code is still the Flutter template; the plan is approved and work is starting.
+Single Scene is a mobile video editor and colour-grading app in Flutter, in early development. A basic editor works; see CURRENT_STATE.md.
 
 **Knowledge base baseline:** `no-git`, 2026-12-25
 

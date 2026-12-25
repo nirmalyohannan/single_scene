@@ -1,0 +1,203 @@
+package com.example.single_scene.engine
+
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.opengl.EGLSurface
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.Surface
+import kotlin.concurrent.thread
+
+/** Shows a scene on a surface. All methods can be called from any thread. */
+class PreviewPlayer(
+    private val surface: Surface,
+    private val width: Int,
+    private val height: Int,
+    private val onPosition: (timeUs: Long, playing: Boolean) -> Unit,
+    private val onError: (Throwable) -> Unit,
+) {
+    private val worker = HandlerThread("Preview").apply { start() }
+    private val handler = Handler(worker.looper)
+
+    // Used on the worker thread only.
+    private lateinit var gl: GlContext
+    private lateinit var window: EGLSurface
+    private lateinit var compositor: Compositor
+    private var scene: Scene? = null
+    private var renderer: SceneRenderer? = null
+    private var sound: SoundOutput? = null
+    private var positionUs = 0L
+
+    @Volatile private var wantedUs = 0L
+
+    init {
+        run {
+            gl = GlContext()
+            window = gl.createWindow(surface)
+            gl.makeCurrent(window)
+            compositor = Compositor(width, height)
+        }
+    }
+
+    private fun run(block: () -> Unit) {
+        handler.post { runCatching(block).onFailure(onError) }
+    }
+
+    /** Shows [next] at the current position, and keeps playing if it was. */
+    fun setScene(next: Scene) = run {
+        val wasPlaying = sound != null
+        stopSound()
+        renderer?.close()
+        val sized = next.copy(width = width, height = height)
+        scene = sized
+        renderer = SceneRenderer(sized, compositor)
+        show(positionUs)
+        if (wasPlaying) startPlaying()
+    }
+
+    /** While dragging, only the newest position is drawn. */
+    fun seek(timeUs: Long) {
+        wantedUs = timeUs
+        handler.removeCallbacks(seekTask)
+        handler.post(seekTask)
+    }
+
+    private val seekTask = Runnable {
+        runCatching {
+            stopSound()
+            show(wantedUs)
+        }.onFailure(onError)
+    }
+
+    fun play() = run(::startPlaying)
+
+    fun pause() = run {
+        stopSound()
+        onPosition(positionUs, false)
+    }
+
+    fun close() {
+        handler.removeCallbacksAndMessages(null)
+        handler.post {
+            stopSound()
+            renderer?.close()
+            if (::compositor.isInitialized) compositor.close()
+            if (::window.isInitialized) gl.destroyWindow(window)
+            if (::gl.isInitialized) gl.close()
+        }
+        worker.quitSafely()
+        worker.join()
+    }
+
+    private fun startPlaying() {
+        val current = scene ?: return
+        if (sound != null || current.durationUs == 0L) return
+        if (positionUs >= current.durationUs - current.frameTimeUs(1)) positionUs = 0
+        sound = SoundOutput(current, positionUs, onError)
+        handler.post(tick)
+    }
+
+    /** The sound card is the clock, so picture and sound stay together. */
+    private val tick: Runnable = object : Runnable {
+        override fun run() {
+            val output = sound ?: return
+            val current = scene ?: return
+            runCatching {
+                val now = output.positionUs()
+                if (now >= current.durationUs) {
+                    stopSound()
+                    show(current.durationUs)
+                } else {
+                    show(now)
+                    handler.postDelayed(this, 4)
+                }
+            }.onFailure {
+                stopSound()
+                onError(it)
+            }
+        }
+    }
+
+    private fun show(timeUs: Long) {
+        val current = scene ?: return
+        positionUs = timeUs.coerceIn(0, current.durationUs)
+        // At the very end, keep showing the last frame.
+        val lastFrame = maxOf(0, current.frameCount - 1)
+        val frame = (positionUs * current.frameRateNum / (Scene.US * current.frameRateDen))
+            .toInt().coerceAtMost(lastFrame)
+        renderer!!.render(current.frameTimeUs(frame))
+        compositor.output()
+        gl.present(window, System.nanoTime())
+        onPosition(positionUs, sound != null)
+    }
+
+    private fun stopSound() {
+        handler.removeCallbacks(tick)
+        sound?.close()
+        sound = null
+    }
+}
+
+/** Plays a scene's sound from a position. Plays silence if it has none. */
+private class SoundOutput(
+    scene: Scene,
+    private val startUs: Long,
+    onError: (Throwable) -> Unit,
+) : AutoCloseable {
+    @Volatile private var running = true
+    private val track: AudioTrack
+    private val writer: Thread
+
+    init {
+        val format = AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+            .setSampleRate(AudioMixer.RATE)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+            .build()
+        val minimum = AudioTrack.getMinBufferSize(
+            AudioMixer.RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT,
+        )
+        track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build(),
+            )
+            .setAudioFormat(format)
+            .setBufferSizeInBytes(minimum * 2)
+            .build()
+        track.play()
+        writer = thread(name = "PreviewSound") {
+            runCatching {
+                AudioMixer(scene).use { mixer ->
+                    val block = FloatArray(BLOCK * 2)
+                    var sample = startUs * AudioMixer.RATE / Scene.US
+                    while (running) {
+                        mixer.mix(sample, block)
+                        if (track.write(block, 0, block.size, AudioTrack.WRITE_BLOCKING) < 0) break
+                        sample += BLOCK
+                    }
+                }
+            }.onFailure { if (running) onError(it) }
+        }
+    }
+
+    fun positionUs(): Long {
+        val played = track.playbackHeadPosition.toLong() and 0xffffffffL
+        return startUs + played * Scene.US / AudioMixer.RATE
+    }
+
+    override fun close() {
+        running = false
+        track.pause()
+        track.flush()
+        writer.join()
+        track.release()
+    }
+
+    private companion object {
+        const val BLOCK = 1024
+    }
+}

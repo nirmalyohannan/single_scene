@@ -4,11 +4,11 @@
 
 ## Snapshot
 
-The app screen is still the Flutter template. `scene_core`, `scene_bridge` and a first media engine exist and are tested; the app does not use them yet.
+The app has a project list and an editor: import, preview, trim, split, reorder, speed, volume, undo, several timelines, autosave and SDR export. It uses `scene_core` and the Kotlin engine. The AI bridge and YouTube audio are not connected to it yet.
 
 ## Current focus
 
-Phase 0, then every phase in order. Source: owner's instruction, 2026-12-25.
+Phase 1, then every phase in order. Source: owner's instruction, 2026-12-25.
 
 ## Verified in this session
 
@@ -21,11 +21,17 @@ Phase 0, then every phase in order. Source: owner's instruction, 2026-12-25.
 
 - Spike 4 on the emulator: `youtubedl-android` 0.18.1 updated itself to yt-dlp 2026.12.12, searched, and fetched the first 10 KB of an AAC stream. Fetching took 34 s there, so the UI needs clear progress.
 
+- Editor on the emulator: two clips imported with the system photo picker, played, split, one timeline cloned and edited without changing the original, and the project unchanged after a force stop. An HD export was saved to the gallery: 26 frames, BT.709, with sound.
+- The emulator has no encoder for 2K or 4K portrait. The app checks the encoders first and disables sizes the device cannot export.
+- Android reports partly tagged video with internal colour codes, such as 71 for a BT.709 matrix with unknown primaries. `VideoReader` decodes them; ignoring them shifts colours.
+- `tool/check_export.sh`: 8 engine tests pass, VMAF 97.7.
+
 ## Not verified
 
 - 10-bit and HDR video. The emulator lacks `GL_EXT_YUV_target`; the engine rejects 10-bit input for now.
 - A zero-copy decode path for 4K on the phone. The current path copies each frame through memory.
-- Rotated phone footage, which the engine does not handle yet.
+- Trim handles, reorder by long press, pinch zoom, speed and volume by hand in the app. They compile, and the commands behind them have tests.
+- Smoothness of preview playback; the emulator decodes in software.
 
 - The AI loop with the real app as the phone, and over Tailscale.
 - Full-length YouTube audio import and its speed on a real phone.
@@ -34,9 +40,9 @@ Phase 0, then every phase in order. Source: owner's instruction, 2026-12-25.
 
 ## Next steps
 
-1. Spike 3: keep the AI connection alive in a foreground service with the app closed.
-2. Keep phone-only checks pending until the Oppo Find X9 is connected.
-3. Continue with Phase 1.
+1. Rest of Phase 1: proxies, project formats and frame rates, snapping, overlay tracks, saved undo history, import from files, background export.
+2. Spike 3: keep the AI connection alive in a foreground service with the app closed.
+3. Keep phone-only checks, including 4K export, pending until the Oppo Find X9 is connected.
 
 ## Handover history
 

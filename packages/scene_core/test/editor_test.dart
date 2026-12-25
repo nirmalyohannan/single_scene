@@ -187,6 +187,24 @@ void main() {
       expect(clips(1).single.start, fps.toTicks(10));
     });
 
+    test('reorder closes gaps and keeps lengths', () {
+      add(length: 10);
+      add(length: 20);
+      final last = add(start: 50, length: 30);
+      run('clip_reorder', {'timelineId': timeline, 'clipId': last, 'index': 0});
+      expect(spans(), [(0, 30), (30, 40), (40, 60)]);
+      expect(clips().first.id, last);
+    });
+
+    test('duplicate goes right after the original', () {
+      final id = add(length: 10, sourceIn: 5);
+      add(length: 20);
+      run('clip_duplicate', {'timelineId': timeline, 'clipId': id});
+      expect(spans(), [(0, 10), (10, 20), (20, 40)]);
+      expect(clips()[1].sourceIn, clips()[0].sourceIn);
+      expect(clips().map((c) => c.id).toSet(), hasLength(3));
+    });
+
     test('locked tracks reject edits', () {
       final id = add();
       run('track_set', {

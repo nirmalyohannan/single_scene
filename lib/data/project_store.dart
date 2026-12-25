@@ -1,0 +1,95 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:scene_core/scene_core.dart';
+
+class ProjectSummary {
+  const ProjectSummary(this.id, this.name, this.modified);
+  final String id;
+  final String name;
+  final DateTime modified;
+}
+
+/// Keeps each project in its own folder, next to its original media.
+class ProjectStore {
+  ProjectStore(this._root);
+
+  final Directory _root;
+
+  Directory _folder(String id) => Directory('${_root.path}/$id');
+  File _file(String id) => File('${_folder(id).path}/project.json');
+
+  /// Newest first. Folders that cannot be read are left alone and skipped.
+  Future<List<ProjectSummary>> list() async {
+    if (!_root.existsSync()) return [];
+    final found = <ProjectSummary>[];
+    await for (final entry in _root.list()) {
+      if (entry is! Directory) continue;
+      final id = entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+      try {
+        final project = await load(id);
+        found.add(
+          ProjectSummary(id, project.name, await _file(id).lastModified()),
+        );
+      } on Exception {
+        continue;
+      }
+    }
+    return found..sort((a, b) => b.modified.compareTo(a.modified));
+  }
+
+  Future<Project> create(String name) async {
+    final project = Project(
+      id: randomId(),
+      name: name,
+      timelines: [
+        Timeline(
+          id: randomId(),
+          name: 'Timeline 1',
+          width: 1080,
+          height: 1920,
+          frameRate: const FrameRate(30),
+          tracks: [
+            Track(id: randomId(), kind: TrackKind.video),
+            Track(id: randomId(), kind: TrackKind.audio),
+          ],
+        ),
+      ],
+    );
+    await save(project);
+    return project;
+  }
+
+  Future<Project> load(String id) async {
+    final json = jsonDecode(await _file(id).readAsString()) as Map;
+    return Project.fromJson(json.cast<String, Object?>());
+  }
+
+  /// Replaces the file in one step, so a crash never leaves half a project.
+  Future<void> save(Project project) async {
+    await _folder(project.id).create(recursive: true);
+    final next = File('${_file(project.id).path}.new');
+    await next.writeAsString(jsonEncode(project.toJson()), flush: true);
+    await next.rename(_file(project.id).path);
+  }
+
+  Future<void> delete(String id) => _folder(id).delete(recursive: true);
+
+  /// Copies picked media into the project without changing it, because the
+  /// picker's own file is temporary.
+  Future<String> importFile(String projectId, File source, String name) async {
+    final folder = Directory('${_folder(projectId).path}/media');
+    await folder.create(recursive: true);
+    final dot = name.lastIndexOf('.');
+    final extension = dot < 0
+        ? ''
+        : name.substring(dot).replaceAll(RegExp('[^A-Za-z0-9.]'), '');
+    final target = File('${folder.path}/${randomId()}$extension');
+    try {
+      await source.rename(target.path);
+    } on FileSystemException {
+      await source.copy(target.path); // On another storage volume.
+    }
+    return target.path;
+  }
+}

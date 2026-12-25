@@ -1,0 +1,135 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:scene_core/scene_core.dart';
+
+import '../data/project_store.dart';
+import '../editor/editor_page.dart';
+import '../engine/media_engine.dart';
+import '../widgets/name_dialog.dart';
+
+class ProjectsPage extends StatefulWidget {
+  const ProjectsPage({super.key, required this.store, required this.engine});
+  final ProjectStore store;
+  final MediaEngine engine;
+
+  @override
+  State<ProjectsPage> createState() => _ProjectsPageState();
+}
+
+class _ProjectsPageState extends State<ProjectsPage> {
+  List<ProjectSummary>? _projects;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    final projects = await widget.store.list();
+    if (mounted) setState(() => _projects = projects);
+  }
+
+  Future<void> _open(Project project) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => EditorPage(
+          project: project,
+          store: widget.store,
+          engine: widget.engine,
+        ),
+      ),
+    );
+    await _refresh();
+  }
+
+  Future<void> _create() async {
+    final number = (_projects?.length ?? 0) + 1;
+    await _open(await widget.store.create('Project $number'));
+  }
+
+  Future<void> _rename(ProjectSummary item) async {
+    final name = await showNameDialog(
+      context,
+      title: 'Rename project',
+      initial: item.name,
+    );
+    if (name == null) return;
+    final project = await widget.store.load(item.id);
+    await widget.store.save(project.copyWith(name: name));
+    await _refresh();
+  }
+
+  Future<void> _delete(ProjectSummary item) async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete ${item.name}?'),
+        content: const Text(
+          'This deletes the project and its copies of your media. '
+          'Files in your gallery are not affected.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true) return;
+    await widget.store.delete(item.id);
+    await _refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final projects = _projects;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Projects')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _create,
+        icon: const Icon(Icons.add),
+        label: const Text('New project'),
+      ),
+      body: projects == null
+          ? const Center(child: CircularProgressIndicator())
+          : projects.isEmpty
+          ? const Center(child: Text('Create a project to start editing'))
+          : ListView(
+              padding: const EdgeInsets.only(bottom: 96),
+              children: [
+                for (final item in projects)
+                  ListTile(
+                    leading: const Icon(Icons.movie_outlined),
+                    title: Text(item.name),
+                    subtitle: Text(
+                      MaterialLocalizations.of(context)
+                          .formatMediumDate(item.modified),
+                    ),
+                    onTap: () async => _open(await widget.store.load(item.id)),
+                    trailing: PopupMenuButton<VoidCallback>(
+                      onSelected: (action) => action(),
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: () => _rename(item),
+                          child: const Text('Rename'),
+                        ),
+                        PopupMenuItem(
+                          value: () => _delete(item),
+                          child: const Text('Delete'),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+    );
+  }
+}

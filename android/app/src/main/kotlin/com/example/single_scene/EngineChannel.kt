@@ -1,0 +1,205 @@
+package com.example.single_scene
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import com.example.single_scene.engine.EncoderChoice
+import com.example.single_scene.engine.Exporter
+import com.example.single_scene.engine.PreviewPlayer
+import com.example.single_scene.engine.Scene
+import com.example.single_scene.engine.probeMedia
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import io.flutter.view.TextureRegistry
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.concurrent.CancellationException
+import java.util.concurrent.Executors
+
+/** Connects Flutter to the media engine. */
+class EngineChannel(
+    private val context: Context,
+    messenger: BinaryMessenger,
+    private val textures: TextureRegistry,
+) : MethodChannel.MethodCallHandler {
+    private val channel = MethodChannel(messenger, "single_scene/engine")
+    private val main = Handler(Looper.getMainLooper())
+    private val files = Executors.newFixedThreadPool(2)
+    private val exports = Executors.newSingleThreadExecutor()
+    private var producer: TextureRegistry.SurfaceProducer? = null
+    private var preview: PreviewPlayer? = null
+
+    @Volatile private var exportCancelled = false
+
+    init {
+        channel.setMethodCallHandler(this)
+    }
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "probe" -> background(files, result) { probeMedia(call.argument<String>("path")!!)?.toMap() }
+            "thumbnail" -> background(files, result) {
+                thumbnail(
+                    call.argument<String>("path")!!,
+                    call.argument<Number>("timeUs")!!.toLong(),
+                    call.argument<Int>("height")!!,
+                )
+            }
+            "openPreview" -> result.success(
+                openPreview(call.argument<Int>("width")!!, call.argument<Int>("height")!!),
+            )
+            "setScene" -> {
+                preview?.setScene(Scene.fromMap(call.arguments as Map<*, *>))
+                result.success(null)
+            }
+            "seek" -> {
+                preview?.seek(call.argument<Number>("timeUs")!!.toLong())
+                result.success(null)
+            }
+            "play" -> {
+                preview?.play()
+                result.success(null)
+            }
+            "pause" -> {
+                preview?.pause()
+                result.success(null)
+            }
+            "closePreview" -> {
+                closePreview()
+                result.success(null)
+            }
+            "encoderFor" -> background(files, result) {
+                EncoderChoice.find(
+                    call.argument<Int>("width")!!,
+                    call.argument<Int>("height")!!,
+                    call.argument<Double>("framesPerSecond")!!.toFloat(),
+                )?.let { mapOf("mime" to it.mime, "bitRate" to it.bitRate) }
+            }
+            "export" -> export(call, result)
+            "cancelExport" -> {
+                exportCancelled = true
+                result.success(null)
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    fun close() {
+        channel.setMethodCallHandler(null)
+        exportCancelled = true
+        closePreview()
+        files.shutdown()
+        exports.shutdown()
+    }
+
+    private fun openPreview(width: Int, height: Int): Long {
+        closePreview()
+        val target = textures.createSurfaceProducer()
+        target.setSize(width, height)
+        producer = target
+        preview = PreviewPlayer(
+            target.surface, width, height,
+            onPosition = { timeUs, playing ->
+                send("position", mapOf("timeUs" to timeUs, "playing" to playing))
+            },
+            onError = { send("previewError", describe(it)) },
+        )
+        return target.id()
+    }
+
+    private fun closePreview() {
+        preview?.close()
+        preview = null
+        producer?.release()
+        producer = null
+    }
+
+    private fun export(call: MethodCall, result: MethodChannel.Result) {
+        val scene = Scene.fromMap(call.argument<Map<*, *>>("scene")!!)
+        val name = call.argument<String>("name")!!
+        exportCancelled = false
+        background(exports, result) {
+            val file = File(context.cacheDir, "export.mp4")
+            try {
+                var shown = -1
+                Exporter.export(scene, file.path) { progress ->
+                    val percent = (progress * 100).toInt()
+                    if (percent != shown) {
+                        shown = percent
+                        send("exportProgress", progress.toDouble())
+                    }
+                    !exportCancelled
+                }
+                saveToGallery(file, name)
+            } finally {
+                file.delete()
+            }
+        }
+    }
+
+    private fun saveToGallery(file: File, name: String): String {
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, "$name.mp4")
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(
+                MediaStore.Video.Media.RELATIVE_PATH,
+                "${Environment.DIRECTORY_MOVIES}/Single Scene",
+            )
+            put(MediaStore.Video.Media.IS_PENDING, 1)
+        }
+        val uri = checkNotNull(
+            resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values),
+        ) { "Cannot save to the gallery" }
+        try {
+            resolver.openOutputStream(uri)!!.use { output -> file.inputStream().use { it.copyTo(output) } }
+            values.clear()
+            values.put(MediaStore.Video.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+        } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            throw e
+        }
+        return uri.toString()
+    }
+
+    private fun thumbnail(path: String, timeUs: Long, height: Int): ByteArray? =
+        MediaMetadataRetriever().use { retriever ->
+            retriever.setDataSource(path)
+            val frame = retriever.getScaledFrameAtTime(
+                timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, height * 2, height,
+            ) ?: return null
+            ByteArrayOutputStream().use {
+                frame.compress(Bitmap.CompressFormat.JPEG, 80, it)
+                it.toByteArray()
+            }
+        }
+
+    private fun background(
+        executor: java.util.concurrent.Executor,
+        result: MethodChannel.Result,
+        work: () -> Any?,
+    ) = executor.execute {
+        val outcome = runCatching(work)
+        main.post {
+            outcome.fold(result::success) {
+                val code = if (it is CancellationException) "cancelled" else "failed"
+                result.error(code, describe(it), null)
+            }
+        }
+    }
+
+    /** Codec errors often have an empty message. */
+    private fun describe(error: Throwable): String =
+        error.message?.takeIf { it.isNotBlank() } ?: error.toString()
+
+    private fun send(method: String, value: Any) {
+        main.post { channel.invokeMethod(method, value) }
+    }
+}

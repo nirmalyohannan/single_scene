@@ -192,4 +192,15 @@ class SceneTest {
         assertFalse(out.exists())
         assertFalse(File("${out.path}.partial").exists())
     }
+
+    @Test
+    fun impossibleSizesAreExplained() {
+        assertNull(EncoderChoice.find(20_000, 20_000, 30f))
+        val huge = scene(listOf(SceneClip(image(), 0, 100_000, isImage = true)))
+            .copy(width = 20_000, height = 20_000)
+        val error = assertThrows(IllegalStateException::class.java) {
+            Exporter.export(huge, File(files, "huge.mp4").path)
+        }
+        assertTrue("${error.message}", error.message!!.contains("20000 × 20000"))
+    }
 }

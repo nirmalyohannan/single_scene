@@ -353,6 +353,24 @@ final _specs = <CommandSpec>[
     'trackId': _optional(ParamType.string, 'Destination track'),
   }, _clipMove),
 
+  CommandSpec._(
+    'clip_reorder',
+    'Move a clip to another place in its track and close all gaps',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'index': const Param(ParamType.integer, 'New position, from 0'),
+    },
+    _clipReorder,
+  ),
+
+  CommandSpec._(
+    'clip_duplicate',
+    'Copy a clip right after itself and shift later clips',
+    {'timelineId': _timelineId, 'clipId': _clipId},
+    _clipDuplicate,
+  ),
+
   CommandSpec._('clip_delete', 'Delete a clip', {
     'timelineId': _timelineId,
     'clipId': _clipId,
@@ -565,6 +583,43 @@ Project _clipMove(Project p, _Args a, String Function() _) => _onTimeline(
     return _replaceTrack(without, to.copyWith(clips: [...to.clips, moved]));
   },
 );
+
+Project _clipReorder(Project p, _Args a, String Function() _) =>
+    _onTimeline(p, a, (t) {
+      final (track, clip) = _findClip(t, a.str('clipId'));
+      _unlocked(track);
+      final order = [...track.clips]..remove(clip);
+      order.insert(a.integer('index').clamp(0, order.length), clip);
+      var start = 0;
+      return _replaceTrack(
+        t,
+        track.copyWith(
+          clips: [
+            for (final c in order)
+              c.copyWith(start: (start += c.duration) - c.duration),
+          ],
+        ),
+      );
+    });
+
+Project _clipDuplicate(Project p, _Args a, String Function() newId) =>
+    _onTimeline(p, a, (t) {
+      final (track, clip) = _findClip(t, a.str('clipId'));
+      _unlocked(track);
+      return _replaceTrack(
+        t,
+        track.copyWith(
+          clips: [
+            for (final c in track.clips)
+              if (c.start >= clip.end)
+                c.copyWith(start: c.start + clip.duration)
+              else
+                c,
+            clip.copyWith(id: newId(), start: clip.end),
+          ],
+        ),
+      );
+    });
 
 Project _clipSetSpeed(Project p, _Args a, String Function() _) => _onClip(
   p,

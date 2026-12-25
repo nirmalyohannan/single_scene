@@ -14,9 +14,8 @@ class MediaWriter(
     width: Int,
     height: Int,
     framesPerSecond: Float,
-    videoBitRate: Int,
-    private val hasAudio: Boolean,
-    mime: String = MediaFormat.MIMETYPE_VIDEO_HEVC,
+    encoder: EncoderChoice,
+    hasAudio: Boolean,
 ) : AutoCloseable {
     private class Encoder(val codec: MediaCodec) {
         var track = -1
@@ -26,7 +25,7 @@ class MediaWriter(
     private class Packet(val encoder: Encoder, val data: ByteBuffer, val info: MediaCodec.BufferInfo)
 
     private val muxer = MediaMuxer(path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-    private val video = Encoder(MediaCodec.createEncoderByType(mime))
+    private val video = Encoder(MediaCodec.createByCodecName(encoder.name))
     private val audio =
         if (hasAudio) Encoder(MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)) else null
     private val encoders = listOfNotNull(video, audio)
@@ -38,12 +37,12 @@ class MediaWriter(
     val surface: Surface
 
     init {
-        val format = MediaFormat.createVideoFormat(mime, width, height).apply {
+        val format = MediaFormat.createVideoFormat(encoder.mime, width, height).apply {
             setInteger(
                 MediaFormat.KEY_COLOR_FORMAT,
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface,
             )
-            setInteger(MediaFormat.KEY_BIT_RATE, videoBitRate)
+            setInteger(MediaFormat.KEY_BIT_RATE, encoder.bitRate)
             setFloat(MediaFormat.KEY_FRAME_RATE, framesPerSecond)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)

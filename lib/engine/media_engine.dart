@@ -1,0 +1,172 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:scene_core/scene_core.dart';
+
+class MediaFacts {
+  const MediaFacts({
+    required this.kind,
+    required this.duration,
+    required this.width,
+    required this.height,
+    required this.hasAudio,
+  });
+
+  final MediaKind kind;
+  final int duration;
+  final int width;
+  final int height;
+  final bool hasAudio;
+}
+
+class EncoderFacts {
+  const EncoderFacts(this.format, this.bitRate);
+  final String format;
+  final int bitRate;
+}
+
+/// The native engine that decodes, previews and exports.
+class MediaEngine {
+  MediaEngine() {
+    _channel.setMethodCallHandler(_onCall);
+  }
+
+  static const _channel = MethodChannel('single_scene/engine');
+
+  final _positions = StreamController<(int, bool)>.broadcast();
+  final _errors = StreamController<String>.broadcast();
+  final _progress = StreamController<double>.broadcast();
+
+  /// Position in ticks, and whether it is playing.
+  Stream<(int, bool)> get positions => _positions.stream;
+  Stream<String> get previewErrors => _errors.stream;
+  Stream<double> get exportProgress => _progress.stream;
+
+  Future<void> _onCall(MethodCall call) async {
+    switch (call.method) {
+      case 'position':
+        final map = call.arguments as Map;
+        _positions.add((
+          microsToTicks(map['timeUs'] as int),
+          map['playing'] as bool,
+        ));
+      case 'previewError':
+        _errors.add(call.arguments as String);
+      case 'exportProgress':
+        _progress.add(call.arguments as double);
+    }
+  }
+
+  /// Returns null if the file is not usable media.
+  Future<MediaFacts?> probe(String path) async {
+    final map = await _channel.invokeMapMethod<String, Object?>('probe', {
+      'path': path,
+    });
+    if (map == null) return null;
+    return MediaFacts(
+      kind: MediaKind.values.byName(map['kind'] as String),
+      duration: microsToTicks(map['durationUs'] as int),
+      width: map['width'] as int,
+      height: map['height'] as int,
+      hasAudio: map['hasAudio'] as bool,
+    );
+  }
+
+  Future<Uint8List?> thumbnail(String path, int ticks, int height) =>
+      _channel.invokeMethod('thumbnail', {
+        'path': path,
+        'timeUs': ticksToMicros(ticks),
+        'height': height,
+      });
+
+  /// Returns the texture that shows the preview.
+  Future<int> openPreview(int width, int height) async => (await _channel
+      .invokeMethod<int>('openPreview', {'width': width, 'height': height}))!;
+
+  Future<void> closePreview() => _channel.invokeMethod('closePreview');
+  Future<void> setScene(Map<String, Object?> scene) =>
+      _channel.invokeMethod('setScene', scene);
+  Future<void> seek(int ticks) =>
+      _channel.invokeMethod('seek', {'timeUs': ticksToMicros(ticks)});
+  Future<void> play() => _channel.invokeMethod('play');
+  Future<void> pause() => _channel.invokeMethod('pause');
+
+  /// The format this device would export in, or null if it cannot.
+  Future<EncoderFacts?> encoderFor(
+    int width,
+    int height,
+    FrameRate rate,
+  ) async {
+    final map = await _channel.invokeMapMethod<String, Object?>('encoderFor', {
+      'width': width,
+      'height': height,
+      'framesPerSecond': rate.num / rate.den,
+    });
+    if (map == null) return null;
+    return EncoderFacts(
+      map['mime'] == 'video/hevc' ? 'HEVC' : 'H.264',
+      map['bitRate'] as int,
+    );
+  }
+
+  /// Saves a video to the gallery. Throws [PlatformException] with the code
+  /// "cancelled" after [cancelExport].
+  Future<void> export(Map<String, Object?> scene, String name) =>
+      _channel.invokeMethod('export', {'scene': scene, 'name': name});
+  Future<void> cancelExport() => _channel.invokeMethod('cancelExport');
+}
+
+int ticksToMicros(int ticks) => ticks * 10 ~/ 7056;
+
+/// Rounds up, so converting back gives the same microsecond.
+int microsToTicks(int micros) => (micros * 7056 + 9) ~/ 10;
+
+/// Describes a timeline for the engine, optionally in another size.
+Map<String, Object?> sceneOf(
+  Project project,
+  Timeline timeline, {
+  int? width,
+  int? height,
+}) {
+  Map<String, Object?> clip(Clip c, MediaItem media) {
+    final start = ticksToMicros(c.start);
+    return {
+      'path': media.path,
+      'startUs': start,
+      'durationUs': ticksToMicros(c.end) - start,
+      'sourceInUs': ticksToMicros(c.sourceIn),
+      'speed': c.speedPercent / 100,
+      'volume': c.volume,
+      'isImage': media.kind == MediaKind.image,
+    };
+  }
+
+  return {
+    'width': width ?? timeline.width,
+    'height': height ?? timeline.height,
+    'frameRateNum': timeline.frameRate.num,
+    'frameRateDen': timeline.frameRate.den,
+    'videoTracks': [
+      for (final track in timeline.tracks)
+        if (track.kind == TrackKind.video && !track.hidden)
+          [for (final c in track.clips) clip(c, project.mediaById(c.mediaId))],
+    ],
+    'audioClips': [
+      for (final track in timeline.tracks)
+        if (!track.muted)
+          for (final c in track.clips)
+            if (project.mediaById(c.mediaId) case final media
+                when media.hasAudio && c.volume > 0)
+              clip(c, media),
+    ],
+  };
+}
+
+/// Scales so the shorter side is [shortSide], keeping both sides even.
+(int, int) scaledSize(Timeline timeline, int shortSide) {
+  final scale =
+      shortSide /
+      (timeline.width < timeline.height ? timeline.width : timeline.height);
+  int even(int side) => (side * scale / 2).round() * 2;
+  return (even(timeline.width), even(timeline.height));
+}

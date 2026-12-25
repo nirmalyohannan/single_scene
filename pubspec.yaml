@@ -1,5 +1,5 @@
 name: single_scene
-description: "A new Flutter project."
+description: "Mobile video editor and colour-grading app."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -31,9 +31,12 @@ dependencies:
   flutter:
     sdk: flutter
 
-  # The following adds the Cupertino Icons font to your application.
-  # Use with the CupertinoIcons class for iOS style icons.
-  cupertino_icons: ^1.0.8
+  image_picker: ^1.2.4
+  image_picker_android: ^0.8.13+26
+  image_picker_platform_interface: ^2.11.2
+  path_provider: ^2.1.7
+  scene_core:
+    path: packages/scene_core
 
 dev_dependencies:
   flutter_test:

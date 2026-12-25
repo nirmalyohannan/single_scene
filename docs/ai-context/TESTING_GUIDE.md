@@ -2,7 +2,7 @@
 
 > **Last reviewed:** 2026-12-25 · **Baseline commit:** `no-git` · **Scope:** full
 
-- **Existing:** one widget test, `test/widget_test.dart`, covering the template counter. It will break when the template screen is replaced; replace it at the same time.
+- **App:** `flutter test` covers storage and the scene sent to the engine. There are no widget tests yet.
 - **Command:** `flutter test` (standard Flutter; not executed during initialization).
 - **Packages:** run `dart test` inside `packages/scene_core/` and `packages/scene_bridge/`.
 - **Export quality:** `tool/check_export.sh` needs a connected device and ffmpeg with libvmaf. It fails below VMAF 95.

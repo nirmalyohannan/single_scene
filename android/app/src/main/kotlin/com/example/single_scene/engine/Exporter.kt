@@ -27,13 +27,16 @@ object Exporter {
     private fun write(scene: Scene, path: String, onProgress: (Float) -> Boolean) {
         val fps = scene.frameRateNum.toFloat() / scene.frameRateDen
         val hasAudio = scene.audioClips.isNotEmpty()
+        val encoder = checkNotNull(EncoderChoice.find(scene.width, scene.height, fps)) {
+            "This device cannot export ${scene.width} × ${scene.height}"
+        }
         GlContext().use { gl ->
             Compositor(scene.width, scene.height).use { compositor ->
                 SceneRenderer(scene, compositor).use { renderer ->
                     AudioMixer(scene).use { mixer ->
                         MediaWriter(
                             path, scene.width, scene.height, fps,
-                            videoBitRate(scene.width, scene.height, fps), hasAudio,
+                            encoder, hasAudio,
                         ).use { writer ->
                             val window = gl.createWindow(writer.surface)
                             gl.makeCurrent(window)

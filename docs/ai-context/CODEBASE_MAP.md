@@ -4,10 +4,17 @@
 
 | Responsibility | File | Symbols |
 |---|---|---|
-| App entry | `lib/main.dart` | `main()`, `MyApp` |
-| Template screen, to be replaced | `lib/main.dart` | `MyHomePage`, `_MyHomePageState` |
+| App entry | `lib/main.dart` | `main()`, `SingleSceneApp` |
+| Project list | `lib/projects/projects_page.dart` | `ProjectsPage` |
+| Project files on disk | `lib/data/project_store.dart` | `ProjectStore` |
+| Editor state, import, autosave | `lib/editor/editor_controller.dart` | `EditorController` |
+| Editor screen | `lib/editor/editor_page.dart` | `EditorPage` |
+| Timeline gestures and drawing | `lib/editor/timeline_view.dart` | `TimelineView` |
+| Export screen | `lib/editor/export_sheet.dart` | `ExportSheet` |
+| Dart side of the engine | `lib/engine/media_engine.dart` | `MediaEngine`, `sceneOf()` |
+| Kotlin side of the channel, gallery | `android/app/src/main/kotlin/com/example/single_scene/EngineChannel.kt` | `EngineChannel` |
 | Android entry | `android/app/src/main/kotlin/com/example/single_scene/MainActivity.kt` | `MainActivity` |
-| Android permissions and services | `android/app/src/main/AndroidManifest.xml` | None declared yet |
+| Android permissions and services | `android/app/src/main/AndroidManifest.xml` | `INTERNET` |
 | Time and frame rates | `packages/scene_core/lib/src/time.dart` | `ticksPerSecond`, `FrameRate` |
 | Project model and rules | `packages/scene_core/lib/src/model.dart` | `Project.validate()`, `Timeline`, `Track`, `Clip` |
 | All project changes | `packages/scene_core/lib/src/commands.dart` | `commandSpecs`, `runCommand()` |
@@ -20,7 +27,14 @@
 | AI tools | `packages/scene_bridge/lib/src/claude_provider.dart`, `packages/scene_bridge/lib/src/agy_provider.dart` | `ClaudeProvider`, `AgyProvider` |
 | Video decoding and colour conversion | `android/app/src/main/kotlin/com/example/single_scene/engine/VideoReader.kt` | `VideoReader` |
 | Drawing layers | `android/app/src/main/kotlin/com/example/single_scene/engine/Compositor.kt` | `Compositor`, `LayerLook` |
-| Encoding | `android/app/src/main/kotlin/com/example/single_scene/engine/VideoWriter.kt` | `VideoWriter` |
+| Encoding | `android/app/src/main/kotlin/com/example/single_scene/engine/MediaWriter.kt` | `MediaWriter` |
+| Which encoder and bit rate | `android/app/src/main/kotlin/com/example/single_scene/engine/EncoderChoice.kt` | `EncoderChoice` |
+| Scene passed from Dart | `android/app/src/main/kotlin/com/example/single_scene/engine/Scene.kt` | `Scene`, `SceneClip` |
+| Rendering a moment | `android/app/src/main/kotlin/com/example/single_scene/engine/SceneRenderer.kt` | `SceneRenderer` |
+| Live preview | `android/app/src/main/kotlin/com/example/single_scene/engine/PreviewPlayer.kt` | `PreviewPlayer` |
+| Sound | `android/app/src/main/kotlin/com/example/single_scene/engine/AudioMixer.kt` | `AudioMixer` |
+| Export | `android/app/src/main/kotlin/com/example/single_scene/engine/Exporter.kt` | `Exporter` |
+| Media facts | `android/app/src/main/kotlin/com/example/single_scene/engine/MediaProbe.kt` | `probeMedia()` |
 | Dependencies | `pubspec.yaml` | |
 | Lint rules | `analysis_options.yaml` | |
 

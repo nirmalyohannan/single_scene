@@ -4,7 +4,7 @@
 
 ## Current
 
-One Dart file. `main()` runs `MyApp`, which shows `MyHomePage`, a counter using `setState` `[Verified: lib/main.dart]`. On Android, `MainActivity` is an empty `FlutterActivity` subclass. There is no persistence, networking, native code or background service.
+`ProjectsPage` opens `EditorPage`, whose `EditorController` changes the project only through `scene_core` commands, saves it with `ProjectStore`, and sends the open timeline to Kotlin over the `single_scene/engine` channel. In Kotlin, `PreviewPlayer` and `Exporter` share `SceneRenderer` and `AudioMixer`, so preview and export use the same drawing code. The app has no networking or background service yet.
 
 ## Planned (not built)
 

@@ -25,13 +25,14 @@ class ExportTest {
     @Test
     fun twoLayers() {
         val frames = 60
+        val encoder = EncoderChoice.find(1920, 1080, 30f)!!.copy(bitRate = 40_000_000)
         val start = System.nanoTime()
         GlContext().use { gl ->
             VideoReader(clip("a_sdr.mp4")).use { a ->
                 VideoReader(clip("b_sdr.mp4")).use { b ->
                     Compositor(1920, 1080).use { compositor ->
                         val out = File(files, "export.mp4").path
-                        MediaWriter(out, 1920, 1080, 30f, 40_000_000, hasAudio = false).use { writer ->
+                        MediaWriter(out, 1920, 1080, 30f, encoder, hasAudio = false).use { writer ->
                             val window = gl.createWindow(writer.surface)
                             gl.makeCurrent(window)
                             for (i in 0 until frames) {
