@@ -4,7 +4,7 @@
 
 ## Current
 
-`ProjectsPage` opens `EditorPage`, whose `EditorController` changes the project only through `scene_core` commands, saves it with `ProjectStore`, and sends the open timeline to Kotlin over the `single_scene/engine` channel. In Kotlin, `PreviewPlayer` and `Exporter` share `SceneRenderer` and `AudioMixer`, so preview and export use the same drawing code. `AppEngine` owns the Flutter engine for the whole process, and `ExportService` keeps the process alive during an export. The app has no networking yet.
+`ProjectsPage` opens `EditorPage`, whose `EditorController` changes the project only through `scene_core` commands, saves it with `ProjectStore`, and sends the open timeline to Kotlin over the `single_scene/engine` channel. In Kotlin, `PreviewPlayer` and `Exporter` share `SceneRenderer` and `AudioMixer`, so preview and export use the same drawing code. `AppEngine` owns the Flutter engine for the whole process, and `ExportService` keeps the process alive during an export. `AiSession` belongs to the app, so a request outlives the editor screen; it runs AI tools on the open `Editor`, refuses changes to the original timelines, and `AiService` keeps the process alive meanwhile.
 
 ## Planned (not built)
 

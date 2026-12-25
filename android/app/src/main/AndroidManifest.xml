@@ -4,10 +4,14 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
+    <!-- Android requires a permission like this for connected device services. -->
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
     <!-- Android 14 and older have no media processing type. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <application
         android:label="Single Scene"
+        android:allowBackup="false"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
@@ -31,7 +35,19 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
+            <!-- The pairing code of the Mac bridge. Opening it only fills in a form. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="singlescene" android:host="pair"/>
+            </intent-filter>
         </activity>
+        <service
+            android:name=".AiService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice"/>
         <service
             android:name=".ExportService"
             android:exported="false"

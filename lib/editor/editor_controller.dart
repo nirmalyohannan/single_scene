@@ -177,12 +177,17 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void openTimeline(String id) {
+  /// Refreshes after a change that did not go through [run], as by the AI.
+  void editedOutside() => _changed();
+
+  /// Opens at [position], or where the timeline was left.
+  void openTimeline(String id, {int? position}) {
+    if (position != null) _positions[id] = position;
     if (id == _timelineId) return;
-    _positions[_timelineId] = position.value;
+    _positions[_timelineId] = this.position.value;
     _timelineId = id;
     _selectedClipId = null;
-    position.value = (_positions[id] ?? 0).clamp(0, timeline.duration);
+    this.position.value = (_positions[id] ?? 0).clamp(0, timeline.duration);
     unawaited(_engine.pause());
     notifyListeners();
     unawaited(_updatePreview());
@@ -201,8 +206,10 @@ class EditorController extends ChangeNotifier {
           ]);
     if (result == null) return;
     // A clone opens at the same moment as the original.
-    if (clone) _positions[result.createdIds.first] = position.value;
-    openTimeline(result.createdIds.first);
+    openTimeline(
+      result.createdIds.first,
+      position: clone ? position.value : null,
+    );
   }
 
   /// Cuts the selected clip, or the main clip, at the playhead.

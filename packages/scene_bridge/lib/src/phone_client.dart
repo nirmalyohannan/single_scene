@@ -159,7 +159,12 @@ class PhoneClient {
     _send(message);
   }
 
-  void stop(String turnId) => _send({'t': 'stop', 'turnId': turnId});
+  void stop(String turnId) {
+    final message = {'t': 'stop', 'turnId': turnId};
+    // Replaces the prompt, so a lost connection does not start it again.
+    if (_waiting.containsKey(turnId)) _waiting[turnId] = message;
+    _send(message);
+  }
 
   /// Does nothing while disconnected; the bridge asks again after reconnecting.
   void _send(Map<String, Object?> message) {

@@ -4,13 +4,20 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:scene_core/scene_core.dart';
 
+import '../ai/ai_session.dart';
 import '../data/project_store.dart';
 import '../editor/editor_page.dart';
 import '../engine/media_engine.dart';
 import '../widgets/name_dialog.dart';
 
 class ProjectsPage extends StatefulWidget {
-  const ProjectsPage({super.key, required this.store, required this.engine});
+  const ProjectsPage({
+    super.key,
+    required this.store,
+    required this.engine,
+    required this.ai,
+  });
+  final AiSession ai;
   final ProjectStore store;
   final MediaEngine engine;
 
@@ -40,6 +47,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
           project: project,
           store: widget.store,
           engine: widget.engine,
+          ai: widget.ai,
         ),
       ),
     );
@@ -51,7 +59,17 @@ class _ProjectsPageState extends State<ProjectsPage> {
     await _open(await widget.store.create('Project $number'));
   }
 
+  /// Whether the AI is changing this project, which rules out other changes.
+  bool _busy(ProjectSummary item) {
+    if (widget.ai.busyProjectId != item.id) return false;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('The AI is still working on this project')),
+    );
+    return true;
+  }
+
   Future<void> _rename(ProjectSummary item) async {
+    if (_busy(item)) return;
     final name = await showNameDialog(
       context,
       title: 'Rename project',
@@ -64,6 +82,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
   }
 
   Future<void> _duplicate(ProjectSummary item) async {
+    if (_busy(item)) return;
     try {
       await widget.store.duplicate(item.id);
     } on FileSystemException catch (e) {
@@ -78,6 +97,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
   }
 
   Future<void> _delete(ProjectSummary item) async {
+    if (_busy(item)) return;
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(

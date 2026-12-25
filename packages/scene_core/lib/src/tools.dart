@@ -5,9 +5,12 @@ import 'time.dart';
 
 /// The tools an AI can use on an open project.
 class ToolHost {
-  ToolHost(this.editor);
+  ToolHost(this.editor, {this.readOnlyTimelines = const {}});
 
   final Editor editor;
+
+  /// Timelines whose changes are refused. They can still be copied from.
+  final Set<String> readOnlyTimelines;
 
   /// Adding files needs access to the phone's storage, so only the app does it.
   static const _appOnly = {'media_add'};
@@ -81,6 +84,17 @@ class ToolHost {
     for (final call in calls) {
       if (_appOnly.contains(call.name)) {
         throw EditException('Unknown command "${call.name}"');
+      }
+      final changed = switch (call.name) {
+        'timeline_clone' => null,
+        'clip_copy' => call.args['toTimelineId'] ?? call.args['timelineId'],
+        _ => call.args['timelineId'],
+      };
+      if (readOnlyTimelines.contains(changed)) {
+        throw EditException(
+          'Timeline "$changed" is read-only. Edit the copy made for you, or '
+          'clone it.',
+        );
       }
     }
     final expected = args['expectedRevision'];

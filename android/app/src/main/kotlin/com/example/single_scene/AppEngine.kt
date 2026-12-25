@@ -11,11 +11,18 @@ import io.flutter.embedding.engine.FlutterEngine
 @SuppressLint("StaticFieldLeak") // Only holds the application context.
 object AppEngine {
     private var engine: FlutterEngine? = null
+    lateinit var background: BackgroundChannel
+        private set
 
-    fun get(context: Context): FlutterEngine = engine ?: run {
+    /** Whether the engine existed before the current screen asked for it. */
+    var wasRunning = false
+        private set
+
+    fun get(context: Context): FlutterEngine = engine?.also { wasRunning = true } ?: run {
         val app = context.applicationContext
         FlutterEngine(app).also {
             EngineChannel(app, it.dartExecutor.binaryMessenger, it.renderer)
+            background = BackgroundChannel(app, it.dartExecutor.binaryMessenger)
             engine = it
         }
     }

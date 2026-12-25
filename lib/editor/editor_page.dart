@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:scene_core/scene_core.dart';
 
+import '../ai/ai_session.dart';
+import '../ai/chat_page.dart';
 import '../data/project_store.dart';
 import '../engine/media_engine.dart';
 import '../widgets/name_dialog.dart';
@@ -17,8 +19,10 @@ class EditorPage extends StatefulWidget {
     required this.project,
     required this.store,
     required this.engine,
+    required this.ai,
   });
 
+  final AiSession ai;
   final Project project;
   final ProjectStore store;
   final MediaEngine engine;
@@ -28,7 +32,7 @@ class EditorPage extends StatefulWidget {
 }
 
 class _EditorPageState extends State<EditorPage> {
-  late final _c = EditorController(widget.project, widget.store, widget.engine);
+  late final EditorController _c;
   late final AppLifecycleListener _lifecycle;
   var _exporting = false;
   late final StreamSubscription<String> _messages;
@@ -36,6 +40,10 @@ class _EditorPageState extends State<EditorPage> {
   @override
   void initState() {
     super.initState();
+    // The AI may still be working on it.
+    final open = widget.ai.controllerFor(widget.project.id);
+    _c = open ?? EditorController(widget.project, widget.store, widget.engine);
+    if (open == null) unawaited(_c.restoreHistory());
     _lifecycle = AppLifecycleListener(
       onHide: () => unawaited(_c.suspend()),
       onShow: () {
@@ -49,14 +57,13 @@ class _EditorPageState extends State<EditorPage> {
         ..showSnackBar(SnackBar(content: Text(text)));
     });
     unawaited(_c.resume());
-    unawaited(_c.restoreHistory());
   }
 
   @override
   void dispose() {
     _lifecycle.dispose();
     unawaited(_messages.cancel());
-    _c.dispose();
+    widget.ai.release(_c);
     super.dispose();
   }
 
@@ -87,6 +94,16 @@ class _EditorPageState extends State<EditorPage> {
       appBar: AppBar(
         title: Text(_c.project.name),
         actions: [
+          IconButton(
+            tooltip: 'AI chat',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => ChatPage(session: widget.ai, controller: _c),
+              ),
+            ),
+            icon: const Icon(Icons.auto_awesome_outlined),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: FilledButton(

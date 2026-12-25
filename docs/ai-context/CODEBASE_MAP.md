@@ -17,6 +17,9 @@
 | Kotlin side of the channel, gallery | `android/app/src/main/kotlin/com/example/single_scene/EngineChannel.kt` | `EngineChannel` |
 | Android entry | `android/app/src/main/kotlin/com/example/single_scene/MainActivity.kt` | `MainActivity` |
 | Flutter engine kept outside the screen | `android/app/src/main/kotlin/com/example/single_scene/AppEngine.kt` | `AppEngine` |
+| AI requests, pairing, copies | `lib/ai/ai_session.dart` | `AiSession` |
+| Chat screen and history | `lib/ai/chat_page.dart`, `lib/ai/chat.dart` | `ChatPage`, `ChatStore` |
+| App kept alive for the AI | `android/app/src/main/kotlin/com/example/single_scene/AiService.kt`, `android/app/src/main/kotlin/com/example/single_scene/BackgroundChannel.kt` | `AiService`, `BackgroundChannel` |
 | Export in the background | `android/app/src/main/kotlin/com/example/single_scene/ExportService.kt` | `ExportService` |
 | Android permissions and services | `android/app/src/main/AndroidManifest.xml` | |
 | Time and frame rates | `packages/scene_core/lib/src/time.dart` | `ticksPerSecond`, `FrameRate` |

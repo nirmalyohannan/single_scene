@@ -4,11 +4,11 @@
 
 ## Snapshot
 
-The app has a project list and an editor: import, preview, trim, split, reorder, speed, volume, undo, several timelines, autosave and SDR export. It uses `scene_core` and the Kotlin engine. The AI bridge and YouTube audio are not connected to it yet.
+The app has a project list and an editor: import, preview, trim, split, reorder, speed, volume, undo, several timelines, autosave and SDR export. It uses `scene_core` and the Kotlin engine. AI chat works through the Mac bridge, also with the app closed. YouTube audio is not connected yet.
 
 ## Current focus
 
-Phase 1, then every phase in order. Source: owner's instruction, 2026-12-25.
+Phase 2, then every phase in order. The owner postponed everything that needs the Find X9. Source: owner's instructions, 2026-12-25.
 
 ## Verified in this session
 
@@ -25,29 +25,32 @@ Phase 1, then every phase in order. Source: owner's instruction, 2026-12-25.
 - Also on the emulator: trim with undo, reorder by long press, move a clip to an overlay track, change shape and frame rate.
 - Exports finished with the screen off, and after the app was removed from recents: 288 of 288 frames each. Cancel in the notification stops an export.
 - Audio imported from the file browser, leaving the original in place. Undo and redo work after the app is killed and reopened.
+- Spike 3 on the emulator: with the app removed from recents and the screen locked, a scripted AI made 15 of 15 edits through the real bridge, and the chat was saved.
 - The emulator has no encoder for 2K or 4K portrait. The app checks the encoders first and disables sizes the device cannot export.
 - Android reports partly tagged video with internal colour codes, such as 71 for a BT.709 matrix with unknown primaries. `VideoReader` decodes them; ignoring them shifts colours.
 - `tool/check_export.sh`: 8 engine tests pass, VMAF 97.7.
 
+## Postponed until the Find X9 is available
+
+- 2K and 4K export, preview smoothness, and whether preview proxies are needed.
+- 10-bit and HDR video. The emulator lacks `GL_EXT_YUV_target`; the engine rejects 10-bit input for now.
+- A zero-copy decode path for 4K. The current path copies each frame through memory.
+- Background AI work for an hour: `dart run test/endurance.dart 3600 <computer address>` in `packages/scene_bridge/`. Also over Tailscale.
+- Scanning the pairing code with the phone's camera.
+- Full-length YouTube audio import and its speed.
+
 ## Not verified
 
+- The app with the real `claude` or `agy`. The bridge was tested with both, and the app with a scripted AI.
 - Clips on other tracks following main-track edits, by hand in the app. The commands have tests.
 
-- 10-bit and HDR video. The emulator lacks `GL_EXT_YUV_target`; the engine rejects 10-bit input for now.
-- A zero-copy decode path for 4K on the phone. The current path copies each frame through memory.
 - Pinch zoom, speed, volume, snapping, paste, track menus and project duplication by hand in the app. Their logic has tests, except pinch zoom.
-- Smoothness of preview playback; the emulator decodes in software.
-
-- The AI loop with the real app as the phone, and over Tailscale.
-- Full-length YouTube audio import and its speed on a real phone.
-- Rendering performance, HDR export and hour-long background work on a real phone.
 - Edits effects, filters and transitions panels in detail.
 
 ## Next steps
 
-1. Rest of Phase 1: preview proxies, best decided after measuring the Find X9. Relinking is low priority because media is copied into the project.
-2. Spike 3: keep the AI connection alive in a foreground service with the app closed. `AppEngine` already keeps the Flutter engine outside the screen.
-3. Keep phone-only checks, including 4K export, pending until the Oppo Find X9 is connected.
+1. Phase 2: transform, crop, opacity, keyframes, transitions, speed curves, audio fades and waveforms.
+2. Small Phase 1 leftovers: custom sizes, share after export, frame numbers, guides. Relinking is low priority because media is copied into the project.
 
 ## Handover history
 

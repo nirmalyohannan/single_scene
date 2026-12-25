@@ -28,7 +28,8 @@ Future<void> main(List<String> args) async {
 
   stdout
     ..writeln(_qr(pairing))
-    ..writeln('Scan this in Single Scene to pair your phone.')
+    ..writeln('Scan this with your phone, or paste this code in Single Scene:')
+    ..writeln(pairing)
     ..writeln('Anyone with this code can use your AI tools. Keep it private.')
     ..writeln('AI tools: ${bridge.providers.map((p) => p.label).join(', ')}')
     ..writeln('Addresses: ${hosts.join(', ')}  Port: ${bridge.port}')

@@ -85,6 +85,9 @@ class Editor {
   int get revision => _revision;
   bool get canUndo => _undo.isNotEmpty;
   bool get canRedo => _redo.isNotEmpty;
+
+  /// The group of the step that undo would revert.
+  String? get lastGroup => _undo.isEmpty ? null : _undo.last.group;
   String? get undoLabel => _undo.isEmpty ? null : _undo.last.label;
 
   /// Runs [calls] as one undo step. If one fails, none are applied.
