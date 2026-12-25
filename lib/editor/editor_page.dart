@@ -8,6 +8,7 @@ import '../engine/media_engine.dart';
 import '../widgets/name_dialog.dart';
 import 'editor_controller.dart';
 import 'export_sheet.dart';
+import 'format_sheet.dart';
 import 'timeline_view.dart';
 
 class EditorPage extends StatefulWidget {
@@ -163,6 +164,23 @@ class _TimelineTabs extends StatelessWidget {
               child: const Text('Rename'),
             ),
             PopupMenuItem(
+              value: () => showModalBottomSheet<void>(
+                context: context,
+                builder: (_) => FormatSheet(controller: controller),
+              ),
+              child: const Text('Shape and frame rate'),
+            ),
+            if (controller.timeline != controller.project.timelines.first)
+              PopupMenuItem(
+                value: () => controller.moveTimeline(-1),
+                child: const Text('Move left'),
+              ),
+            if (controller.timeline != controller.project.timelines.last)
+              PopupMenuItem(
+                value: () => controller.moveTimeline(1),
+                child: const Text('Move right'),
+              ),
+            PopupMenuItem(
               enabled: controller.project.timelines.length > 1,
               value: () => controller.edit('timeline_delete'),
               child: const Text('Delete this timeline'),
@@ -240,6 +258,12 @@ class _Transport extends StatelessWidget {
         ),
       ),
       IconButton(
+        tooltip: controller.snapping ? 'Snapping on' : 'Snapping off',
+        onPressed: controller.toggleSnapping,
+        isSelected: controller.snapping,
+        icon: const Icon(Icons.align_horizontal_center),
+      ),
+      IconButton(
         tooltip: 'Undo',
         onPressed: controller.editor.canUndo ? controller.undo : null,
         icon: const Icon(Icons.undo),
@@ -314,6 +338,7 @@ class _Tools extends StatelessWidget {
             c.importing ? null : c.importMedia,
           ),
           _Tool(Icons.content_cut, 'Split', hasClips ? c.split : null),
+          if (c.canPaste) _Tool(Icons.content_paste, 'Paste', c.paste),
           if (selected case (final track, final clip)) ...[
             if (c.project.mediaById(clip.mediaId).kind != MediaKind.image)
               _Tool(
@@ -352,8 +377,11 @@ class _Tools extends StatelessWidget {
                   }),
                 ),
               ),
+            if (c.ripples(track))
+              _Tool(Icons.layers_outlined, 'Overlay', c.moveToOverlay),
+            _Tool(Icons.copy_outlined, 'Copy', c.copy),
             _Tool(
-              Icons.copy_outlined,
+              Icons.control_point_duplicate,
               'Duplicate',
               () => c.edit('clip_duplicate', {'clipId': clip.id}),
             ),

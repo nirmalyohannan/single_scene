@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,7 @@ import 'package:scene_core/scene_core.dart';
 
 import '../data/project_store.dart';
 import '../engine/media_engine.dart';
+import 'timeline_math.dart';
 
 /// Connects one open project to the engine, the storage and the screen.
 class EditorController extends ChangeNotifier {
@@ -36,6 +38,8 @@ class EditorController extends ChangeNotifier {
   Timer? _saveTimer;
   Future<void> _saving = Future.value();
   Project? _saved;
+  ({String timelineId, String clipId})? _copied;
+  var _snapping = true;
   var _playing = false;
   var _importing = false;
   var _active = false;
@@ -53,6 +57,9 @@ class EditorController extends ChangeNotifier {
   bool get importing => _importing;
   Track get mainTrack =>
       timeline.tracks.firstWhere((t) => t.kind == TrackKind.video);
+
+  Track get _audioTrack =>
+      timeline.tracks.firstWhere((t) => t.kind == TrackKind.audio);
 
   (Track, Clip)? get selected {
     for (final track in timeline.tracks) {
@@ -119,9 +126,10 @@ class EditorController extends ChangeNotifier {
   // Editing
 
   /// Runs commands as one undo step. Problems are shown to the user.
-  EditResult? run(List<CommandCall> calls) {
+  /// Calls with the same [group] are undone together.
+  EditResult? run(List<CommandCall> calls, {String? group}) {
     try {
-      final result = editor.apply(calls);
+      final result = editor.apply(calls, group: group);
       _changed();
       return result;
     } on EditException catch (e) {
@@ -203,6 +211,111 @@ class EditorController extends ChangeNotifier {
     });
   }
 
+  bool get snapping => _snapping;
+  bool get canPaste => _copied != null;
+
+  void toggleSnapping() {
+    _snapping = !_snapping;
+    notifyListeners();
+  }
+
+  /// Pulls a position to the playhead or another clip's edge within [reach].
+  int snap(int ticks, String clipId, int reach) {
+    if (!_snapping) return ticks;
+    return snapTo(ticks, [
+      0,
+      position.value,
+      for (final track in timeline.tracks)
+        for (final c in track.clips)
+          if (c.id != clipId) ...[c.start, c.end],
+    ], reach);
+  }
+
+  void copy() {
+    final clip = selected?.$2;
+    if (clip == null) return;
+    _copied = (timelineId: _timelineId, clipId: clip.id);
+    notifyListeners();
+  }
+
+  /// Pastes into the open timeline, which can differ from the copied clip's.
+  void paste() {
+    final copied = _copied;
+    if (copied == null) return;
+    final Clip source;
+    try {
+      source = project
+          .timelineById(copied.timelineId)
+          .tracks
+          .expand((t) => t.clips)
+          .firstWhere((c) => c.id == copied.clipId);
+    } on Object {
+      _copied = null;
+      notifyListeners();
+      return _report('The copied clip no longer exists');
+    }
+    final audio = project.mediaById(source.mediaId).kind == MediaKind.audio;
+    final track = audio ? _audioTrack : mainTrack;
+    // At the closest cut on the main track, so no clip is split by surprise.
+    final at = track == mainTrack
+        ? snapTo(position.value, [
+            0,
+            for (final c in track.clips) c.end,
+          ], timeline.duration + 1)
+        : position.value;
+    final result = run([
+      CommandCall('clip_copy', {
+        'timelineId': copied.timelineId,
+        'clipId': copied.clipId,
+        'toTimelineId': _timelineId,
+        'toTrackId': track.id,
+        'startFrame': timeline.frameRate.nearestFrame(at),
+        'insert': true,
+      }),
+    ]);
+    if (result != null) select(result.createdIds.single);
+  }
+
+  /// Moves the selected clip from the main track to a layer above it.
+  void moveToOverlay() {
+    final (track, clip) = selected!;
+    if (track.clips.length < 2) {
+      return _report('The main track needs at least one clip');
+    }
+    final group = randomId();
+    bool free(Track t) =>
+        !t.locked &&
+        t.clips.every((c) => c.end <= clip.start || c.start >= clip.end);
+    var target = timeline.tracks
+        .where((t) => t.kind == TrackKind.video && t.id != track.id)
+        .where(free)
+        .firstOrNull
+        ?.id;
+    target ??= run([
+      CommandCall('track_add', {'timelineId': _timelineId, 'kind': 'video'}),
+    ], group: group)?.createdIds.single;
+    if (target == null) return;
+    final first = track.clips.firstWhere((c) => c.id != clip.id);
+    run([
+      CommandCall('clip_move', {
+        'timelineId': _timelineId,
+        'clipId': clip.id,
+        'startFrame': timeline.frameRate.nearestFrame(clip.start),
+        'trackId': target,
+      }),
+      // Closes the gap that the clip left.
+      CommandCall('clip_reorder', {
+        'timelineId': _timelineId,
+        'clipId': first.id,
+        'index': 0,
+      }),
+    ], group: group);
+  }
+
+  void moveTimeline(int by) => edit('timeline_reorder', {
+    'index': max(0, project.timelines.indexOf(timeline) + by),
+  });
+
   /// The main track has no gaps, so its later clips follow an edit.
   bool ripples(Track track) => track.id == mainTrack.id;
 
@@ -249,9 +362,7 @@ class EditorController extends ChangeNotifier {
       }),
     ]);
     if (added == null) return false;
-    final track = facts.kind == MediaKind.audio
-        ? timeline.tracks.firstWhere((t) => t.kind == TrackKind.audio)
-        : mainTrack;
+    final track = facts.kind == MediaKind.audio ? _audioTrack : mainTrack;
     return edit('clip_add', {
           'trackId': track.id,
           'mediaId': added.createdIds.single,

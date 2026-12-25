@@ -371,6 +371,23 @@ final _specs = <CommandSpec>[
     _clipDuplicate,
   ),
 
+  CommandSpec._(
+    'clip_copy',
+    'Copy a clip to any track, also in another timeline',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'toTimelineId': _optional(ParamType.string, 'Default: same timeline'),
+      'toTrackId': const Param(ParamType.string, 'Destination track'),
+      'startFrame': const Param(ParamType.integer, 'Position of the copy'),
+      'insert': _optional(
+        ParamType.boolean,
+        'Shift clips from that position on to make room',
+      ),
+    },
+    _clipCopy,
+  ),
+
   CommandSpec._('clip_delete', 'Delete a clip', {
     'timelineId': _timelineId,
     'clipId': _clipId,
@@ -620,6 +637,39 @@ Project _clipDuplicate(Project p, _Args a, String Function() newId) =>
         ),
       );
     });
+
+Project _clipCopy(Project p, _Args a, String Function() newId) {
+  final (_, source) = _findClip(
+    p.timelineById(a.str('timelineId')),
+    a.str('clipId'),
+  );
+  final target = p.timelineById(
+    a.opt<String>('toTimelineId') ?? a.str('timelineId'),
+  );
+  final track = _unlocked(_track(target, a.str('toTrackId')));
+  final rate = target.frameRate;
+  final start = rate.toTicks(a.integer('startFrame'));
+  // The other timeline can have another frame rate.
+  final copy = _snapToGrid(
+    source.copyWith(id: newId(), start: start),
+    rate,
+    p.mediaById(source.mediaId),
+  );
+  final shift = a.flag('insert') ? copy.duration : 0;
+  final changed = _replaceTrack(
+    target,
+    track.copyWith(
+      clips: [
+        for (final c in track.clips)
+          c.start >= start ? c.copyWith(start: c.start + shift) : c,
+        copy,
+      ],
+    ),
+  );
+  return p.copyWith(
+    timelines: [for (final t in p.timelines) t == target ? changed : t],
+  );
+}
 
 Project _clipSetSpeed(Project p, _Args a, String Function() _) => _onClip(
   p,

@@ -1,12 +1,14 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/services.dart';
 import 'package:scene_core/scene_core.dart';
 
 import 'editor_controller.dart';
+import 'timeline_math.dart';
 
 /// Tracks that slide under a playhead fixed in the middle.
 class TimelineView extends StatefulWidget {
@@ -178,9 +180,72 @@ class _TrackRow extends StatelessWidget {
               ticksPerPixel: ticksPerPixel,
               viewWidth: width,
             ),
+        Positioned(
+          left: 0,
+          top: 0,
+          bottom: 0,
+          child: _TrackMenu(controller: controller, track: track),
+        ),
       ],
     ),
   );
+}
+
+class _TrackMenu extends StatelessWidget {
+  const _TrackMenu({required this.controller, required this.track});
+  final EditorController controller;
+  final Track track;
+
+  @override
+  Widget build(BuildContext context) {
+    final video = track.kind == TrackKind.video;
+    void set(String key, bool value) =>
+        controller.edit('track_set', {'trackId': track.id, key: value});
+    return PopupMenuButton<VoidCallback>(
+      tooltip: video ? 'Video track' : 'Audio track',
+      onSelected: (action) => action(),
+      itemBuilder: (_) => [
+        CheckedPopupMenuItem(
+          value: () => set('muted', !track.muted),
+          checked: track.muted,
+          child: const Text('Mute'),
+        ),
+        if (video)
+          CheckedPopupMenuItem(
+            value: () => set('hidden', !track.hidden),
+            checked: track.hidden,
+            child: const Text('Hide'),
+          ),
+        CheckedPopupMenuItem(
+          value: () => set('locked', !track.locked),
+          checked: track.locked,
+          child: const Text('Lock'),
+        ),
+        if (!controller.ripples(track) && !track.locked)
+          PopupMenuItem(
+            value: () => controller.edit('track_delete', {'trackId': track.id}),
+            child: const Text('Delete track'),
+          ),
+      ],
+      child: Container(
+        width: 28,
+        color: Colors.black54,
+        alignment: Alignment.center,
+        child: Icon(
+          track.locked
+              ? Icons.lock_outline
+              : track.hidden
+              ? Icons.visibility_off_outlined
+              : track.muted
+              ? Icons.volume_off_outlined
+              : video
+              ? Icons.movie_outlined
+              : Icons.music_note_outlined,
+          size: 16,
+        ),
+      ),
+    );
+  }
 }
 
 class _ClipBox extends StatefulWidget {
@@ -215,42 +280,68 @@ class _ClipBoxState extends State<_ClipBox> {
   EditorController get _c => widget.controller;
   Clip get _clip => widget.clip;
 
-  int _frame(int ticks, double pixels) => max(
-    0,
-    _c.timeline.frameRate.nearestFrame(
-      max(0, ticks + (pixels * widget.ticksPerPixel).round()),
-    ),
+  int _ticks(double pixels) => (pixels * widget.ticksPerPixel).round();
+
+  int _toFrame(int ticks) =>
+      (ticks / _c.timeline.frameRate.ticksPerFrame).round();
+
+  int _snap(int ticks) => _c.snap(ticks, _clip.id, _ticks(10));
+
+  (int, int) get _limits => trimLimits(
+    widget.track,
+    _clip,
+    _c.project.mediaById(_clip.mediaId),
+    _c.timeline.frameRate,
+    ripple: _c.ripples(widget.track),
   );
 
+  int get _frameLength => _c.timeline.frameRate.ticksPerFrame;
+
+  int get _newStart => _start == 0
+      ? _clip.start
+      : _snap(_clip.start + _ticks(_start))
+            .clamp(_limits.$1, _clip.end - _frameLength);
+
+  int get _newEnd => _end == 0
+      ? _clip.end
+      : _snap(_clip.end + _ticks(_end))
+            .clamp(_clip.start + _frameLength, _limits.$2);
+
+  /// Where the clip is while it is being moved.
+  int get _movedStart {
+    final raw = _clip.start + _ticks(_move);
+    if (!_moving || _c.ripples(widget.track)) return raw;
+    final byStart = _snap(raw);
+    if (byStart != raw) return max(0, byStart);
+    return max(0, _snap(raw + _clip.duration) - _clip.duration);
+  }
+
   void _finishTrim() {
-    final start = _frame(_clip.start, _start);
-    final end = _frame(_clip.end, _end);
-    final args = {
-      'clipId': _clip.id,
-      if (_start != 0) 'startFrame': start,
-      if (_end != 0) 'endFrame': end,
-      'ripple': _c.ripples(widget.track),
-    };
-    if (_start != 0 || _end != 0) _c.edit('clip_trim', args);
+    final start = _toFrame(_newStart);
+    final end = _toFrame(_newEnd);
+    final startMoved = start != _toFrame(_clip.start);
+    final endMoved = end != _toFrame(_clip.end);
+    if (startMoved || endMoved) {
+      _c.edit('clip_trim', {
+        'clipId': _clip.id,
+        if (startMoved) 'startFrame': start,
+        if (endMoved) 'endFrame': end,
+        'ripple': _c.ripples(widget.track),
+      });
+    }
     setState(() => _start = _end = 0);
   }
 
   void _finishMove() {
     if (_c.ripples(widget.track)) {
-      final middle =
-          _clip.start +
-          _clip.duration ~/ 2 +
-          (_move * widget.ticksPerPixel).round();
-      final index = widget.track.clips
-          .where((c) => c != _clip && c.start + c.duration ~/ 2 < middle)
-          .length;
+      final index = dropIndex(widget.track.clips, _clip, _ticks(_move));
       if (index != widget.track.clips.indexOf(_clip)) {
         _c.edit('clip_reorder', {'clipId': _clip.id, 'index': index});
       }
-    } else {
+    } else if (_toFrame(_movedStart) != _toFrame(_clip.start)) {
       _c.edit('clip_move', {
         'clipId': _clip.id,
-        'startFrame': _frame(_clip.start, _move),
+        'startFrame': _toFrame(_movedStart),
       });
     }
     setState(() {
@@ -264,12 +355,10 @@ class _ClipBoxState extends State<_ClipBox> {
     final selected = _c.selected?.$2 == _clip;
     final colors = Theme.of(context).colorScheme;
     final media = _c.project.mediaById(_clip.mediaId);
-    final width = max(
-      2.0,
-      _clip.duration / widget.ticksPerPixel - _start + _end,
-    );
+    final width = max(2.0, (_newEnd - _newStart) / widget.ticksPerPixel);
+    final offset = _newStart - _clip.start + _movedStart - _clip.start;
     return Positioned(
-      left: widget.left + _start + _move,
+      left: widget.left + offset / widget.ticksPerPixel,
       top: 0,
       bottom: 0,
       width: width,
@@ -281,12 +370,17 @@ class _ClipBoxState extends State<_ClipBox> {
           child: GestureDetector(
             onTap: () => _c.select(_clip.id),
             onLongPressStart: (_) {
+              if (widget.track.locked) return;
+              unawaited(HapticFeedback.mediumImpact());
               _c.select(_clip.id);
               setState(() => _moving = true);
             },
-            onLongPressMoveUpdate: (d) =>
-                setState(() => _move = d.offsetFromOrigin.dx),
-            onLongPressEnd: (_) => _finishMove(),
+            onLongPressMoveUpdate: (d) {
+              if (_moving) setState(() => _move = d.offsetFromOrigin.dx);
+            },
+            onLongPressEnd: (_) {
+              if (_moving) _finishMove();
+            },
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -309,6 +403,13 @@ class _ClipBoxState extends State<_ClipBox> {
                         : _Filmstrip(
                             controller: _c,
                             clip: _clip,
+                            sourceIn: max(
+                              0,
+                              _clip.sourceIn +
+                                  (_newStart - _clip.start) *
+                                      _clip.speedPercent ~/
+                                      100,
+                            ),
                             media: media,
                             width: width,
                             hidden: max(0, -widget.left),
@@ -317,7 +418,7 @@ class _ClipBoxState extends State<_ClipBox> {
                           ),
                   ),
                 ),
-                if (selected) ...[
+                if (selected && !widget.track.locked) ...[
                   IgnorePointer(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
@@ -329,12 +430,12 @@ class _ClipBoxState extends State<_ClipBox> {
                   _handle(
                     Alignment.centerLeft,
                     'Trim start',
-                    (dx) => _start = min(_start + dx, width + _start - 4),
+                    (dx) => _start += dx,
                   ),
                   _handle(
                     Alignment.centerRight,
                     'Trim end',
-                    (dx) => _end = max(_end + dx, _end - width + 4),
+                    (dx) => _end += dx,
                   ),
                 ],
               ],
@@ -380,6 +481,7 @@ class _Filmstrip extends StatelessWidget {
   const _Filmstrip({
     required this.controller,
     required this.clip,
+    required this.sourceIn,
     required this.media,
     required this.width,
     required this.hidden,
@@ -391,6 +493,9 @@ class _Filmstrip extends StatelessWidget {
 
   final EditorController controller;
   final Clip clip;
+
+  /// Where the visible part starts in the media, also during a trim.
+  final int sourceIn;
   final MediaItem media;
   final double width;
 
@@ -425,7 +530,7 @@ class _Filmstrip extends StatelessWidget {
             child: _Thumbnail(
               load: controller.thumbnail(
                 media,
-                clip.sourceIn +
+                sourceIn +
                     (i * _tile * ticksPerPixel * clip.speedPercent / 100)
                         .round(),
               ),

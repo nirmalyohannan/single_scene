@@ -22,6 +22,7 @@ Phase 1, then every phase in order. Source: owner's instruction, 2026-12-25.
 - Spike 4 on the emulator: `youtubedl-android` 0.18.1 updated itself to yt-dlp 2026.12.12, searched, and fetched the first 10 KB of an AAC stream. Fetching took 34 s there, so the UI needs clear progress.
 
 - Editor on the emulator: two clips imported with the system photo picker, played, split, one timeline cloned and edited without changing the original, and the project unchanged after a force stop. An HD export was saved to the gallery: 26 frames, BT.709, with sound.
+- Also on the emulator: trim with undo, reorder by long press, move a clip to an overlay track, change shape and frame rate.
 - The emulator has no encoder for 2K or 4K portrait. The app checks the encoders first and disables sizes the device cannot export.
 - Android reports partly tagged video with internal colour codes, such as 71 for a BT.709 matrix with unknown primaries. `VideoReader` decodes them; ignoring them shifts colours.
 - `tool/check_export.sh`: 8 engine tests pass, VMAF 97.7.
@@ -30,7 +31,7 @@ Phase 1, then every phase in order. Source: owner's instruction, 2026-12-25.
 
 - 10-bit and HDR video. The emulator lacks `GL_EXT_YUV_target`; the engine rejects 10-bit input for now.
 - A zero-copy decode path for 4K on the phone. The current path copies each frame through memory.
-- Trim handles, reorder by long press, pinch zoom, speed and volume by hand in the app. They compile, and the commands behind them have tests.
+- Pinch zoom, speed, volume, snapping, paste, track menus and project duplication by hand in the app. Their logic has tests, except pinch zoom.
 - Smoothness of preview playback; the emulator decodes in software.
 
 - The AI loop with the real app as the phone, and over Tailscale.
@@ -40,7 +41,7 @@ Phase 1, then every phase in order. Source: owner's instruction, 2026-12-25.
 
 ## Next steps
 
-1. Rest of Phase 1: proxies, project formats and frame rates, snapping, overlay tracks, saved undo history, import from files, background export.
+1. Rest of Phase 1: background export, proxies, saved undo history, import from files, linked edits (overlay and audio clips following main-track changes), missing-media relink.
 2. Spike 3: keep the AI connection alive in a foreground service with the app closed.
 3. Keep phone-only checks, including 4K export, pending until the Oppo Find X9 is connected.
 

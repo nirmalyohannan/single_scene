@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scene_core/scene_core.dart';
 import 'package:single_scene/data/project_store.dart';
 
 void main() {
@@ -36,5 +37,28 @@ void main() {
     final path = await store.importFile(project.id, source, '../../x.m/p4');
     expect(File(path).readAsBytesSync(), [1, 2, 3]);
     expect(File(path).parent.path, '${dir.path}/projects/${project.id}/media');
+  });
+
+  test('a duplicate keeps working after the original is deleted', () async {
+    var project = await store.create('One');
+    final source = File('${dir.path}/pick')..writeAsBytesSync([1, 2, 3]);
+    final path = await store.importFile(project.id, source, 'a.mp4');
+    project = project.copyWith(
+      media: [
+        MediaItem(
+          id: 'm',
+          kind: MediaKind.video,
+          path: path,
+          name: 'a',
+          duration: 9,
+        ),
+      ],
+    );
+    await store.save(project);
+    await store.duplicate(project.id);
+    await store.delete(project.id);
+    final copy = await store.load((await store.list()).single.id);
+    expect(copy.name, 'One copy');
+    expect(File(copy.media.single.path).readAsBytesSync(), [1, 2, 3]);
   });
 }

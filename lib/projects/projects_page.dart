@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:scene_core/scene_core.dart';
@@ -62,6 +63,20 @@ class _ProjectsPageState extends State<ProjectsPage> {
     await _refresh();
   }
 
+  Future<void> _duplicate(ProjectSummary item) async {
+    try {
+      await widget.store.duplicate(item.id);
+    } on FileSystemException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not copy: ${e.osError?.message ?? e.message}'),
+        ),
+      );
+    }
+    await _refresh();
+  }
+
   Future<void> _delete(ProjectSummary item) async {
     final sure = await showDialog<bool>(
       context: context,
@@ -120,6 +135,10 @@ class _ProjectsPageState extends State<ProjectsPage> {
                         PopupMenuItem(
                           value: () => _rename(item),
                           child: const Text('Rename'),
+                        ),
+                        PopupMenuItem(
+                          value: () => _duplicate(item),
+                          child: const Text('Duplicate'),
                         ),
                         PopupMenuItem(
                           value: () => _delete(item),

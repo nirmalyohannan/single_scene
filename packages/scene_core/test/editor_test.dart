@@ -205,6 +205,50 @@ void main() {
       expect(clips().map((c) => c.id).toSet(), hasLength(3));
     });
 
+    test('copy keeps every setting and can make room', () {
+      final id = add(length: 10, sourceIn: 5);
+      add(length: 20);
+      run('clip_set_volume', {
+        'timelineId': timeline,
+        'clipId': id,
+        'volume': 0.5,
+      });
+      final track = editor.project.timelineById(timeline).tracks.first.id;
+      final args = {
+        'timelineId': timeline,
+        'clipId': id,
+        'toTrackId': track,
+        'startFrame': 10,
+      };
+      expect(() => run('clip_copy', args), throwsA(isA<EditException>()));
+      run('clip_copy', {...args, 'insert': true});
+      expect(spans(), [(0, 10), (10, 20), (20, 40)]);
+      expect(clips()[1].volume, 0.5);
+      expect(clips()[1].sourceIn, clips()[0].sourceIn);
+    });
+
+    test('copy to a timeline with another rate lands on its frames', () {
+      final id = add(length: 10);
+      final other = run('timeline_create', {
+        'name': 'Film',
+        'width': 1920,
+        'height': 1080,
+        'frameRate': '24000/1001',
+      }).createdIds;
+      run('clip_copy', {
+        'timelineId': timeline,
+        'clipId': id,
+        'toTimelineId': other[0],
+        'toTrackId': other[1],
+        'startFrame': 3,
+      });
+      final film = editor.project.timelineById(other[0]);
+      final copy = film.tracks.first.clips.single;
+      expect(copy.start, film.frameRate.toTicks(3));
+      expect(copy.duration % film.frameRate.ticksPerFrame, 0);
+      expect(spans(), [(0, 10)]);
+    });
+
     test('locked tracks reject edits', () {
       final id = add();
       run('track_set', {

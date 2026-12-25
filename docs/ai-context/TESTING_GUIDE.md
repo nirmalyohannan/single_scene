@@ -2,8 +2,8 @@
 
 > **Last reviewed:** 2026-12-25 · **Baseline commit:** `no-git` · **Scope:** full
 
-- **App:** `flutter test` covers storage and the scene sent to the engine. There are no widget tests yet.
-- **Command:** `flutter test` (standard Flutter; not executed during initialization).
+- **App:** `flutter test` covers storage, editor logic and the scene sent to the engine. There are no widget tests yet.
+- **Command:** `flutter test` ; engine tests and export quality: `tool/check_export.sh` with a device connected.
 - **Packages:** run `dart test` inside `packages/scene_core/` and `packages/scene_bridge/`.
 - **Export quality:** `tool/check_export.sh` needs a connected device and ffmpeg with libvmaf. It fails below VMAF 95.
 - **YouTube:** `YoutubeTest` in the Android tests needs internet access and reads about 10 KB of one video.

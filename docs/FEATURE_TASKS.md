@@ -13,7 +13,7 @@ Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator o
 - [ ] P1 Background preview proxies, skippable, never used for export (S: "Optimizing media… / Skip")
 - [ ] P1 Autosave, crash recovery, missing-media relink (+)
 - [ ] P1 Project settings: aspect ratio 9:16, 3:4, 1:1, 16:9 (S); 4:5, custom (+)
-- [ ] P1 Frame rate 24, 30, 60 (S); 23.976, 25, 29.97, 50, 59.94 (+)
+- [x] P1 Frame rate 24, 30, 60 (S); 23.976, 25, 29.97, 50, 59.94 (+)
 - [ ] P7 In-app camera (S)
 
 ## 2. Timeline editing
@@ -35,7 +35,7 @@ Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator o
 
 Edits has only "Add version" in the project menu (S).
 
-- [ ] P1 Many timelines per project, sharing one media pool
+- [x] P1 Many timelines per project, sharing one media pool
 - [ ] P1 Create empty, clone, rename, reorder, delete with undo
 - [ ] P1 Timeline tabs; each keeps its own playhead, zoom, aspect ratio and frame rate
 - [ ] P2 Copy and paste clips between timelines

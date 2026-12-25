@@ -73,6 +73,32 @@ class ProjectStore {
     await next.rename(_file(project.id).path);
   }
 
+  /// Copies a project and its media, so either can be deleted safely.
+  Future<void> duplicate(String id) async {
+    final source = await load(id);
+    final newId = randomId();
+    final media = Directory('${_folder(newId).path}/media');
+    try {
+      await media.create(recursive: true);
+      final paths = <String, String>{};
+      for (final item in source.media) {
+        final target = '${media.path}/${item.path.split('/').last}';
+        await File(item.path).copy(target);
+        paths[item.path] = target;
+      }
+      final json = source.toJson();
+      json['id'] = newId;
+      json['name'] = '${source.name} copy';
+      for (final item in (json['media'] as List).cast<Map<String, Object?>>()) {
+        item['path'] = paths[item['path']];
+      }
+      await save(Project.fromJson(json));
+    } on Object {
+      await _folder(newId).delete(recursive: true);
+      rethrow;
+    }
+  }
+
   Future<void> delete(String id) => _folder(id).delete(recursive: true);
 
   /// Copies picked media into the project without changing it, because the

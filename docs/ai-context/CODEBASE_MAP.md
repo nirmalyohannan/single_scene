@@ -10,6 +10,8 @@
 | Editor state, import, autosave | `lib/editor/editor_controller.dart` | `EditorController` |
 | Editor screen | `lib/editor/editor_page.dart` | `EditorPage` |
 | Timeline gestures and drawing | `lib/editor/timeline_view.dart` | `TimelineView` |
+| Snapping, trim limits, drop position | `lib/editor/timeline_math.dart` | `snapTo()`, `trimLimits()`, `dropIndex()` |
+| Shape and frame rate | `lib/editor/format_sheet.dart` | `FormatSheet` |
 | Export screen | `lib/editor/export_sheet.dart` | `ExportSheet` |
 | Dart side of the engine | `lib/engine/media_engine.dart` | `MediaEngine`, `sceneOf()` |
 | Kotlin side of the channel, gallery | `android/app/src/main/kotlin/com/example/single_scene/EngineChannel.kt` | `EngineChannel` |
