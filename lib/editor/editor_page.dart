@@ -30,6 +30,7 @@ class EditorPage extends StatefulWidget {
 class _EditorPageState extends State<EditorPage> {
   late final _c = EditorController(widget.project, widget.store, widget.engine);
   late final AppLifecycleListener _lifecycle;
+  var _exporting = false;
   late final StreamSubscription<String> _messages;
 
   @override
@@ -37,7 +38,9 @@ class _EditorPageState extends State<EditorPage> {
     super.initState();
     _lifecycle = AppLifecycleListener(
       onHide: () => unawaited(_c.suspend()),
-      onShow: () => unawaited(_c.resume()),
+      onShow: () {
+        if (!_exporting) unawaited(_c.resume());
+      },
     );
     _messages = _c.messages.listen((text) {
       if (!mounted) return;
@@ -58,6 +61,7 @@ class _EditorPageState extends State<EditorPage> {
 
   Future<void> _export() async {
     // Decoders are limited, so the preview gives its own back first.
+    _exporting = true;
     await _c.suspend();
     if (!mounted) return;
     await showModalBottomSheet<void>(
@@ -71,6 +75,7 @@ class _EditorPageState extends State<EditorPage> {
         timeline: _c.timeline,
       ),
     );
+    _exporting = false;
     if (mounted) await _c.resume();
   }
 

@@ -90,14 +90,6 @@ class EngineChannel(
         }
     }
 
-    fun close() {
-        channel.setMethodCallHandler(null)
-        exportCancelled = true
-        closePreview()
-        files.shutdown()
-        exports.shutdown()
-    }
-
     private fun openPreview(width: Int, height: Int): Long {
         closePreview()
         val target = textures.createSurfaceProducer()
@@ -124,7 +116,9 @@ class EngineChannel(
         val scene = Scene.fromMap(call.argument<Map<*, *>>("scene")!!)
         val name = call.argument<String>("name")!!
         exportCancelled = false
-        background(exports, result) {
+        MainActivity.askToShowNotifications()
+        ExportService.start(context) { exportCancelled = true }
+        background(exports, result, onDone = { ExportService.stop(context) }) {
             val file = File(context.cacheDir, "export.mp4")
             try {
                 var shown = -1
@@ -133,6 +127,7 @@ class EngineChannel(
                     if (percent != shown) {
                         shown = percent
                         send("exportProgress", progress.toDouble())
+                        main.post { ExportService.progress(context, percent) }
                     }
                     !exportCancelled
                 }
@@ -184,10 +179,12 @@ class EngineChannel(
     private fun background(
         executor: java.util.concurrent.Executor,
         result: MethodChannel.Result,
+        onDone: () -> Unit = {},
         work: () -> Any?,
     ) = executor.execute {
         val outcome = runCatching(work)
         main.post {
+            onDone()
             outcome.fold(result::success) {
                 val code = if (it is CancellationException) "cancelled" else "failed"
                 result.error(code, describe(it), null)

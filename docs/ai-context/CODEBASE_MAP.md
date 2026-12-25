@@ -16,7 +16,9 @@
 | Dart side of the engine | `lib/engine/media_engine.dart` | `MediaEngine`, `sceneOf()` |
 | Kotlin side of the channel, gallery | `android/app/src/main/kotlin/com/example/single_scene/EngineChannel.kt` | `EngineChannel` |
 | Android entry | `android/app/src/main/kotlin/com/example/single_scene/MainActivity.kt` | `MainActivity` |
-| Android permissions and services | `android/app/src/main/AndroidManifest.xml` | `INTERNET` |
+| Flutter engine kept outside the screen | `android/app/src/main/kotlin/com/example/single_scene/AppEngine.kt` | `AppEngine` |
+| Export in the background | `android/app/src/main/kotlin/com/example/single_scene/ExportService.kt` | `ExportService` |
+| Android permissions and services | `android/app/src/main/AndroidManifest.xml` | |
 | Time and frame rates | `packages/scene_core/lib/src/time.dart` | `ticksPerSecond`, `FrameRate` |
 | Project model and rules | `packages/scene_core/lib/src/model.dart` | `Project.validate()`, `Timeline`, `Track`, `Clip` |
 | All project changes | `packages/scene_core/lib/src/commands.dart` | `commandSpecs`, `runCommand()` |

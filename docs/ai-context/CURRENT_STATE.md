@@ -23,11 +23,14 @@ Phase 1, then every phase in order. Source: owner's instruction, 2026-12-25.
 
 - Editor on the emulator: two clips imported with the system photo picker, played, split, one timeline cloned and edited without changing the original, and the project unchanged after a force stop. An HD export was saved to the gallery: 26 frames, BT.709, with sound.
 - Also on the emulator: trim with undo, reorder by long press, move a clip to an overlay track, change shape and frame rate.
+- An export continued in its foreground service with the screen off: 288 of 288 frames, and the file decodes cleanly.
 - The emulator has no encoder for 2K or 4K portrait. The app checks the encoders first and disables sizes the device cannot export.
 - Android reports partly tagged video with internal colour codes, such as 71 for a BT.709 matrix with unknown primaries. `VideoReader` decodes them; ignoring them shifts colours.
 - `tool/check_export.sh`: 8 engine tests pass, VMAF 97.7.
 
 ## Not verified
+
+- An export after the app is removed from recents, and Cancel in the notification. The code is there; the emulator locked itself with the owner's PIN before the test. Do not turn its screen off in tests.
 
 - 10-bit and HDR video. The emulator lacks `GL_EXT_YUV_target`; the engine rejects 10-bit input for now.
 - A zero-copy decode path for 4K on the phone. The current path copies each frame through memory.
@@ -41,8 +44,8 @@ Phase 1, then every phase in order. Source: owner's instruction, 2026-12-25.
 
 ## Next steps
 
-1. Rest of Phase 1: background export, proxies, saved undo history, import from files, linked edits (overlay and audio clips following main-track changes), missing-media relink.
-2. Spike 3: keep the AI connection alive in a foreground service with the app closed.
+1. Rest of Phase 1: proxies, saved undo history, import from files, linked edits (overlay and audio clips following main-track changes), missing-media relink.
+2. Spike 3: keep the AI connection alive in a foreground service with the app closed. `AppEngine` already keeps the Flutter engine outside the screen.
 3. Keep phone-only checks, including 4K export, pending until the Oppo Find X9 is connected.
 
 ## Handover history
