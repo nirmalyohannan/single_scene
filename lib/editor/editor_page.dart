@@ -49,6 +49,7 @@ class _EditorPageState extends State<EditorPage> {
         ..showSnackBar(SnackBar(content: Text(text)));
     });
     unawaited(_c.resume());
+    unawaited(_c.restoreHistory());
   }
 
   @override
@@ -263,6 +264,14 @@ class _Transport extends StatelessWidget {
         ),
       ),
       IconButton(
+        tooltip: controller.linked
+            ? 'Other tracks follow the main track'
+            : 'Other tracks stay in place',
+        onPressed: controller.toggleLinked,
+        isSelected: controller.linked,
+        icon: Icon(controller.linked ? Icons.link : Icons.link_off),
+      ),
+      IconButton(
         tooltip: controller.snapping ? 'Snapping on' : 'Snapping off',
         onPressed: controller.toggleSnapping,
         isSelected: controller.snapping,
@@ -341,6 +350,11 @@ class _Tools extends StatelessWidget {
             Icons.add_photo_alternate_outlined,
             c.importing ? 'Adding…' : 'Media',
             c.importing ? null : c.importMedia,
+          ),
+          _Tool(
+            Icons.folder_open_outlined,
+            'Files',
+            c.importing ? null : c.importFiles,
           ),
           _Tool(Icons.content_cut, 'Split', hasClips ? c.split : null),
           if (c.canPaste) _Tool(Icons.content_paste, 'Paste', c.paste),

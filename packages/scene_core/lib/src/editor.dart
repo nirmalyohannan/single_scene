@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:math';
+
 import 'commands.dart';
 import 'model.dart';
 
@@ -6,6 +9,18 @@ class _Step {
   final Project before;
   final String label;
   final String? group;
+
+  Map<String, Object?> toJson() => {
+    'project': before.toJson(),
+    'label': label,
+    if (group != null) 'group': group,
+  };
+
+  factory _Step.fromJson(Map<String, Object?> j) => _Step(
+    Project.fromJson((j['project'] as Map).cast<String, Object?>()),
+    j['label'] as String,
+    j['group'] as String?,
+  );
 }
 
 /// Holds a project and is the only way to change it.
@@ -28,6 +43,43 @@ class Editor {
   int _revision = 0;
 
   Project get project => _project;
+
+  /// The newest undo and redo steps, to be saved next to the project.
+  Map<String, Object?> historyToJson({int limit = 50}) {
+    List<Object?> newest(List<_Step> steps) => [
+      for (final s in steps.skip(max(0, steps.length - limit))) s.toJson(),
+    ];
+    return {
+      'current': _project.toJson(),
+      'undo': newest(_undo),
+      'redo': newest(_redo),
+    };
+  }
+
+  /// Restores steps from [historyToJson]. Returns false, changing nothing,
+  /// if they belong to another state of the project or cannot be read.
+  bool restoreHistory(Map<String, Object?> json) {
+    try {
+      if (jsonEncode(json['current']) != jsonEncode(_project.toJson())) {
+        return false;
+      }
+      List<_Step> read(String key) => [
+        for (final s in json[key] as List)
+          _Step.fromJson((s as Map).cast<String, Object?>()),
+      ];
+      final undo = read('undo');
+      final redo = read('redo');
+      _undo
+        ..clear()
+        ..addAll(undo);
+      _redo
+        ..clear()
+        ..addAll(redo);
+      return true;
+    } on Object {
+      return false;
+    }
+  }
 
   /// Increases on every change, including undo and redo.
   int get revision => _revision;

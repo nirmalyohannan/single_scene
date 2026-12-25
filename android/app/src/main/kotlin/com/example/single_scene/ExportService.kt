@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 
 /** Keeps the app running, and the processor awake, during an export. */
 class ExportService : Service() {
@@ -63,6 +64,7 @@ class ExportService : Service() {
         private const val LIMIT_MS = 6 * 60 * 60 * 1000L
 
         private var onCancel: (() -> Unit)? = null
+        private var lastShown = 0L
 
         private fun manager(context: Context) =
             context.getSystemService(NotificationManager::class.java)
@@ -74,7 +76,11 @@ class ExportService : Service() {
         }
 
         fun progress(context: Context, percent: Int) {
-            if (onCancel != null) manager(context).notify(ID, notification(context, percent))
+            val now = SystemClock.elapsedRealtime()
+            // Android drops updates that come faster than about five a second.
+            if (onCancel == null || now - lastShown < 1000) return
+            lastShown = now
+            manager(context).notify(ID, notification(context, percent))
         }
 
         fun stop(context: Context) {

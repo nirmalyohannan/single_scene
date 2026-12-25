@@ -249,6 +249,77 @@ void main() {
       expect(spans(), [(0, 10)]);
     });
 
+    group('linked clips on other tracks', () {
+      late List<String> main;
+      List<(int, int)> sounds() => [
+        for (final c in clips(1))
+          (fps.floorFrame(c.start), fps.floorFrame(c.end)),
+      ];
+      void sound(int start, int length) => run('clip_add', {
+        'timelineId': timeline,
+        'trackId': audio,
+        'mediaId': media,
+        'startFrame': start,
+        'durationFrames': length,
+      });
+      void edit(String name, [Map<String, Object?> args = const {}]) =>
+          run(name, {'timelineId': timeline, 'linked': true, ...args});
+
+      setUp(() {
+        main = [
+          for (final n in [30, 60, 90]) add(length: n),
+        ];
+        sound(10, 5); // Over the first clip.
+        sound(100, 5); // 10 frames into the third.
+      });
+
+      test('follow a trim, also of the start', () {
+        edit('clip_trim', {'clipId': main[0], 'endFrame': 20, 'ripple': true});
+        expect(sounds(), [(10, 15), (90, 95)]);
+        edit('clip_trim', {'clipId': main[0], 'startFrame': 4, 'ripple': true});
+        expect(sounds(), [(6, 11), (86, 91)]);
+      });
+
+      test('follow a reorder', () {
+        edit('clip_reorder', {'clipId': main[2], 'index': 0});
+        expect(sounds(), [(10, 15), (100, 105)]);
+        expect(spans(), [(0, 90), (90, 120), (120, 180)]);
+      });
+
+      test('follow a speed change', () {
+        edit('clip_set_speed', {
+          'clipId': main[2],
+          'percent': 200,
+          'ripple': true,
+        });
+        expect(sounds(), [(10, 15), (95, 100)]);
+      });
+
+      test('never overlap after a delete', () {
+        sound(31, 40);
+        sound(80, 10);
+        edit('clip_delete', {'clipId': main[1], 'ripple': true});
+        expect(sounds(), [(10, 15), (30, 70), (70, 80), (80, 85)]);
+      });
+
+      test('stay when the track is locked or the edit is not linked', () {
+        run('clip_delete', {
+          'timelineId': timeline,
+          'clipId': main[1],
+          'ripple': true,
+        });
+        expect(sounds().last, (100, 105));
+        editor.undo();
+        run('track_set', {
+          'timelineId': timeline,
+          'trackId': audio,
+          'locked': true,
+        });
+        edit('clip_delete', {'clipId': main[1], 'ripple': true});
+        expect(sounds().last, (100, 105));
+      });
+    });
+
     test('locked tracks reject edits', () {
       final id = add();
       run('track_set', {
@@ -412,5 +483,26 @@ void main() {
         containsAll(schema['required'] as List),
       );
     }
+  });
+
+  test('undo history survives saving, but only for the same project', () {
+    add(length: 10);
+    add(length: 20);
+    editor.undo();
+    final saved = jsonDecode(jsonEncode(editor.historyToJson())) as Map;
+    final history = saved.cast<String, Object?>();
+
+    final reopened = Editor(editor.project);
+    expect(reopened.restoreHistory(history), isTrue);
+    expect(reopened.redo(), isTrue);
+    expect(reopened.project.timelines.first.tracks.first.clips, hasLength(2));
+    reopened.undo();
+    reopened.undo();
+    expect(reopened.project.timelines.first.tracks.first.clips, isEmpty);
+
+    add(length: 5);
+    final changed = Editor(editor.project);
+    expect(changed.restoreHistory(history), isFalse);
+    expect(changed.canUndo, isFalse);
   });
 }

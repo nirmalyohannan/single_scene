@@ -92,4 +92,19 @@ void main() {
     expect(c.mainTrack.clips, hasLength(4));
     expect(c.project.timelineById(original.id), same(original));
   });
+
+  test('undo works again after reopening the project', () async {
+    await c.suspend();
+    final store = ProjectStore(dir);
+    final again = EditorController(
+      await store.load(c.project.id),
+      store,
+      MediaEngine(),
+    );
+    await again.restoreHistory();
+    again.undo();
+    expect(again.mainTrack.clips, hasLength(2));
+    await again.flush();
+    again.dispose();
+  });
 }

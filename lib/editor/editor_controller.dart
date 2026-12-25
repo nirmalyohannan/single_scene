@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -40,6 +41,8 @@ class EditorController extends ChangeNotifier {
   Project? _saved;
   ({String timelineId, String clipId})? _copied;
   var _snapping = true;
+  var _linked = true;
+  var _historyRevision = 0;
   var _playing = false;
   var _importing = false;
   var _active = false;
@@ -99,6 +102,7 @@ class EditorController extends ChangeNotifier {
     textureId = null;
     await _engine.closePreview();
     await flush();
+    await _saveHistory();
     if (!_disposed) notifyListeners();
   }
 
@@ -140,7 +144,11 @@ class EditorController extends ChangeNotifier {
 
   /// Runs a command on the open timeline.
   EditResult? edit(String name, [Map<String, Object?> args = const {}]) => run([
-    CommandCall(name, {'timelineId': _timelineId, ...args}),
+    CommandCall(name, {
+      'timelineId': _timelineId,
+      if (commandSpecs[name]!.params.containsKey('linked')) 'linked': _linked,
+      ...args,
+    }),
   ]);
 
   void undo() {
@@ -214,6 +222,14 @@ class EditorController extends ChangeNotifier {
   bool get snapping => _snapping;
   bool get canPaste => _copied != null;
 
+  /// Whether overlays and audio follow edits of the main track.
+  bool get linked => _linked;
+
+  void toggleLinked() {
+    _linked = !_linked;
+    notifyListeners();
+  }
+
   void toggleSnapping() {
     _snapping = !_snapping;
     notifyListeners();
@@ -271,6 +287,7 @@ class EditorController extends ChangeNotifier {
         'toTrackId': track.id,
         'startFrame': timeline.frameRate.nearestFrame(at),
         'insert': true,
+        'linked': _linked,
       }),
     ]);
     if (result != null) select(result.createdIds.single);
@@ -308,6 +325,7 @@ class EditorController extends ChangeNotifier {
         'timelineId': _timelineId,
         'clipId': first.id,
         'index': 0,
+        'linked': _linked,
       }),
     ], group: group);
   }
@@ -321,19 +339,31 @@ class EditorController extends ChangeNotifier {
 
   // Media
 
-  Future<void> importMedia() async {
+  /// Adds videos and photos from the gallery.
+  Future<void> importMedia() => _import(ImagePicker().pickMultipleMedia);
+
+  /// Adds videos, photos and audio from the file browser.
+  Future<void> importFiles() => _import(
+    () => openFiles(
+      acceptedTypeGroups: const [
+        XTypeGroup(mimeTypes: ['video/*', 'image/*', 'audio/*']),
+      ],
+    ),
+  );
+
+  Future<void> _import(Future<List<XFile>> Function() pick) async {
     if (_importing) return;
     _importing = true;
     notifyListeners();
     try {
-      final picked = await ImagePicker().pickMultipleMedia();
+      final picked = await pick();
       final failed = <String>[];
       for (final file in picked) {
         if (!await _importOne(file)) failed.add(file.name);
       }
       if (failed.isNotEmpty) _report('Could not read ${failed.join(', ')}');
     } on PlatformException catch (e) {
-      _report(e.message ?? 'The gallery could not be opened');
+      _report(e.message ?? 'The files could not be opened');
     } on FileSystemException catch (e) {
       _report('Could not save the media: ${e.osError?.message ?? e.message}');
     } finally {
@@ -394,6 +424,25 @@ class EditorController extends ChangeNotifier {
     });
   }
 
+  /// Undo steps are large, so they are saved only when leaving the editor.
+  Future<void> _saveHistory() async {
+    if (_historyRevision == editor.revision) return;
+    final revision = editor.revision;
+    try {
+      await _store.saveHistory(project.id, editor.historyToJson());
+      _historyRevision = revision;
+    } on FileSystemException {
+      // The project itself is saved, and reports its own errors.
+    }
+  }
+
+  /// Brings back the undo steps of the last session.
+  Future<void> restoreHistory() async {
+    final history = await _store.loadHistory(project.id);
+    if (_disposed || history == null || editor.revision != 0) return;
+    if (editor.restoreHistory(history)) notifyListeners();
+  }
+
   @override
   void dispose() {
     _disposed = true;
@@ -401,7 +450,7 @@ class EditorController extends ChangeNotifier {
       unawaited(s.cancel());
     }
     unawaited(_engine.closePreview());
-    unawaited(flush());
+    unawaited(flush().then((_) => _saveHistory()));
     unawaited(_messages.close());
     position.dispose();
     super.dispose();

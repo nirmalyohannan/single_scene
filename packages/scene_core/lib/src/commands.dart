@@ -56,7 +56,20 @@ String randomId() =>
 Project runCommand(Project project, CommandCall call, String Function() newId) {
   final spec = commandSpecs[call.name];
   if (spec == null) throw EditException('Unknown command "${call.name}"');
-  return spec._run(project, _Args(spec, call.args), newId);
+  final args = _Args(spec, call.args);
+  final result = spec._run(project, args, newId);
+  if (!spec.params.containsKey('linked') || !args.flag('linked')) return result;
+  final id =
+      (spec.params.containsKey('toTimelineId')
+          ? args.opt<String>('toTimelineId')
+          : null) ??
+      args.str('timelineId');
+  return result.copyWith(
+    timelines: [
+      for (final t in result.timelines)
+        t.id == id ? _followMain(project.timelineById(id), t) : t,
+    ],
+  );
 }
 
 class _Args {
@@ -120,6 +133,13 @@ const _clipId = Param(ParamType.string, 'Clip id');
 const _ripple = Param(
   ParamType.boolean,
   'Shift later clips on the same track to keep their spacing',
+  required: false,
+);
+
+const _linked = Param(
+  ParamType.boolean,
+  'Keep clips on other tracks above the same moment of the main (first '
+  'video) track. Locked tracks stay',
   required: false,
 );
 
@@ -325,6 +345,7 @@ final _specs = <CommandSpec>[
     'startFrame': _optional(ParamType.integer, 'New timeline start'),
     'endFrame': _optional(ParamType.integer, 'New timeline end'),
     'ripple': _ripple,
+    'linked': _linked,
   }, _clipTrim),
 
   CommandSpec._(
@@ -360,6 +381,7 @@ final _specs = <CommandSpec>[
       'timelineId': _timelineId,
       'clipId': _clipId,
       'index': const Param(ParamType.integer, 'New position, from 0'),
+      'linked': _linked,
     },
     _clipReorder,
   ),
@@ -367,7 +389,7 @@ final _specs = <CommandSpec>[
   CommandSpec._(
     'clip_duplicate',
     'Copy a clip right after itself and shift later clips',
-    {'timelineId': _timelineId, 'clipId': _clipId},
+    {'timelineId': _timelineId, 'clipId': _clipId, 'linked': _linked},
     _clipDuplicate,
   ),
 
@@ -384,6 +406,7 @@ final _specs = <CommandSpec>[
         ParamType.boolean,
         'Shift clips from that position on to make room',
       ),
+      'linked': _linked,
     },
     _clipCopy,
   ),
@@ -392,6 +415,7 @@ final _specs = <CommandSpec>[
     'timelineId': _timelineId,
     'clipId': _clipId,
     'ripple': _ripple,
+    'linked': _linked,
   }, (p, a, _) => _onClip(p, a, (t, track, clip) => const [])),
 
   CommandSpec._('clip_set_speed', 'Change speed and adjust the length', {
@@ -399,6 +423,7 @@ final _specs = <CommandSpec>[
     'clipId': _clipId,
     'percent': const Param(ParamType.integer, '100 is normal, 50 is half'),
     'ripple': _ripple,
+    'linked': _linked,
   }, _clipSetSpeed),
 
   CommandSpec._(
@@ -748,3 +773,63 @@ Track _unlocked(Track track) =>
 Timeline _replaceTrack(Timeline t, Track changed) => t.copyWith(
   tracks: [for (final x in t.tracks) x.id == changed.id ? changed : x],
 );
+
+/// Moves clips on the other tracks of [after] so each stays over the moment
+/// of the main track it started on in [before].
+Timeline _followMain(Timeline before, Timeline after) {
+  Track? main(Timeline t) =>
+      t.tracks.where((x) => x.kind == TrackKind.video).firstOrNull;
+  final old = main(before);
+  final now = main(after);
+  if (old == null || now == null || old.id != now.id) return after;
+  final rate = after.frameRate;
+
+  int follow(int at) {
+    if (at >= old.end) return at + now.end - old.end;
+    for (final (i, clip) in old.clips.indexed) {
+      if (at < clip.start || at >= clip.end) continue;
+      final kept = now.clips.where((c) => c.id == clip.id).firstOrNull;
+      if (kept == null) {
+        // The clip was deleted: go to where the next one starts now.
+        final next = old.clips.elementAtOrNull(i + 1);
+        final moved = now.clips.where((c) => c.id == next?.id).firstOrNull;
+        return min(at, moved?.start ?? now.end);
+      }
+      final source =
+          clip.sourceIn + (at - clip.start) * clip.speedPercent ~/ 100;
+      final offset = (source - kept.sourceIn) * 100 ~/ kept.speedPercent;
+      return kept.start + offset.clamp(0, kept.duration - rate.ticksPerFrame);
+    }
+    return at; // Over a gap.
+  }
+
+  return after.copyWith(
+    tracks: [
+      for (final track in after.tracks)
+        if (track.id == now.id || track.locked)
+          track
+        else
+          track.copyWith(
+            clips: _withoutOverlap([
+              for (final c in track.clips)
+                c.copyWith(
+                  start: rate.toTicks(rate.nearestFrame(follow(c.start))),
+                ),
+            ]),
+          ),
+    ],
+  );
+}
+
+/// Pushes clips later where they would overlap the one before.
+List<Clip> _withoutOverlap(List<Clip> clips) {
+  var end = 0;
+  return [
+    for (final c in [...clips]..sort((a, b) => a.start.compareTo(b.start)))
+      () {
+        final placed = c.start < end ? c.copyWith(start: end) : c;
+        end = placed.end;
+        return placed;
+      }(),
+  ];
+}

@@ -21,7 +21,7 @@ Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator o
 - [ ] P1 Fixed centre playhead, scrolling timeline, pinch zoom, time ruler (S)
 - [ ] P1 Main track plus stacked overlay, audio and text tracks (S); track lock and hide (+)
 - [ ] P1 Trim handles, split, delete, duplicate, copy, paste, reorder (S)
-- [ ] P1 Undo and redo, saved with the project (S; persistence +)
+- [x] P1 Undo and redo, saved with the project (S; persistence +)
 - [ ] P1 Snapping toggle, frame display toggle, guides toggle (S)
 - [ ] P1 Linked edits: visual or audio clips follow main-track changes (S)
 - [ ] P2 Multi-select (S)
@@ -102,7 +102,7 @@ Edits has only "Add version" in the project menu (S).
 
 - [ ] P1 HD, 2K, 4K (S); match source (+)
 - [ ] P1 Save to gallery and share sheet, no watermark
-- [ ] P1 Background export with progress and cancel
+- [x] P1 Background export with progress and cancel
 - [ ] P3 10-bit HEVC and HDR (HLG, HDR10) where the device supports it
 - [ ] P3 Codec, bitrate and quality controls, with a warning before any downgrade
 - [ ] P3 Lossless copy for untouched single clips

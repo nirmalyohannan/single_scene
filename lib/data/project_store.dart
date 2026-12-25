@@ -73,6 +73,24 @@ class ProjectStore {
     await next.rename(_file(project.id).path);
   }
 
+  File _history(String id) => File('${_folder(id).path}/history.json');
+
+  Future<void> saveHistory(String id, Map<String, Object?> history) async {
+    final next = File('${_history(id).path}.new');
+    await next.writeAsString(jsonEncode(history), flush: true);
+    await next.rename(_history(id).path);
+  }
+
+  /// Null if there is none or it is damaged. Undo is not worth an error.
+  Future<Map<String, Object?>?> loadHistory(String id) async {
+    try {
+      final json = jsonDecode(await _history(id).readAsString()) as Map;
+      return json.cast<String, Object?>();
+    } on Object {
+      return null;
+    }
+  }
+
   /// Copies a project and its media, so either can be deleted safely.
   Future<void> duplicate(String id) async {
     final source = await load(id);
