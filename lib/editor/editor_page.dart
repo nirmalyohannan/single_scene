@@ -15,6 +15,7 @@ import 'export_sheet.dart';
 import 'format_sheet.dart';
 import 'preview_view.dart';
 import 'silence_sheet.dart';
+import 'sounds_sheet.dart';
 import 'speech_sheet.dart';
 import 'text_panel.dart';
 import 'timeline_view.dart';
@@ -438,6 +439,14 @@ class _Tools extends StatelessWidget {
           c.recording
               ? _Tool(Icons.stop_circle_outlined, 'Stop', c.stopVoice)
               : _Tool(Icons.mic_none, 'Voice', c.startVoice),
+          _Tool(
+            Icons.library_music_outlined,
+            'Sounds',
+            () => showModalBottomSheet<void>(
+              context: context,
+              builder: (_) => SoundsSheet(controller: c),
+            ),
+          ),
           _Tool(Icons.title, 'Text', hasClips ? () => _addText(context) : null),
           _Tool(
             Icons.filter_b_and_w_outlined,

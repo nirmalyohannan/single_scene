@@ -81,7 +81,7 @@ class EditorController extends ChangeNotifier {
   bool get playing => _playing;
   bool get importing => _importing;
 
-  /// Whether the beat is being looked for.
+  /// Whether a clip's sound is being examined.
   bool get listening => _listening;
   Track get mainTrack =>
       timeline.tracks.firstWhere((t) => t.kind == TrackKind.video);
@@ -962,6 +962,44 @@ class EditorController extends ChangeNotifier {
         null;
   }
 
+  // Sound effects
+
+  /// Copies a sound effect of the app to a file that the engine can open.
+  Future<File> _effectFile(String name) async {
+    final file = File('${Directory.systemTemp.path}/$name.m4a');
+    final data = await rootBundle.load('assets/sounds/$name.m4a');
+    return file.writeAsBytes(Uint8List.sublistView(data));
+  }
+
+  Future<void> listenToEffect(String name) async {
+    try {
+      if (_playing) await _engine.pause();
+      await _engine.listen((await _effectFile(name)).path);
+    } on PlatformException catch (e) {
+      _report('Could not play: ${e.message}');
+    } on FileSystemException catch (e) {
+      _report('Could not play: ${e.osError?.message ?? e.message}');
+    }
+  }
+
+  Future<void> stopListening() => _engine.stopListening();
+
+  /// Adds a sound effect of the app at the playhead.
+  Future<void> addEffect(String name, String title) async {
+    final at = position.value;
+    try {
+      final file = await _effectFile(name);
+      final facts = await _engine.probe(file.path);
+      if (facts == null || _disposed) return;
+      final path = await _store.importFile(project.id, file, '$name.m4a');
+      if (!_disposed) _addMedia(facts, path, title, at);
+    } on PlatformException catch (e) {
+      _report('Could not add the sound: ${e.message}');
+    } on FileSystemException catch (e) {
+      _report('Could not save: ${e.osError?.message ?? e.message}');
+    }
+  }
+
   // Voice-over
 
   /// Records from the playhead while the timeline plays silently.
@@ -1032,6 +1070,73 @@ class EditorController extends ChangeNotifier {
       if (_disposed) return;
       if (beats.isEmpty) return _report('No steady beat was found');
       _setBeats(media, beats);
+    } on PlatformException catch (e) {
+      _report('Could not read the sound: ${e.message}');
+    } finally {
+      _listening = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  /// Loudness that phones and video sites play without turning it down.
+  static const _targetLoudness = -14.0;
+
+  /// Sets the selected clip's volume so that it sounds as loud as others that
+  /// were matched.
+  Future<void> matchLoudness() async {
+    final media = _selectedSound;
+    if (media == null || _listening) return;
+    final clip = selected!.$2;
+    final timelineId = _timelineId;
+    _listening = true;
+    notifyListeners();
+    try {
+      final from = clip.mediaAt(clip.start, media);
+      final until = clip.mediaAt(clip.end, media);
+      final loudness = await _engine.loudness(
+        media.path,
+        max(0, min(from, until)),
+        max(from, until),
+      );
+      if (_disposed) return;
+      if (loudness == null) return _report('This part is silent');
+      final volume = pow(10, (_targetLoudness - loudness) / 20).toDouble();
+      run([
+        CommandCall('clip_set', {
+          'timelineId': timelineId,
+          'clipId': clip.id,
+          'volume': min(volume, ClipProp.volume.max),
+        }),
+      ]);
+      if (volume > ClipProp.volume.max) {
+        _report('This is very quiet, so it is as loud as it can be');
+      }
+    } on PlatformException catch (e) {
+      _report('Could not read the sound: ${e.message}');
+    } finally {
+      _listening = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  /// Starts to remove steady noise from the selected clip.
+  Future<void> cleanSound() async {
+    final media = _selectedSound;
+    if (media == null || _listening) return;
+    final clip = selected!.$2;
+    final timelineId = _timelineId;
+    _listening = true;
+    notifyListeners();
+    try {
+      await _engine.findNoise(media.path);
+      if (_disposed) return;
+      run([
+        CommandCall('clip_set', {
+          'timelineId': timelineId,
+          'clipId': clip.id,
+          ClipProp.sndClean.name: 0.8,
+        }),
+      ]);
     } on PlatformException catch (e) {
       _report('Could not read the sound: ${e.message}');
     } finally {

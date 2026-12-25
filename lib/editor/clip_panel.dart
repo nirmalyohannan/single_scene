@@ -179,6 +179,12 @@ class _ClipPanelState extends State<ClipPanel> {
                     ),
                   ),
                 ),
+                if (media.hasAudio)
+                  FilterChip(
+                    label: const Text('Keep pitch'),
+                    selected: !clip.pitchFollowsSpeed,
+                    onSelected: (v) => _set(clip, {'pitchFollowsSpeed': !v}),
+                  ),
                 FilterChip(
                   label: const Text('Reverse'),
                   selected: clip.reversed,
@@ -202,19 +208,44 @@ class _ClipPanelState extends State<ClipPanel> {
           ],
         if (media.hasAudio && clip.freezeAt == null)
           'Sound': [
-            _prop(clip, ClipProp.volume, 'Volume', _percent, max: 2),
+            _prop(clip, ClipProp.volume, 'Volume', _percent),
+            Wrap(
+              spacing: 8,
+              children: [
+                ActionChip(
+                  avatar: const Icon(Icons.speed, size: 18),
+                  label: Text(_c.listening ? 'Listening…' : 'Match loudness'),
+                  onPressed: _c.listening ? null : _c.matchLoudness,
+                ),
+                if (picture)
+                  ActionChip(
+                    avatar: const Icon(Icons.graphic_eq, size: 18),
+                    label: const Text('Extract sound'),
+                    onPressed: () =>
+                        _c.edit('clip_extract_audio', {'clipId': clip.id}),
+                  ),
+                for (final p in _soundEffects)
+                  FilterChip(
+                    showCheckmark: false,
+                    label: Text(_effectName(p)),
+                    selected: clip.props.containsKey(p),
+                    onSelected: _c.listening
+                        ? null
+                        : (on) => on && p == ClipProp.sndClean
+                              ? _c.cleanSound()
+                              : _set(clip, {p.name: on ? 0.6 : 0}),
+                  ),
+              ],
+            ),
+            ..._amounts(clip, _soundEffects),
             _fade(clip, 'Fade in', clip.fadeIn, 'fadeInFrames', seconds),
             _fade(clip, 'Fade out', clip.fadeOut, 'fadeOutFrames', seconds),
-            if (picture)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: ActionChip(
-                  avatar: const Icon(Icons.graphic_eq, size: 18),
-                  label: const Text('Extract sound'),
-                  onPressed: () =>
-                      _c.edit('clip_extract_audio', {'clipId': clip.id}),
-                ),
-              ),
+            _prop(
+              clip,
+              ClipProp.sndPitch,
+              'Pitch',
+              (v) => v.toStringAsFixed(1),
+            ),
           ],
         if (picture && !clip.isBuiltIn)
           'Crop': [
@@ -273,6 +304,12 @@ class _ClipPanelState extends State<ClipPanel> {
     ClipProp.fxFlicker => 'Flicker',
     ClipProp.fxShake => 'Shake',
     ClipProp.fxPulse => 'Pulse',
+    ClipProp.sndClean => 'Less noise',
+    ClipProp.sndDuck => 'Under voices',
+    ClipProp.sndEcho => 'Echo',
+    ClipProp.sndRoom => 'Room',
+    ClipProp.sndPhone => 'Phone',
+    ClipProp.sndRobot => 'Robot',
     _ => throw ArgumentError.value(p),
   };
 
@@ -291,12 +328,26 @@ class _ClipPanelState extends State<ClipPanel> {
             ),
         ],
       ),
-      for (final p in all)
-        // At 0 the effect would be gone, and its slider too.
-        if (clip.props.containsKey(p))
-          _prop(clip, p, _effectName(p), _percent, min: 0.01),
+      ..._amounts(clip, all),
     ];
   }
+
+  static const _soundEffects = [
+    ClipProp.sndClean,
+    ClipProp.sndDuck,
+    ClipProp.sndEcho,
+    ClipProp.sndRoom,
+    ClipProp.sndPhone,
+    ClipProp.sndRobot,
+  ];
+
+  /// A slider for each effect that is on.
+  List<Widget> _amounts(Clip clip, Iterable<ClipProp> effects) => [
+    for (final p in effects)
+      // At 0 the effect would be gone, and its slider too.
+      if (clip.props.containsKey(p))
+        _prop(clip, p, _effectName(p), _percent, min: 0.01),
+  ];
 
   List<Widget> _mask(Clip clip) {
     final mask = clip.mask;

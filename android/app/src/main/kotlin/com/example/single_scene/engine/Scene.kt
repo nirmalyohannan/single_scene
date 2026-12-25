@@ -84,6 +84,10 @@ data class SceneClip(
     val key: ChromaKey? = null,
     /** Amounts from 0 to 1 by name, as in ClipProp in animation.dart. */
     val effects: Map<String, Animated> = emptyMap(),
+    /** The same for sound, except sndPitch, which is in semitones. */
+    val sounds: Map<String, Animated> = emptyMap(),
+    /** Whether a change of speed leaves the notes as they are. */
+    val keepPitch: Boolean = false,
 ) {
     /** Changes when its open picture can no longer be used. */
     val pictureKey: Any get() = text ?: path
@@ -105,7 +109,13 @@ data class SceneClip(
 
     fun speedAt(clockUs: Double) = retime?.speedAt(clockUs) ?: speed
 
+    fun soundAt(name: String, clockUs: Double) = sounds[name]?.at(clockUs.toLong()) ?: 0.0
+
     companion object {
+        private fun amounts(props: Map<*, *>, start: String) =
+            props.entries.filter { (it.key as String).startsWith(start) }
+                .associate { (name, value) -> name as String to Animated.from(value, 0.0) }
+
         fun fromMap(map: Map<*, *>): SceneClip {
             val props = map["props"] as Map<*, *>
             return SceneClip(
@@ -146,8 +156,9 @@ data class SceneClip(
             maskRound = Animated.from(props["maskRound"], 0.0),
             maskFeather = Animated.from(props["maskFeather"], 0.0),
             key = ChromaKey.from(map["key"] as List<*>?),
-            effects = props.entries.filter { (it.key as String).startsWith("fx") }
-                .associate { (name, value) -> name as String to Animated.from(value, 0.0) },
+            effects = amounts(props, "fx"),
+            sounds = amounts(props, "snd"),
+            keepPitch = map["keepPitch"] as Boolean? ?: false,
             )
         }
     }

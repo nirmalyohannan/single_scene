@@ -15,7 +15,9 @@ import android.provider.MediaStore
 import android.util.Log
 import com.example.single_scene.engine.EncoderChoice
 import com.example.single_scene.engine.Exporter
+import com.example.single_scene.engine.Loudness
 import com.example.single_scene.engine.Lut
+import com.example.single_scene.engine.NoiseProfile
 import com.example.single_scene.engine.Onsets
 import com.example.single_scene.engine.PreviewPlayer
 import com.example.single_scene.engine.Scene
@@ -45,6 +47,7 @@ class EngineChannel(
     private val exports = Executors.newSingleThreadExecutor()
     private val waveforms = Executors.newSingleThreadExecutor()
     private val voice = VoiceRecorder(context)
+    private val player = SoundPlayer()
     private val speech = SpeechToText(context)
     private var producer: TextureRegistry.SurfaceProducer? = null
     private var preview: PreviewPlayer? = null
@@ -67,6 +70,24 @@ class EngineChannel(
             }
             "waveform" -> background(waveforms, result) { Waveform.of(call.argument<String>("path")!!) }
             "onsets" -> background(waveforms, result) { Onsets.measure(call.argument<String>("path")!!) }
+            "loudness" -> background(waveforms, result) {
+                Loudness.measure(
+                    call.argument<String>("path")!!,
+                    call.argument<Number>("fromUs")!!.toLong(),
+                    call.argument<Number>("untilUs")!!.toLong(),
+                )
+            }
+            "findNoise" -> background(waveforms, result) {
+                NoiseProfile.of(call.argument<String>("path")!!)
+                null
+            }
+            "listen" -> runCatching { player.play(call.argument<String>("path")!!) }.fold(
+                { result.success(null) }, { result.error("failed", describe(it), null) },
+            )
+            "stopListening" -> {
+                player.stop()
+                result.success(null)
+            }
             "startVoice" -> MainActivity.askToRecord { allowed ->
                 if (allowed) {
                     runCatching { voice.start() }.fold(

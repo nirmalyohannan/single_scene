@@ -753,6 +753,10 @@ final _specs = <CommandSpec>[
       'How it mixes with the layers below',
       oneOf: [for (final b in Blend.values) b.name],
     ),
+    'pitchFollowsSpeed': _optional(
+      ParamType.boolean,
+      'Fast sounds high and slow sounds low. Normally voices stay natural',
+    ),
     'fadeInFrames': _optional(ParamType.integer, 'Fade-in of the sound'),
     'fadeOutFrames': _optional(ParamType.integer, 'Fade-out of the sound'),
   }, _clipSet),
@@ -1390,10 +1394,12 @@ Project _clipExtractAudio(Project p, _Args a, String Function() newId) =>
           clip.freezeAt != null) {
         throw const EditException('This clip has no sound to extract');
       }
-      final volume = clip.props[ClipProp.volume];
       final sound = clip.copyWith(
         id: newId(),
-        props: {ClipProp.volume: ?volume},
+        props: {
+          for (final e in clip.props.entries)
+            if (e.key.isSound) e.key: e.value,
+        },
         crop: const Crop(),
         flipX: false,
         flipY: false,
@@ -1409,9 +1415,15 @@ Project _clipExtractAudio(Project p, _Args a, String Function() newId) =>
           clips: [
             for (final c in track.clips)
               c.id == clip.id
-                  ? c
-                        .withProp(ClipProp.volume, const Animated(0))
-                        .copyWith(fadeIn: 0, fadeOut: 0)
+                  ? c.copyWith(
+                      props: {
+                        for (final e in c.props.entries)
+                          if (!e.key.isSound) e.key: e.value,
+                        ClipProp.volume: const Animated(0),
+                      },
+                      fadeIn: 0,
+                      fadeOut: 0,
+                    )
                   : c,
           ],
         ),
@@ -1459,6 +1471,7 @@ Project _clipSet(Project p, _Args a, String Function() _) =>
           null => null,
           final name => Blend.values.byName(name),
         },
+        pitchFollowsSpeed: a.opt('pitchFollowsSpeed'),
         fadeIn: ticks('fadeInFrames'),
         fadeOut: ticks('fadeOutFrames'),
       );

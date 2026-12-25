@@ -32,6 +32,11 @@
 | Beats | `android/app/src/main/kotlin/com/example/single_scene/engine/Onsets.kt`, `lib/editor/beats.dart` | `Onsets`, `findBeats()`, `Clip.beats()` |
 | Cut silences | `lib/editor/silence.dart`, `lib/editor/silence_sheet.dart` | `findSilences()`, `SilenceSheet`, command `clip_cut_out` |
 | Decoding a whole sound file | `android/app/src/main/kotlin/com/example/single_scene/engine/SoundFile.kt` | `readSound()` |
+| Mixing, ducking, limiter | `android/app/src/main/kotlin/com/example/single_scene/engine/AudioMixer.kt`, `android/app/src/main/kotlin/com/example/single_scene/engine/Limiter.kt` | `AudioMixer`, `ClipSound`, `Limiter` |
+| Keep pitch, change pitch | `android/app/src/main/kotlin/com/example/single_scene/engine/AudioMixer.kt` | `Stretcher` |
+| Noise, echo, room, phone, robot | `android/app/src/main/kotlin/com/example/single_scene/engine/NoiseCleaner.kt`, `android/app/src/main/kotlin/com/example/single_scene/engine/VoiceEffects.kt` | `NoiseProfile`, `NoiseCleaner`, `VoiceEffects`; `ClipProp.snd…` |
+| Loudness (LUFS) | `android/app/src/main/kotlin/com/example/single_scene/engine/Loudness.kt` | `Loudness` |
+| Sound effects library | `lib/editor/sounds_sheet.dart`, `tool/make_sounds.py`, `android/app/src/main/kotlin/com/example/single_scene/SoundPlayer.kt` | `SoundsSheet`, `SoundPlayer` |
 | Snapping, trim limits, drop position | `lib/editor/timeline_math.dart` | `snapTo()`, `trimLimits()`, `dropIndex()` |
 | Shape and frame rate | `lib/editor/format_sheet.dart` | `FormatSheet` |
 | Export screen | `lib/editor/export_sheet.dart` | `ExportSheet` |

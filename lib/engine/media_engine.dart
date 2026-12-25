@@ -96,6 +96,23 @@ class MediaEngine {
       await _channel.invokeMethod<Float32List>('onsets', {'path': path}) ??
       Float32List(0);
 
+  /// How loud a part of a file seems, in LUFS. Null if it is silent.
+  Future<double?> loudness(String path, int from, int until) =>
+      _channel.invokeMethod('loudness', {
+        'path': path,
+        'fromUs': ticksToMicros(from),
+        'untilUs': ticksToMicros(until),
+      });
+
+  /// Listens for steady noise, so that the preview need not wait for it.
+  Future<void> findNoise(String path) =>
+      _channel.invokeMethod('findNoise', {'path': path});
+
+  /// Plays a file on its own, instead of the one played before.
+  Future<void> listen(String path) =>
+      _channel.invokeMethod('listen', {'path': path});
+  Future<void> stopListening() => _channel.invokeMethod('stopListening');
+
   /// Returns false if the user does not allow the microphone.
   Future<bool> startVoice() async =>
       await _channel.invokeMethod<bool>('startVoice') ?? false;
@@ -227,6 +244,7 @@ Map<String, Object?> sceneOf(
         for (final p in c.speedCurve) [ticksToMicros(p.at), p.speed],
       ],
       'reversed': c.reversed,
+      'keepPitch': !c.pitchFollowsSpeed,
       'mediaDurationUs': ticksToMicros(media.duration),
       if (c.freezeAt case final at?) 'freezeUs': ticksToMicros(at),
       'props': {

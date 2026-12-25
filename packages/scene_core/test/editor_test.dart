@@ -400,6 +400,30 @@ void main() {
       expect(saved.media.single.beats, hasLength(3));
     });
 
+    test('extracted sound takes the sound settings with it', () {
+      final id = add();
+      void set(Map<String, Object?> values) =>
+          run('clip_set', {'timelineId': timeline, 'clipId': id, ...values});
+      set({'volume': 0.5, 'sndEcho': 0.4, 'fxBlur': 0.3, 'scale': 2});
+      set({'pitchFollowsSpeed': true});
+      run('clip_extract_audio', {'timelineId': timeline, 'clipId': id});
+      final sound = clips(1).single;
+      expect(sound.props.keys, {ClipProp.volume, ClipProp.sndEcho});
+      expect(sound.pitchFollowsSpeed, isTrue);
+      final picture = clips().single;
+      expect(picture.props.keys, {
+        ClipProp.fxBlur,
+        ClipProp.scale,
+        ClipProp.volume,
+      });
+      expect(picture.prop(ClipProp.volume).fixed, 0);
+      expect(
+        Clip.fromJson((jsonDecode(jsonEncode(sound.toJson())) as Map).cast())
+            .toJson(),
+        sound.toJson(),
+      );
+    });
+
     test('locked tracks reject edits', () {
       final id = add();
       run('track_set', {

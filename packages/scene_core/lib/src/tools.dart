@@ -193,6 +193,7 @@ class ToolHost {
                         },
                     ],
                   if (c.reversed) 'reversed': true,
+                  if (c.pitchFollowsSpeed) 'pitchFollowsSpeed': true,
                   for (final MapEntry(key: p, :value) in c.props.entries)
                     p.name: value.moves
                         ? [

@@ -77,8 +77,8 @@ Edits has only "Add version" in the project menu (S).
 - [x] P2 Voice-over recording (S)
 - [x] P2 Waveforms (W)
 - [x] P4 Beat markers and snap to beat (W)
-- [ ] P4 Audio FX (S); noise reduction, ducking, loudness normalisation (+)
-- [ ] P4 Sound FX library with licensed assets (S)
+- [x] P4 Audio FX (S); noise reduction, ducking, loudness normalisation (+)
+- [x] P4 Sound FX library (S); 12 sounds made by `tool/make_sounds.py`, so no licence is needed
 - [x] P4 Cut silences (S)
 
 ### YouTube audio search (R)

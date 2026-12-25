@@ -115,6 +115,7 @@ class Clip {
     this.sourceIn = 0,
     this.speedPercent = 100,
     this.speedCurve = const [],
+    this.pitchFollowsSpeed = false,
     this.reversed = false,
     this.freezeAt,
     this.props = const {},
@@ -145,6 +146,9 @@ class Clip {
   /// Replaces [speedPercent] if not empty.
   final List<SpeedPoint> speedCurve;
   final bool reversed;
+
+  /// Whether fast sounds high and slow sounds low, as on a tape.
+  final bool pitchFollowsSpeed;
 
   /// Shows only this moment of the media, without sound.
   final int? freezeAt;
@@ -230,6 +234,7 @@ class Clip {
     int? speedPercent,
     List<SpeedPoint>? speedCurve,
     bool? reversed,
+    bool? pitchFollowsSpeed,
     int? freezeAt,
     Map<ClipProp, Animated>? props,
     Crop? crop,
@@ -252,6 +257,7 @@ class Clip {
     speedPercent: speedPercent ?? this.speedPercent,
     speedCurve: speedCurve ?? this.speedCurve,
     reversed: reversed ?? this.reversed,
+    pitchFollowsSpeed: pitchFollowsSpeed ?? this.pitchFollowsSpeed,
     freezeAt: freezeAt ?? this.freezeAt,
     props: props ?? this.props,
     crop: crop ?? this.crop,
@@ -279,6 +285,7 @@ class Clip {
         for (final p in speedCurve) [p.at, p.speed],
       ],
     if (reversed) 'reversed': true,
+    if (pitchFollowsSpeed) 'pitchFollowsSpeed': true,
     if (freezeAt != null) 'freezeAt': freezeAt,
     if (props.isNotEmpty)
       'props': {
@@ -318,6 +325,7 @@ class Clip {
           SpeedPoint(p[0] as int, (p[1] as num).toDouble()),
       ],
       reversed: j['reversed'] as bool? ?? false,
+      pitchFollowsSpeed: j['pitchFollowsSpeed'] as bool? ?? false,
       freezeAt: j['freezeAt'] as int?,
       props: props,
       crop: j['crop'] == null ? Crop.none : Crop.fromJson(j['crop'] as List),

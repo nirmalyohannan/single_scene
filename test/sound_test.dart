@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -5,8 +6,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/scene_core.dart';
 import 'package:single_scene/editor/beats.dart';
 import 'package:single_scene/editor/silence.dart';
+import 'package:single_scene/editor/sounds_sheet.dart';
 
 void main() {
+  test('every sound effect has a file', () {
+    for (final name in soundEffects.keys) {
+      expect(File('assets/sounds/$name.m4a').existsSync(), isTrue);
+    }
+    expect(Directory('assets/sounds').listSync(), hasLength(12));
+  });
+
   /// Drums at [bpm] from 2 s on, some missing, with noise and softer notes
   /// between them.
   List<double> song(double bpm, {double seconds = 60, double noise = 0.2}) {

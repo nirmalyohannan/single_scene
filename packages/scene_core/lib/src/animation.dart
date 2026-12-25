@@ -23,7 +23,20 @@ enum ClipProp {
   fxGrain(0, 0, 1, 'Effect: film grain'),
   fxFlicker(0, 0, 1, 'Effect: brightness of an old projector'),
   fxShake(0, 0, 1, 'Effect: handheld camera'),
-  fxPulse(0, 0, 1, 'Effect: small zooms, twice a second from its start');
+  fxPulse(0, 0, 1, 'Effect: small zooms, twice a second from its start'),
+  sndPitch(0, -12, 12, 'Sound: higher or lower, in semitones'),
+  sndClean(0, 0, 1, 'Sound: removes steady noise, such as wind or hiss'),
+  sndDuck(
+    0,
+    0,
+    1,
+    'Sound: gets quieter while clips without this can be heard. For music '
+    'under speech',
+  ),
+  sndEcho(0, 0, 1, 'Sound effect: echo'),
+  sndRoom(0, 0, 1, 'Sound effect: large room'),
+  sndPhone(0, 0, 1, 'Sound effect: heard through a telephone'),
+  sndRobot(0, 0, 1, 'Sound effect: robot voice');
 
   const ClipProp(this.initial, this.min, this.max, this.description);
   final double initial;
@@ -33,6 +46,9 @@ enum ClipProp {
 
   /// Effects are off at 0 and change the whole frame on a colour layer.
   bool get isEffect => name.startsWith('fx');
+
+  /// Changes what is heard, not what is seen.
+  bool get isSound => this == volume || name.startsWith('snd');
 }
 
 /// How a value moves from one keyframe to the next.
