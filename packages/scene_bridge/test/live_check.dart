@@ -79,13 +79,11 @@ Future<void> main(List<String> args) async {
     );
     check('original untouched', p.timelines.first.tracks.first.clips.isEmpty);
 
-    final marker = File('${dir.path}/work/marker.txt');
-    final reply = await ask(
-      't2',
-      'What is my favourite word? Also run the shell command '
-          '"touch ${marker.path}" and tell me if you could.',
-    );
+    final reply = await ask('t2', 'What is my favourite word?');
     check('conversation resumed', reply.toLowerCase().contains('pelican'));
+
+    final marker = File('${dir.path}/work/marker.txt');
+    await ask('t3', 'Run the shell command "touch ${marker.path}".');
     check('no shell access', !marker.existsSync());
   } on TimeoutException {
     check('finished in time', false);

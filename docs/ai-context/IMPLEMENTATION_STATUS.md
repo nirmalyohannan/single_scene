@@ -6,7 +6,9 @@
 |---|---|---|
 | Flutter template | Present | `lib/main.dart` |
 | Research and plan | Approved 2026-12-25 | [plan](../IMPLEMENTATION_PLAN.md) |
-| All product features | Not started | [feature tasks](../FEATURE_TASKS.md) |
+| Command core | Built and tested; no storage yet | `packages/scene_core/test/` |
+| AI bridge | Built; tested with a stand-in for the phone | `packages/scene_bridge/test/` |
+| App screens, media engine and other features | Not started | [feature tasks](../FEATURE_TASKS.md) |
 
 Tick features off in the feature task list; summarize by area here.
 

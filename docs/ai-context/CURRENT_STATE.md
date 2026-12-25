@@ -4,7 +4,7 @@
 
 ## Snapshot
 
-The app is the untouched Flutter template plus documentation.
+The app screen is still the Flutter template. `scene_core` and `scene_bridge` exist and are tested; the app does not use them yet.
 
 ## Current focus
 
@@ -15,11 +15,11 @@ Phase 0, then every phase in order. Source: owner's instruction, 2026-12-25.
 - Instagram Edits 460.0.0.48.74 inspected on the emulator; nothing exported or posted. A two-clip draft, "untitled project", remains in it.
 - Media3 `DefaultVideoCompositor` rejects HDR input (release branch source).
 - yt-dlp 2025.01.12 cannot list YouTube audio formats; 2026.12.12 with Node.js can.
-- `claude` 2.1.358 and `agy` 1.6.4 offer headless streaming and resume, according to their help output.
+- Spike 2 on the Mac: `claude` 2.1.358 and `agy` 1.6.4 edited a toy project through the bridge, resumed a conversation and could not run a shell command.
 
 ## Not verified
 
-- The full phone, bridge, CLI and MCP loop.
+- The AI loop with the real app as the phone, and over Tailscale.
 - A current yt-dlp inside `youtubedl-android`.
 - Rendering performance, HDR export and hour-long background work on a real phone.
 - Edits effects, filters and transitions panels in detail.

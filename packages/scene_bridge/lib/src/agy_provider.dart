@@ -63,11 +63,20 @@ class AgyProvider implements AgentProvider {
           {
             'type': 'text',
             'text': request.sessionId == null
-                ? '${request.instructions}\n\nRequest:\n${request.prompt}'
+                ? '${request.instructions}\nUse only the scene tools. Never run '
+                      'commands or open files, except tool descriptions.'
+                      '\n\nRequest:\n${request.prompt}'
                 : request.prompt,
           },
         ],
       });
+      if (rpc.refused) {
+        // Antigravity ends its turn without a word after a refusal.
+        throw AgentException(
+          'Antigravity tried to use something other than the project tools. '
+          'That was refused and the request ended.',
+        );
+      }
       final reason = reply['stopReason'];
       if (reason != 'end_turn') {
         throw AgentException('Antigravity stopped early: $reason');
@@ -89,6 +98,9 @@ class _Acp {
   final void Function(AgentEvent) _emit;
   final _pending = <int, Completer<Map<String, Object?>>>{};
   var _nextId = 1;
+
+  /// Whether something other than project editing was refused.
+  var refused = false;
 
   /// False while an old conversation is being reloaded.
   var streaming = false;
@@ -134,6 +146,7 @@ class _Acp {
           _emit(AgentText(text));
         }
       case 'session/request_permission':
+        if (!isSceneCall(params)) refused = true;
         _send({'id': id, 'result': answerPermission(params)});
       default:
         if (id != null) {
@@ -153,11 +166,14 @@ class _Acp {
   }
 }
 
-/// Refuses every permission request. Editing tools must not need one.
+/// Allows calls to our own MCP server and refuses everything else, such as
+/// shell commands and file changes.
 Map<String, Object?> answerPermission(Object? params) {
+  final allowed = isSceneCall(params);
   if (params case {'options': final List options}) {
     for (final option in options) {
-      if (option case {'kind': 'reject_once', 'optionId': final String id}) {
+      if (option case {'kind': final String kind, 'optionId': final String id}
+          when kind == (allowed ? 'allow_once' : 'reject_once')) {
         return {
           'outcome': {'outcome': 'selected', 'optionId': id},
         };
@@ -168,3 +184,11 @@ Map<String, Object?> answerPermission(Object? params) {
     'outcome': {'outcome': 'cancelled'},
   };
 }
+
+bool isSceneCall(Object? params) => switch (params) {
+  {
+    'toolCall': {'name': 'call_mcp_tool', 'rawInput': {'ServerName': 'scene'}},
+  } =>
+    true,
+  _ => false,
+};

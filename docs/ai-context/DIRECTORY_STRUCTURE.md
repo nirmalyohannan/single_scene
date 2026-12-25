@@ -5,6 +5,8 @@
 | Path | Purpose |
 |---|---|
 | `lib/` | Dart source; only `lib/main.dart` |
+| `packages/scene_core/` | Project model, commands, undo and AI tools; pure Dart |
+| `packages/scene_bridge/` | Mac bridge and the phone's connection client; pure Dart |
 | `test/` | Widget test for the template counter |
 | `android/` | Android host project; Kotlin entry in `android/app/src/main/kotlin/com/example/single_scene/MainActivity.kt` |
 | `ios/`, `macos/`, `linux/`, `windows/`, `web/` | Template host projects |
@@ -13,4 +15,4 @@
 
 Generated, do not edit: `.dart_tool/`, `build/` (when present), and `ephemeral` folders inside host projects.
 
-New directories for `scene_core`, the media engine and the bridge are planned but do not exist.
+The media engine is planned but does not exist.

@@ -95,11 +95,11 @@ The project stays on the phone. Prompts, tool results and any frames the AI asks
 
 | Provider | How | Status |
 |---|---|---|
-| Claude Code 2.1.358 | `claude -p`, stream-json in and out, `--mcp-config`, `--strict-mcp-config`, `--tools`, `--resume` | Flags confirmed in local help; full loop untested |
-| Antigravity CLI 1.6.4 | `agy -p`, stream-json, `--conversation`; MCP added with `agy mcp add` | Same. Its help shows no per-run MCP option, so setup changes its saved config; ask first |
+| Claude Code 2.1.358 | `claude -p`, stream-json in and out, `--mcp-config`, `--strict-mcp-config`, `--tools`, `--resume` | Works end to end with a toy project on the Mac (2026-12-25) |
+| Antigravity CLI 1.6.4 | `agy acp` (Agent Client Protocol); the MCP server is passed per session, so its saved config is not changed | Works end to end with a toy project on the Mac (2026-12-25) |
 | Claude Desktop, Antigravity app | Connect as MCP clients | You prompt **in that app** and it edits the phone project. I found no documented way for our chat to send prompts into them |
 
-Built-in CLI tools (shell, file access) are disabled for `claude`, so a chat can only edit the project. An equivalent lock-down for `agy` must be proven in Phase 0; do not use `--dangerously-skip-permissions`.
+Built-in CLI tools (shell, file access) are disabled for `claude`, so a chat can only edit the project. `agy` cannot switch its tools off. The bridge approves only calls to our MCP server and refuses commands and file changes, but `agy` can still read some files without asking, and allow rules in the owner's own `agy` settings may apply. Never use `--dangerously-skip-permissions`.
 
 **Login rule:** Anthropic's docs do not let third-party developers offer Claude.ai login or route requests through users' subscription credentials. They do allow a user to sign in to the unmodified Claude Code themselves. The bridge therefore never touches credentials. Get this confirmed before distributing the bridge to other people; API keys are the documented route for products.
 

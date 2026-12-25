@@ -240,13 +240,36 @@ void main() {
     }
   });
 
-  test('Antigravity permission requests are refused', () {
-    final answer = answerPermission({
-      'options': [
-        {'kind': 'allow_once', 'optionId': 'yes'},
-        {'kind': 'reject_once', 'optionId': 'no'},
-      ],
-    });
-    expect('$answer', allOf(contains('no'), isNot(contains('yes'))));
+  test('Antigravity may only use our own tools', () {
+    String choose(Map toolCall) =>
+        '${answerPermission({
+          'toolCall': toolCall,
+          'options': [
+            {'kind': 'allow_once', 'optionId': 'yes'},
+            {'kind': 'allow_always', 'optionId': 'always'},
+            {'kind': 'reject_once', 'optionId': 'no'},
+          ],
+        })}';
+    expect(
+      choose({
+        'name': 'call_mcp_tool',
+        'rawInput': {'ServerName': 'scene', 'ToolName': 'get_project'},
+      }),
+      contains('yes'),
+    );
+    for (final other in [
+      {
+        'name': 'call_mcp_tool',
+        'rawInput': {'ServerName': 'other'},
+      },
+      {
+        'name': 'run_command',
+        'rawInput': {'CommandLine': 'ls', 'ServerName': 'scene'},
+      },
+      {'name': 'write_file'},
+      <String, Object?>{},
+    ]) {
+      expect(choose(other), contains('no'), reason: '$other');
+    }
   });
 }

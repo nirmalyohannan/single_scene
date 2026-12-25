@@ -4,10 +4,11 @@
 
 - **Existing:** one widget test, `test/widget_test.dart`, covering the template counter. It will break when the template screen is replaced; replace it at the same time.
 - **Command:** `flutter test` (standard Flutter; not executed during initialization).
-- **Not present:** unit, integration and golden tests, CI.
+- **Packages:** run `dart test` inside `packages/scene_core/` and `packages/scene_bridge/`.
+- **Live AI check:** `dart run test/live_check.dart claude` (or `agy`) in `packages/scene_bridge/`. It uses the owner's account, so run it only when the bridge or providers change.
+- **Not present:** integration and golden tests, CI.
 
 ## Planned
 
-- Unit tests for `scene_core` commands, undo and time arithmetic.
 - Export quality checks with ffmpeg (VMAF, SSIM and PSNR filters are available on the current Mac).
 - Hardware encoder, HDR and long background tests on a real phone. The emulator lists only software `c2.android.*` encoders.
