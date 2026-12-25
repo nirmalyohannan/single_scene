@@ -18,6 +18,9 @@
 | Phone connection | `packages/scene_bridge/lib/src/phone_client.dart` | `PhoneClient`, `Pairing` |
 | MCP server | `packages/scene_bridge/lib/src/mcp_server.dart` | `McpServer` |
 | AI tools | `packages/scene_bridge/lib/src/claude_provider.dart`, `packages/scene_bridge/lib/src/agy_provider.dart` | `ClaudeProvider`, `AgyProvider` |
+| Video decoding and colour conversion | `android/app/src/main/kotlin/com/example/single_scene/engine/VideoReader.kt` | `VideoReader` |
+| Drawing layers | `android/app/src/main/kotlin/com/example/single_scene/engine/Compositor.kt` | `Compositor`, `LayerLook` |
+| Encoding | `android/app/src/main/kotlin/com/example/single_scene/engine/VideoWriter.kt` | `VideoWriter` |
 | Dependencies | `pubspec.yaml` | |
 | Lint rules | `analysis_options.yaml` | |
 

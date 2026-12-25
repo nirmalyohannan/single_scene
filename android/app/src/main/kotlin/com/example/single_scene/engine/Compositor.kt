@@ -1,0 +1,197 @@
+package com.example.single_scene.engine
+
+import android.opengl.GLES30
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/** Where and how a picture is drawn. Position and size are 0 to 1 of the frame. */
+data class LayerLook(
+    val left: Float = 0f,
+    val top: Float = 0f,
+    val width: Float = 1f,
+    val height: Float = 1f,
+    val opacity: Float = 1f,
+    val gain: Float = 1f,
+    val saturation: Float = 1f,
+)
+
+/**
+ * Draws layers into a 16-bit float image, then to the screen or an encoder.
+ * Preview and export both use this class, so they look the same.
+ */
+class Compositor(val width: Int, val height: Int) : AutoCloseable {
+    private val layerProgram = program(LAYER_VERTEX, LAYER_FRAGMENT)
+    private val outputProgram = program(OUTPUT_VERTEX, OUTPUT_FRAGMENT)
+    private val image = IntArray(1)
+    private val target = IntArray(1)
+    private val quad = IntArray(1)
+    private val vertices = IntArray(1)
+
+    init {
+        GLES30.glGenTextures(1, image, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, image[0])
+        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGBA16F, width, height)
+        for (filter in intArrayOf(GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_TEXTURE_MAG_FILTER)) {
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, filter, GLES30.GL_LINEAR)
+        }
+        GLES30.glGenFramebuffers(1, target, 0)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, target[0])
+        GLES30.glFramebufferTexture2D(
+            GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, image[0], 0,
+        )
+        val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+        check(status == GLES30.GL_FRAMEBUFFER_COMPLETE) { "Float images are not supported here" }
+
+        GLES30.glGenVertexArrays(1, vertices, 0)
+        GLES30.glBindVertexArray(vertices[0])
+        GLES30.glGenBuffers(1, quad, 0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, quad[0])
+        val corners = floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
+        val data = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        data.put(corners).flip()
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, 32, data, GLES30.GL_STATIC_DRAW)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glVertexAttribPointer(0, 2, GLES30.GL_FLOAT, false, 0, 0)
+        checkGl("setup")
+    }
+
+    /** Starts a new black frame. */
+    fun begin() {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, target[0])
+        GLES30.glViewport(0, 0, width, height)
+        GLES30.glClearColor(0f, 0f, 0f, 1f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+    }
+
+    /** Draws on top of what is already there. */
+    fun draw(video: VideoReader, look: LayerLook) {
+        GLES30.glUseProgram(layerProgram)
+        fun at(name: String) = GLES30.glGetUniformLocation(layerProgram, name)
+        for ((i, name) in arrayOf("uY", "uU", "uV").withIndex()) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + i)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, video.textures[i])
+            GLES30.glUniform1i(at(name), i)
+        }
+        GLES30.glUniformMatrix3fv(at("uYuvToRgb"), 1, false, video.yuvToRgb, 0)
+        GLES30.glUniform3fv(at("uYuvOffset"), 1, video.yuvOffset, 0)
+        GLES30.glUniform4fv(at("uCrop"), 1, video.crop, 0)
+        GLES30.glUniform2f(
+            at("uPixel"), 1f / video.codedWidth, 1f / video.codedHeight,
+        )
+        GLES30.glUniform4f(at("uRect"), look.left, look.top, look.width, look.height)
+        GLES30.glUniform1f(at("uOpacity"), look.opacity)
+        GLES30.glUniform1f(at("uGain"), look.gain)
+        GLES30.glUniform1f(at("uSaturation"), look.saturation)
+        GLES30.glBindVertexArray(vertices[0])
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        checkGl("draw")
+    }
+
+    /** Copies the finished frame to the current window. */
+    fun output(windowWidth: Int = width, windowHeight: Int = height) {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(0, 0, windowWidth, windowHeight)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glUseProgram(outputProgram)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, image[0])
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(outputProgram, "uImage"), 0)
+        GLES30.glBindVertexArray(vertices[0])
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        checkGl("output")
+    }
+
+    override fun close() {
+        GLES30.glDeleteFramebuffers(1, target, 0)
+        GLES30.glDeleteTextures(1, image, 0)
+        GLES30.glDeleteBuffers(1, quad, 0)
+        GLES30.glDeleteVertexArrays(1, vertices, 0)
+        GLES30.glDeleteProgram(layerProgram)
+        GLES30.glDeleteProgram(outputProgram)
+    }
+
+    private companion object {
+        const val LAYER_VERTEX = """#version 300 es
+layout(location = 0) in vec2 aCorner;
+uniform vec4 uRect;
+uniform vec4 uCrop;
+out vec2 vTexture;
+void main() {
+  vec2 p = uRect.xy + aCorner * uRect.zw;
+  gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
+  vTexture = uCrop.xy + aCorner * uCrop.zw;
+}"""
+        const val LAYER_FRAGMENT = """#version 300 es
+precision highp float;
+uniform sampler2D uY;
+uniform sampler2D uU;
+uniform sampler2D uV;
+uniform mat3 uYuvToRgb;
+uniform vec3 uYuvOffset;
+uniform vec4 uCrop;
+uniform vec2 uPixel;
+uniform float uOpacity;
+uniform float uGain;
+uniform float uSaturation;
+in vec2 vTexture;
+out vec4 color;
+void main() {
+  // Never blend in the padding outside the visible picture.
+  vec2 p = clamp(vTexture, uCrop.xy + uPixel * 0.5, uCrop.xy + uCrop.zw - uPixel * 0.5);
+  // 4:2:0 chroma sits on the left luma sample, half a pixel from the middle.
+  vec2 q = min(p + vec2(uPixel.x * 0.5, 0.0), uCrop.xy + uCrop.zw - uPixel);
+  vec3 yuv = vec3(texture(uY, p).r, texture(uU, q).r, texture(uV, q).r);
+  vec3 c = uYuvToRgb * (yuv - uYuvOffset) * uGain;
+  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(vec3(luma), c, uSaturation);
+  color = vec4(c * uOpacity, uOpacity);
+}"""
+        const val OUTPUT_VERTEX = """#version 300 es
+layout(location = 0) in vec2 aCorner;
+out vec2 vTexture;
+void main() {
+  gl_Position = vec4(aCorner * 2.0 - 1.0, 0.0, 1.0);
+  vTexture = aCorner;
+}"""
+
+        // Dither hides banding when 16-bit values become 8-bit.
+        const val OUTPUT_FRAGMENT = """#version 300 es
+precision highp float;
+uniform sampler2D uImage;
+in vec2 vTexture;
+out vec4 color;
+void main() {
+  float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  color = vec4(clamp(texture(uImage, vTexture).rgb, 0.0, 1.0) + (n - 0.5) / 255.0, 1.0);
+}"""
+
+        fun program(vertex: String, fragment: String): Int {
+            val program = GLES30.glCreateProgram()
+            for ((type, source) in listOf(
+                GLES30.GL_VERTEX_SHADER to vertex,
+                GLES30.GL_FRAGMENT_SHADER to fragment,
+            )) {
+                val shader = GLES30.glCreateShader(type)
+                GLES30.glShaderSource(shader, source)
+                GLES30.glCompileShader(shader)
+                val ok = IntArray(1)
+                GLES30.glGetShaderiv(shader, GLES30.GL_COMPILE_STATUS, ok, 0)
+                check(ok[0] != 0) { "Shader: ${GLES30.glGetShaderInfoLog(shader)}" }
+                GLES30.glAttachShader(program, shader)
+                GLES30.glDeleteShader(shader)
+            }
+            GLES30.glLinkProgram(program)
+            val ok = IntArray(1)
+            GLES30.glGetProgramiv(program, GLES30.GL_LINK_STATUS, ok, 0)
+            check(ok[0] != 0) { "Program: ${GLES30.glGetProgramInfoLog(program)}" }
+            return program
+        }
+
+        fun checkGl(step: String) {
+            val error = GLES30.glGetError()
+            check(error == GLES30.GL_NO_ERROR) { "GL $step failed: 0x${Integer.toHexString(error)}" }
+        }
+    }
+}

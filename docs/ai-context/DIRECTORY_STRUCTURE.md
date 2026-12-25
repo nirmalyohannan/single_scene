@@ -15,4 +15,4 @@
 
 Generated, do not edit: `.dart_tool/`, `build/` (when present), and `ephemeral` folders inside host projects.
 
-The media engine is planned but does not exist.
+The media engine is in `android/app/src/main/kotlin/com/example/single_scene/engine/`. Scripts are in `tool/`.
