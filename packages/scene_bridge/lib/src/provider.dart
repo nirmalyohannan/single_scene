@@ -1,0 +1,104 @@
+import 'dart:async';
+import 'dart:io';
+
+/// What an AI tool reports while it works.
+sealed class AgentEvent {}
+
+class AgentText extends AgentEvent {
+  AgentText(this.text);
+  final String text;
+}
+
+/// The id needed to continue this conversation later.
+class AgentSession extends AgentEvent {
+  AgentSession(this.id);
+  final String id;
+}
+
+class AgentRequest {
+  AgentRequest({
+    required this.prompt,
+    required this.instructions,
+    required this.mcpUrl,
+    required this.mcpToken,
+    required this.workDir,
+    this.sessionId,
+  });
+
+  final String prompt;
+  final String instructions;
+  final Uri mcpUrl;
+  final String mcpToken;
+
+  /// An empty folder for the AI tool to run in.
+  final Directory workDir;
+
+  /// Continues an earlier conversation when set.
+  final String? sessionId;
+}
+
+/// Thrown when a turn fails. The message is shown to the user.
+class AgentException implements Exception {
+  AgentException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+abstract interface class AgentProvider {
+  String get id;
+  String get label;
+  Future<bool> isInstalled();
+
+  /// Runs one prompt. Cancelling the subscription stops the AI tool.
+  Stream<AgentEvent> run(AgentRequest request);
+}
+
+Future<bool> commandExists(String command) async =>
+    (await Process.run('/usr/bin/which', [command])).exitCode == 0;
+
+/// Starts a process for the life of a stream and stops it on cancel.
+Stream<AgentEvent> runProcess(
+  Future<Process> Function() start,
+  Future<void> Function(Process process, void Function(AgentEvent) emit) body,
+) {
+  late final StreamController<AgentEvent> controller;
+  Process? process;
+  var cancelled = false;
+
+  Future<void> stop() async {
+    final p = process;
+    if (p == null) return;
+    p.kill();
+    await p.exitCode.timeout(
+      const Duration(seconds: 5),
+      onTimeout: () {
+        p.kill(ProcessSignal.sigkill);
+        return p.exitCode;
+      },
+    );
+  }
+
+  controller = StreamController(
+    onListen: () async {
+      try {
+        process = await start();
+        if (!cancelled) {
+          await body(process!, (e) {
+            if (!controller.isClosed) controller.add(e);
+          });
+        }
+      } catch (e, stack) {
+        if (!cancelled) controller.addError(e, stack);
+      } finally {
+        await stop();
+        unawaited(controller.close());
+      }
+    },
+    onCancel: () async {
+      cancelled = true;
+      await stop();
+    },
+  );
+  return controller.stream;
+}

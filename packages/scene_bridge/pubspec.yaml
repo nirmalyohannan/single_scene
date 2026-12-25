@@ -1,0 +1,14 @@
+name: scene_bridge
+description: Connects the Single Scene phone app to AI tools on this computer.
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.13.7
+dependencies:
+  crypto: ^3.0.6
+  qr: ^4.0.1
+dev_dependencies:
+  lints: ^6.0.0
+  scene_core:
+    path: ../scene_core
+  test: ^1.25.0
