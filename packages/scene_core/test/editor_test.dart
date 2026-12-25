@@ -1105,6 +1105,16 @@ void main() {
       expect(clip().key, isNull);
     });
 
+    test('effects are settings that can move, and 0 removes them', () {
+      set('clip_set', {'fxBlur': 0.5, 'fxShake': 1});
+      set('keyframe_set', {'property': 'fxBlur', 'atFrame': 0, 'value': 0});
+      set('keyframe_set', {'property': 'fxBlur', 'atFrame': 20, 'value': 1});
+      expect(clip().prop(ClipProp.fxBlur).moves, isTrue);
+      set('clip_set', {'fxShake': 0});
+      expect(clip().props.keys, [ClipProp.fxBlur]);
+      expect(() => set('clip_set', {'fxGlow': 1.5}), fails('between'));
+    });
+
     test('impossible ones are explained', () {
       expect(() => set('key_set', {'color': '#808080'}), fails('grey'));
       expect(() => set('key_set', {'color': 'green'}), fails('not a colour'));

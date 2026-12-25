@@ -223,6 +223,7 @@ class _ClipPanelState extends State<ClipPanel> {
             _crop(clip, 'Crop top', clip.crop.top, 'cropTop'),
             _crop(clip, 'Crop bottom', clip.crop.bottom, 'cropBottom'),
           ],
+        if (picture) 'Effects': _effects(clip),
         if (picture) _maskTab: _mask(clip),
         if (picture && !clip.isBuiltIn) _keyTab: _key(clip),
       };
@@ -259,6 +260,43 @@ class _ClipPanelState extends State<ClipPanel> {
       );
     },
   );
+
+  static String _effectName(ClipProp p) => switch (p) {
+    ClipProp.fxBlur => 'Blur',
+    ClipProp.fxGlow => 'Glow',
+    ClipProp.fxPixels => 'Pixels',
+    ClipProp.fxWave => 'Wave',
+    ClipProp.fxGlitch => 'Glitch',
+    ClipProp.fxSplit => 'Colour split',
+    ClipProp.fxLines => 'Screen lines',
+    ClipProp.fxGrain => 'Grain',
+    ClipProp.fxFlicker => 'Flicker',
+    ClipProp.fxShake => 'Shake',
+    ClipProp.fxPulse => 'Pulse',
+    _ => throw ArgumentError.value(p),
+  };
+
+  List<Widget> _effects(Clip clip) {
+    final all = ClipProp.values.where((p) => p.isEffect);
+    return [
+      Wrap(
+        spacing: 8,
+        children: [
+          for (final p in all)
+            FilterChip(
+              showCheckmark: false,
+              label: Text(_effectName(p)),
+              selected: clip.props.containsKey(p),
+              onSelected: (on) => _set(clip, {p.name: on ? 0.5 : 0}),
+            ),
+        ],
+      ),
+      for (final p in all)
+        // At 0 the effect would be gone, and its slider too.
+        if (clip.props.containsKey(p))
+          _prop(clip, p, _effectName(p), _percent, min: 0.01),
+    ];
+  }
 
   List<Widget> _mask(Clip clip) {
     final mask = clip.mask;

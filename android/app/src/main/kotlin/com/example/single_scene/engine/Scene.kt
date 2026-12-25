@@ -82,6 +82,8 @@ data class SceneClip(
     val maskRound: Animated = Animated(0.0),
     val maskFeather: Animated = Animated(0.0),
     val key: ChromaKey? = null,
+    /** Amounts from 0 to 1 by name, as in ClipProp in animation.dart. */
+    val effects: Map<String, Animated> = emptyMap(),
 ) {
     /** Changes when its open picture can no longer be used. */
     val pictureKey: Any get() = text ?: path
@@ -144,6 +146,8 @@ data class SceneClip(
             maskRound = Animated.from(props["maskRound"], 0.0),
             maskFeather = Animated.from(props["maskFeather"], 0.0),
             key = ChromaKey.from(map["key"] as List<*>?),
+            effects = props.entries.filter { (it.key as String).startsWith("fx") }
+                .associate { (name, value) -> name as String to Animated.from(value, 0.0) },
             )
         }
     }

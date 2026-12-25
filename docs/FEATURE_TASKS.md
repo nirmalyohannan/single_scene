@@ -52,7 +52,7 @@ Edits has only "Add version" in the project menu (S).
 - [x] P4 Masks (S), also on colour layers (+)
 - [x] P4 Green screen (S)
 - [ ] P7 Cutout: on-device subject segmentation (S)
-- [ ] P4 Effects library (S)
+- [x] P4 Effects (S), 11 to start with: blur, glow, pixels, wave, glitch, colour split, screen lines, grain, flicker, shake, pulse
 
 ## 5. Colour grading
 

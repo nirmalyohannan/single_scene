@@ -24,9 +24,11 @@ import java.util.concurrent.CancellationException
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 @RunWith(AndroidJUnit4::class)
 class SceneTest {
@@ -93,12 +95,15 @@ class SceneTest {
             Compositor(scene.width, scene.height).use { compositor ->
                 SceneRenderer(scene, compositor).use { renderer ->
                     renderer.render(timeUs)
-                    val pixel = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+                    // Reading the whole frame once is much quicker than each pixel.
+                    val pixels = ByteBuffer.allocateDirect(scene.width * scene.height * 16)
+                        .order(ByteOrder.nativeOrder())
+                    GLES30.glReadPixels(
+                        0, 0, scene.width, scene.height, GLES30.GL_RGBA, GLES30.GL_FLOAT, pixels,
+                    )
                     read { x, y ->
-                        GLES30.glReadPixels(
-                            x, scene.height - 1 - y, 1, 1, GLES30.GL_RGBA, GLES30.GL_FLOAT, pixel,
-                        )
-                        fun level(i: Int) = (pixel.getFloat(i * 4) * 255).roundToInt().coerceIn(0, 255)
+                        val at = ((scene.height - 1 - y) * scene.width + x) * 16
+                        fun level(i: Int) = (pixels.getFloat(at + i * 4) * 255).roundToInt().coerceIn(0, 255)
                         Color.rgb(level(0), level(1), level(2))
                     }
                 }
@@ -493,8 +498,12 @@ class SceneTest {
                 Grade(blacks = v), Grade(contrast = v), Grade(brightness = v),
             )
         }
+        // 18 greys side by side, from black to white.
+        val greys = drawing("greys") { x, _ -> grey(minOf(x / 17, 17) * 15) }
         for ((i, grade) in tones.withIndex()) {
-            val levels = (0..255 step 15).map { Color.red(gradedColor(Color.rgb(it, it, it), grade)) }
+            val levels = rendered(scene(listOf(greys.copy(grade = grade)))) { pixel ->
+                (0..17).map { Color.red(pixel(it * 17 + 8, 120)) }
+            }
             assertEquals("grade $i: $levels", levels.sorted(), levels)
         }
     }
@@ -705,6 +714,119 @@ class SceneTest {
                     Color.red(cleaned) - Color.green(cleaned) > 8,
                 )
             }
+        }
+    }
+
+    private fun drawing(name: String, color: (Int, Int) -> Int): SceneClip {
+        val bitmap = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888)
+        for (x in 0 until 320) for (y in 0 until 240) bitmap.setPixel(x, y, color(x, y))
+        val file = File(files, "$name.png")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return SceneClip(file.path, 0, 4_000_000, isImage = true)
+    }
+
+    private fun SceneClip.with(vararg effects: Pair<String, Double>) =
+        copy(effects = effects.associate { (name, amount) -> name to Animated(amount) })
+
+    private fun grey(level: Int) = Color.rgb(level, level, level)
+
+    @Test
+    fun theEffectStepItselfChangesNothing() {
+        val below = drawing("below") { x, _ -> grey(x / 4) }
+        val top = drawing("top") { x, y -> Color.rgb(x / 2, y, if (x < 100 && y < 60) 200 else 20) }
+            .copy(scale = Animated(0.7), x = Animated(0.1), rotation = Animated(20.0), opacity = Animated(0.6))
+        for (blend in listOf("normal", "add", "screen", "multiply")) {
+            fun pixels(clip: SceneClip) = rendered(
+                Scene(320, 240, 30, 1, listOf(listOf(below), listOf(clip)), emptyList()),
+            ) { pixel -> (0 until 320 step 9).flatMap { x -> (0 until 240 step 9).map { y -> pixel(x, y) } } }
+            val plain = pixels(top.copy(blend = blend))
+            val passed = pixels(top.copy(blend = blend).with("fxLines" to 0.0001))
+            for ((a, b) in plain.zip(passed)) assertClose(a, b, blend)
+        }
+    }
+
+    @Test
+    fun blurIsTheSameInEverySize() {
+        val edge = drawing("edge") { x, _ -> if (x < 160) Color.BLACK else Color.WHITE }
+        val at = listOf(100, 140, 152, 160, 168, 180, 220)
+        for (amount in listOf(0.1, 0.5, 1.0)) {
+            val clip = edge.with("fxBlur" to amount)
+            val small = rendered(scene(listOf(clip))) { pixel -> at.map { Color.red(pixel(it, 120)) } }
+            val large = rendered(Scene(1280, 960, 30, 1, listOf(listOf(clip)), emptyList())) { pixel ->
+                at.map { Color.red(pixel(it * 4 + 2, 480)) }
+            }
+            // An edge under a normal blur follows the error function.
+            val expected = at.map { x ->
+                val z = ((x + 0.5 - 160) / (0.04 * amount * 240)).coerceIn(-5.0, 5.0)
+                (0..2000).sumOf { exp(-0.5 * (z - it * 0.005) * (z - it * 0.005)) } * 0.005 / sqrt(2 * PI) * 255
+            }
+            for (i in at.indices) {
+                assertEquals("$amount small ${at[i]}", expected[i], small[i].toDouble(), 10.0)
+                assertEquals("$amount large ${at[i]}", expected[i], large[i].toDouble(), 10.0)
+            }
+        }
+    }
+
+    @Test
+    fun glowPixelsAndSplitDoWhatTheySay() {
+        val square = drawing("square") { x, y -> if (x in 140..179 && y in 100..139) Color.WHITE else Color.BLACK }
+        rendered(scene(listOf(square.with("fxGlow" to 1.0)))) { pixel ->
+            assertColor(Color.WHITE, pixel(160, 120), "light itself")
+            assertTrue("shines", Color.red(pixel(184, 120)) > 40)
+            assertColor(Color.BLACK, pixel(20, 20), "far away")
+        }
+        rendered(scene(listOf(square.with("fxSplit" to 1.0)))) { pixel ->
+            // 4.8 pixels to each side.
+            assertColor(Color.RED, pixel(182, 120), "right edge")
+            assertColor(Color.BLUE, pixel(137, 120), "left edge")
+            assertColor(Color.WHITE, pixel(160, 120), "middle")
+        }
+        val slope = drawing("slope") { x, _ -> grey(x * 255 / 319) }
+        rendered(scene(listOf(slope.with("fxPixels" to 1.0)))) { pixel ->
+            // Squares of 19.2 pixels, from the middle.
+            assertColor(pixel(162, 122), pixel(177, 137), "one square")
+            assertTrue("next square", Color.red(pixel(184, 120)) - Color.red(pixel(177, 120)) > 8)
+        }
+    }
+
+    @Test
+    fun movingEffectsNeverShowTheEdge() {
+        val red = drawing("red") { _, _ -> Color.RED }
+            .with("fxShake" to 1.0, "fxPulse" to 1.0, "fxWave" to 1.0, "fxGlitch" to 1.0)
+        for ((width, height) in listOf(320 to 240, 180 to 320)) {
+            val full = red.copy(scale = Animated(maxOf(1.0, height * 320.0 / (width * 240))))
+            for (time in 0L until 4_000_000L step 370_000L) {
+                rendered(Scene(width, height, 30, 1, listOf(listOf(full)), emptyList()), time) { pixel ->
+                    for (x in listOf(0, width - 1)) for (y in listOf(0, height - 1)) {
+                        assertColor(Color.RED, pixel(x, y), "$width $time $x,$y")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun grainKeepsTheLevelAndRepeatsExactly() {
+        val clip = drawing("grey") { _, _ -> grey(128) }.with("fxGrain" to 1.0)
+        fun levels(time: Long) = rendered(scene(listOf(clip)), time) { pixel ->
+            (4 until 316 step 7).flatMap { x -> (4 until 236 step 7).map { y -> Color.red(pixel(x, y)) } }
+        }
+        val first = levels(0)
+        assertEquals(128.0, first.average(), 3.0)
+        assertTrue("visible", first.max() - first.min() > 40)
+        assertEquals("the export must match the preview", first, levels(0))
+        assertTrue("moves", first != levels(500_000))
+    }
+
+    @Test
+    fun effectsOnAColourLayerChangeWhatIsBelow() {
+        val edge = drawing("edge") { x, _ -> if (x < 160) Color.BLACK else Color.WHITE }
+        val layer = SceneClip(
+            "", 0, 1_000_000, id = "layer", isAdjustment = true, mask = MaskShape("line"),
+        ).with("fxBlur" to 1.0)
+        rendered(Scene(320, 240, 30, 1, listOf(listOf(edge), listOf(layer)), emptyList())) { pixel ->
+            assertTrue("above the line", Color.red(pixel(152, 40)) > 30)
+            assertColor(Color.BLACK, pixel(152, 200), "below the line")
         }
     }
 

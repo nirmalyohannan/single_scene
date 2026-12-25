@@ -471,7 +471,7 @@ final _specs = <CommandSpec>[
 
   CommandSpec._(
     'adjustment_add',
-    'Add a colour layer: its grade changes everything below it',
+    'Add a colour layer: its grade and effects change everything below it',
     {
       'timelineId': _timelineId,
       'startFrame': const Param(ParamType.integer, 'Timeline position'),

@@ -25,6 +25,7 @@ data class LayerLook(
     val grade: Grade? = null,
     val mask: Mask? = null,
     val key: ChromaKey? = null,
+    val effects: Effects? = null,
 )
 
 /**
@@ -41,7 +42,8 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
     private val curves = IntArray(1)
 
     /** A copy of the frame for colour layers, made when first needed. */
-    private var below: FramePicture? = null
+    private var below: Surface? = null
+    private val effectPass = lazy { EffectPass(width, height, vertices[0]) }
     private val luts = LinkedHashMap<String, LoadedLut>()
     private val curveData =
         ByteBuffer.allocateDirect(256 * 3 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -97,6 +99,26 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
 
     /** Draws on top of what is already there. */
     fun draw(picture: Picture, look: LayerLook) {
+        val effects = look.effects ?: return paint(picture, look)
+        val moved = effects.move(look, width.toFloat() / height)
+        if (!effects.changesPicture) return paint(picture, moved)
+        val pass = effectPass.value
+        pass.source.clear()
+        GLES30.glDisable(GLES30.GL_BLEND)
+        paint(picture, moved.copy(opacity = 1f, blend = "normal", from = 0f))
+        val result = pass.run(pass.source, effects)
+        useFrame()
+        paint(result, LayerLook(flipY = true, opacity = look.opacity, blend = look.blend, from = look.from))
+    }
+
+    /** Goes back to drawing on the frame. */
+    private fun useFrame() {
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, target[0])
+        GLES30.glViewport(0, 0, width, height)
+        GLES30.glEnable(GLES30.GL_BLEND)
+    }
+
+    private fun paint(picture: Picture, look: LayerLook) {
         // The colours are already multiplied by opacity. The frame stays solid.
         val (from, to) = when (look.blend) {
             "normal" -> GLES30.GL_ONE to GLES30.GL_ONE_MINUS_SRC_ALPHA
@@ -153,15 +175,21 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         checkGl("draw")
     }
 
-    /** Grades everything drawn so far. */
-    fun adjust(grade: Grade, opacity: Float, from: Float = 0f, mask: Mask? = null) {
-        val copy = below ?: FramePicture(width, height).also { below = it }
+    /** Changes everything drawn so far. */
+    fun adjust(
+        grade: Grade?, opacity: Float, from: Float = 0f, mask: Mask? = null, effects: Effects? = null,
+    ) {
+        val copy = below ?: Surface(width, height).also { below = it }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, target[0])
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, copy.textures[0])
         GLES30.glCopyTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height)
         // OpenGL images start at the bottom.
-        draw(copy, LayerLook(flipY = true, opacity = opacity, grade = grade, from = from, mask = mask))
+        val changed = if (effects?.changesPicture == true) effectPass.value.run(copy, effects) else copy
+        useFrame()
+        val whole = LayerLook(flipY = true)
+        val place = effects?.move(whole, width.toFloat() / height) ?: whole
+        paint(changed, place.copy(opacity = opacity, grade = grade, from = from, mask = mask))
     }
 
     /** Lengths are parts of the frame's height, so turning does not skew them. */
@@ -191,24 +219,6 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         if (key == null) return
         GLES30.glUniform3f(at("uKey"), key.red, key.green, key.blue)
         GLES30.glUniform3f(at("uKeyHow"), key.strength, key.edge, key.spill)
-    }
-
-    private class FramePicture(override val codedWidth: Int, override val codedHeight: Int) : Picture {
-        override val textures = IntArray(1)
-        override val yuvToRgb = FloatArray(9)
-        override val yuvOffset = FloatArray(3)
-        override val crop = floatArrayOf(0f, 0f, 1f, 1f)
-        override val rotation = 0
-        override val isRgb = true
-
-        init {
-            GLES30.glGenTextures(1, textures, 0)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures[0])
-            GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGBA16F, codedWidth, codedHeight)
-            for (filter in intArrayOf(GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_TEXTURE_MAG_FILTER)) {
-                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, filter, GLES30.GL_LINEAR)
-            }
-        }
     }
 
     private fun setGrade(grade: Grade?, at: (String) -> Int) {
@@ -347,7 +357,8 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glDeleteFramebuffers(1, target, 0)
         GLES30.glDeleteTextures(1, image, 0)
         GLES30.glDeleteTextures(1, curves, 0)
-        below?.let { GLES30.glDeleteTextures(1, it.textures, 0) }
+        below?.close()
+        if (effectPass.isInitialized()) effectPass.value.close()
         for (lut in luts.values) GLES30.glDeleteTextures(1, intArrayOf(lut.texture), 0)
         GLES30.glDeleteBuffers(1, quad, 0)
         GLES30.glDeleteVertexArrays(1, vertices, 0)
@@ -666,7 +677,7 @@ void main() {
   }
   color = vec4(c, sum.a) * cover;
 }"""
-        private const val OUTPUT_VERTEX = """#version 300 es
+        internal const val OUTPUT_VERTEX = """#version 300 es
 layout(location = 0) in vec2 aCorner;
 out vec2 vTexture;
 void main() {
@@ -685,7 +696,7 @@ void main() {
   color = vec4(clamp(texture(uImage, vTexture).rgb, 0.0, 1.0) + (n - 0.5) / 255.0, 1.0);
 }"""
 
-        private fun program(vertex: String, fragment: String): Int {
+        internal fun program(vertex: String, fragment: String): Int {
             val program = GLES30.glCreateProgram()
             for ((type, source) in listOf(
                 GLES30.GL_VERTEX_SHADER to vertex,
@@ -707,7 +718,7 @@ void main() {
             return program
         }
 
-        private fun checkGl(step: String) {
+        internal fun checkGl(step: String) {
             val error = GLES30.glGetError()
             check(error == GLES30.GL_NO_ERROR) { "GL $step failed: 0x${Integer.toHexString(error)}" }
         }

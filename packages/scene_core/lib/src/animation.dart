@@ -12,13 +12,27 @@ enum ClipProp {
   maskHeight(0.6, 0, 8, "Mask's height. 1 is the clip's shorter side"),
   maskRotation(0, -3600, 3600, "Mask's clockwise turn in degrees"),
   maskRound(0, 0, 1, 'Corners of a rectangle mask. 1 is fully round'),
-  maskFeather(0, 0, 1, "Soft edge of the mask. 1 is the clip's shorter side");
+  maskFeather(0, 0, 1, "Soft edge of the mask. 1 is the clip's shorter side"),
+  fxBlur(0, 0, 1, 'Effect: out of focus'),
+  fxGlow(0, 0, 1, 'Effect: light parts shine'),
+  fxPixels(0, 0, 1, 'Effect: large pixels'),
+  fxWave(0, 0, 1, 'Effect: moves like water'),
+  fxGlitch(0, 0, 1, 'Effect: strips jump sideways, as on a broken screen'),
+  fxSplit(0, 0, 1, 'Effect: red and blue move apart'),
+  fxLines(0, 0, 1, 'Effect: lines of an old screen'),
+  fxGrain(0, 0, 1, 'Effect: film grain'),
+  fxFlicker(0, 0, 1, 'Effect: brightness of an old projector'),
+  fxShake(0, 0, 1, 'Effect: handheld camera'),
+  fxPulse(0, 0, 1, 'Effect: small zooms, twice a second from its start');
 
   const ClipProp(this.initial, this.min, this.max, this.description);
   final double initial;
   final double min;
   final double max;
   final String description;
+
+  /// Effects are off at 0 and change the whole frame on a colour layer.
+  bool get isEffect => name.startsWith('fx');
 }
 
 /// How a value moves from one keyframe to the next.

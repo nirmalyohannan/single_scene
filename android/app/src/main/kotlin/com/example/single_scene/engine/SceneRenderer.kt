@@ -25,8 +25,9 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
             val opacity = clip.opacity.at(source) * layer.opacity
             if (opacity <= 0) continue
             if (clip.isAdjustment) {
-                clip.grade?.let {
-                    compositor.adjust(it, opacity.toFloat(), layer.from, mask(clip, source))
+                val effects = Effects.of(clip, source, timeUs)
+                if (clip.grade != null || effects != null) {
+                    compositor.adjust(clip.grade, opacity.toFloat(), layer.from, mask(clip, source), effects)
                 }
                 continue
             }
@@ -49,6 +50,7 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
                     left = look.left + layer.shift,
                     blend = layer.blend ?: look.blend,
                     from = layer.from,
+                    effects = Effects.of(clip, source, timeUs),
                 ),
             )
         }
