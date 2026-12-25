@@ -53,7 +53,7 @@ Phase 2, then every phase in order. The owner postponed everything that needs th
 
 1. Leftovers of Phase 2: keep the pitch when the speed changes, a touch control for sliding a clip (`clip_slide` exists for the AI), moving several clips at once, reframing a whole clone in one step.
 2. Rest of Phase 3: built-in log conversions (a `.cube` file does it now), 10-bit and HDR (needs the phone).
-   Phase 4 has begun: text is done; next are captions, then masks, green screen, effects, stickers.
+   Phase 4 has begun: text and subtitle files are done; next are automatic captions (speech engine not chosen yet), then masks, green screen, effects, stickers.
 2. Small Phase 1 leftovers: custom sizes, share after export, frame numbers, guides. Relinking is low priority because media is copied into the project.
 
 ## Handover history

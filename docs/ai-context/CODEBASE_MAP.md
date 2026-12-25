@@ -21,6 +21,7 @@
 | Scopes | `lib/grading/scopes.dart` | `Scope`, `scopeImage` |
 | Auto correction | `lib/grading/auto_grade.dart` | `autoGrade` |
 | Text | `packages/scene_core/lib/src/text.dart`, `lib/editor/text_panel.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/TextPicture.kt` | `TextContent`, `TextPanel`, `TextLayout` |
+| Subtitle files | `packages/scene_core/lib/src/subtitles.dart` | `parseSubtitles`, `writeSrt` |
 | Clips without a file (text, colour layer) | `packages/scene_core/lib/src/model.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Compositor.kt` | `builtInMedia`, `adjust` |
 | `.cube` tables | `android/app/src/main/kotlin/com/example/single_scene/engine/Lut.kt` | `Lut` |
 | Touch on the preview, its outline | `lib/editor/preview_view.dart`, `lib/editor/placement.dart` | `PreviewView`, `Placement` |

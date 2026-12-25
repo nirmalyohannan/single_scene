@@ -213,6 +213,14 @@ class _TimelineTabs extends StatelessWidget {
               ),
               child: const Text('Shape and frame rate'),
             ),
+            PopupMenuItem(
+              value: controller.importSubtitles,
+              child: const Text('Add captions from a file'),
+            ),
+            PopupMenuItem(
+              value: controller.exportSubtitles,
+              child: const Text('Save captions as a file'),
+            ),
             if (controller.timeline != controller.project.timelines.first)
               PopupMenuItem(
                 value: () => controller.moveTimeline(-1),

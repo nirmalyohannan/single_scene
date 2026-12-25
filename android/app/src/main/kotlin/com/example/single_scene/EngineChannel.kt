@@ -91,6 +91,10 @@ class EngineChannel(
             "framePixels" -> background(files, result) {
                 framePixels(call.argument<String>("path")!!, call.argument<Number>("timeUs")!!.toLong())
             }
+            "saveText" -> background(files, result) {
+                saveText(call.argument<String>("text")!!, call.argument<String>("name")!!)
+                null
+            }
             "checkLut" -> background(files, result) {
                 Lut.read(call.argument<String>("path")!!)
                 null
@@ -207,6 +211,25 @@ class EngineChannel(
             throw e
         }
         return uri.toString()
+    }
+
+    private fun saveText(text: String, name: String) {
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            // Android would add ".txt" to a text type.
+            put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream")
+            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Single Scene")
+        }
+        val uri = checkNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)) {
+            "Cannot save to Downloads"
+        }
+        try {
+            resolver.openOutputStream(uri)!!.use { it.write(text.toByteArray()) }
+        } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            throw e
+        }
     }
 
     /** A small frame of a video or an image, as RGBA bytes. */

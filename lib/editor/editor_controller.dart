@@ -239,6 +239,85 @@ class EditorController extends ChangeNotifier {
     ]);
   }
 
+  /// Adds the captions of an SRT or WebVTT file.
+  Future<void> importSubtitles() async {
+    // Phones often do not know the type of these files.
+    final file = await openFile();
+    if (file == null || _disposed) return;
+    try {
+      final bytes = await file.readAsBytes();
+      if (_disposed) return;
+      String source;
+      try {
+        source = utf8.decode(bytes);
+      } on FormatException {
+        source = latin1.decode(bytes); // Common in older files.
+      }
+      addCaptions(parseSubtitles(source));
+    } on FileSystemException catch (e) {
+      _report(
+        'Could not read ${file.name}: ${e.osError?.message ?? e.message}',
+      );
+    }
+  }
+
+  /// Puts captions on a new layer, near the bottom, as one undo step.
+  void addCaptions(List<Caption> captions) {
+    final rate = timeline.frameRate;
+    final spans = [
+      for (final c in captions)
+        if (rate.nearestFrame(c.end) - rate.nearestFrame(c.start) case final n
+            when n > 0)
+          (rate.nearestFrame(c.start), n, c.text),
+    ];
+    if (spans.isEmpty) return _report('There are no captions in this file');
+    final group = randomId();
+    final layer = _newLayer(group);
+    if (layer == null) return;
+    final added = run([
+      for (final (start, length, text) in spans)
+        CommandCall('text_add', {
+          'timelineId': _timelineId,
+          'trackId': layer,
+          'startFrame': start,
+          'durationFrames': length,
+          'text': text,
+          'size': 0.035,
+        }),
+    ], group: group);
+    if (added == null) {
+      editor.undoGroup(group);
+      return _changed();
+    }
+    run([
+      for (final id in added.createdIds)
+        CommandCall('clip_set', {
+          'timelineId': _timelineId,
+          'clipId': id,
+          'y': 0.32,
+        }),
+    ], group: group);
+  }
+
+  /// Saves all text on the timeline as an SRT file in Downloads.
+  Future<void> exportSubtitles() async {
+    final captions = [
+      for (final track in timeline.tracks)
+        if (!track.hidden)
+          for (final c in track.clips)
+            if (c.text case final text?)
+              (start: c.start, end: c.end, text: text.text),
+    ]..sort((a, b) => a.start.compareTo(b.start));
+    if (captions.isEmpty) return _report('This timeline has no text');
+    final name = timeline.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+    try {
+      await _engine.saveText(writeSrt(captions), '$name.srt');
+      _report('Saved in Downloads, in the folder Single Scene');
+    } on PlatformException catch (e) {
+      _report('Could not save: ${e.message}');
+    }
+  }
+
   /// The size of drawn text in parts of the frame, or null until it is known.
   Size? textSize(TextContent text) {
     final aspect = timeline.width / timeline.height;

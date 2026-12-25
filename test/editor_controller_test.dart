@@ -69,6 +69,21 @@ void main() {
     expect(spans(c.mainTrack), main);
   });
 
+  test('captions get a layer of their own, with one undo', () {
+    final before = c.project;
+    c.addCaptions([
+      (start: 0, end: second, text: 'One'),
+      (start: second, end: second + 1, text: 'Too short to show'),
+      (start: 2 * second, end: 3 * second, text: 'Two'),
+    ]);
+    final layer = c.timeline.tracks.lastWhere((t) => t.clips.isNotEmpty);
+    expect(spans(layer), [(0, 1), (2, 3)]);
+    expect(layer.clips.last.text!.text, 'Two');
+    expect(layer.clips.last.valueAt(ClipProp.y, 2 * second), 0.32);
+    c.undo();
+    expect(c.project, same(before));
+  });
+
   test('one text style can be used on all, with one undo', () {
     c.addText('A');
     c.edit('text_set', {

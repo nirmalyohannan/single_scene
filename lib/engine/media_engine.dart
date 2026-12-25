@@ -166,6 +166,10 @@ class MediaEngine {
   /// "cancelled" after [cancelExport].
   Future<void> export(Map<String, Object?> scene, String name) =>
       _channel.invokeMethod('export', {'scene': scene, 'name': name});
+
+  /// Saves a text file in Downloads.
+  Future<void> saveText(String text, String fileName) =>
+      _channel.invokeMethod('saveText', {'text': text, 'name': fileName});
   Future<void> cancelExport() => _channel.invokeMethod('cancelExport');
 }
 
