@@ -27,7 +27,7 @@ Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator o
 - [ ] P2 Multi-select (S)
 - [ ] P2 Slip (S); ripple, roll and slide trims (+)
 - [x] P2 Freeze frame, reverse (S)
-- [ ] P2 Speed: constant and curve (S)
+- [x] P2 Speed: constant and curve (S)
 - [ ] P2 Named, coloured markers (+)
 - [ ] P7 Reorderable toolbar and tool search (S)
 
@@ -72,10 +72,10 @@ Edits has only "Add version" in the project menu (S).
 
 ## 6. Audio
 
-- [ ] P2 Clip volume, track mute, fades, extract audio (S)
-- [ ] P2 Import audio from files (S)
-- [ ] P2 Voice-over recording (S)
-- [ ] P2 Waveforms (W)
+- [x] P2 Clip volume, track mute, fades, extract audio (S)
+- [x] P2 Import audio from files (S)
+- [x] P2 Voice-over recording (S)
+- [x] P2 Waveforms (W)
 - [ ] P4 Beat markers and snap to beat (W)
 - [ ] P4 Audio FX (S); noise reduction, ducking, loudness normalisation (+)
 - [ ] P4 Sound FX library with licensed assets (S)

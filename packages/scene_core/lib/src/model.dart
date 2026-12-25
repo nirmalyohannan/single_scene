@@ -285,6 +285,9 @@ class Track {
 
   int get end => clips.isEmpty ? 0 : clips.last.end;
 
+  bool isFree(int from, int to) =>
+      clips.every((c) => c.end <= from || c.start >= to);
+
   /// Half the length that the transition into clip [index] really has: 0 if
   /// the clips do not touch, and at most half of either clip.
   int transitionHalf(int index) {

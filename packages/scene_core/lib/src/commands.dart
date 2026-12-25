@@ -498,6 +498,13 @@ final _specs = <CommandSpec>[
     _clipFreeze,
   ),
 
+  CommandSpec._(
+    'clip_extract_audio',
+    "Put a video clip's sound on an audio track and silence the video clip",
+    {'timelineId': _timelineId, 'clipId': _clipId},
+    _clipExtractAudio,
+  ),
+
   CommandSpec._('clip_set', 'Change how a clip looks or sounds', {
     'timelineId': _timelineId,
     'clipId': _clipId,
@@ -972,6 +979,61 @@ Project _clipFreeze(Project p, _Args a, String Function() newId) => _onTimeline(
     );
   },
 );
+
+Project _clipExtractAudio(Project p, _Args a, String Function() newId) =>
+    _onTimeline(p, a, (t) {
+      final (track, clip) = _findClip(t, a.str('clipId'));
+      _unlocked(track);
+      final media = p.mediaById(clip.mediaId);
+      if (track.kind != TrackKind.video ||
+          !media.hasAudio ||
+          clip.freezeAt != null) {
+        throw const EditException('This clip has no sound to extract');
+      }
+      final volume = clip.props[ClipProp.volume];
+      final sound = clip.copyWith(
+        id: newId(),
+        props: {ClipProp.volume: ?volume},
+        crop: const Crop(),
+        flipX: false,
+        flipY: false,
+        blend: Blend.normal,
+        transition: () => null,
+      );
+      final silenced = _replaceTrack(
+        t,
+        track.copyWith(
+          clips: [
+            for (final c in track.clips)
+              c.id == clip.id
+                  ? c
+                        .withProp(ClipProp.volume, const Animated(0))
+                        .copyWith(fadeIn: 0, fadeOut: 0)
+                  : c,
+          ],
+        ),
+      );
+      final free = freeAudioTrack(t, clip.start, clip.end);
+      if (free != null) {
+        return _replaceTrack(
+          silenced,
+          free.copyWith(clips: [...free.clips, sound]),
+        );
+      }
+      return silenced.copyWith(
+        tracks: [
+          ...silenced.tracks,
+          Track(id: newId(), kind: TrackKind.audio, clips: [sound]),
+        ],
+      );
+    });
+
+/// The first audio track that can take a clip from [start] to [end].
+Track? freeAudioTrack(Timeline t, int start, int end) => t.tracks
+    .where(
+      (x) => x.kind == TrackKind.audio && !x.locked && x.isFree(start, end),
+    )
+    .firstOrNull;
 
 Project _clipSet(Project p, _Args a, String Function() _) =>
     _onClip(p, a, (t, track, clip) {

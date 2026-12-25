@@ -320,6 +320,9 @@ class _Tools extends StatelessWidget {
             'Files',
             c.importing ? null : c.importFiles,
           ),
+          c.recording
+              ? _Tool(Icons.stop_circle_outlined, 'Stop', c.stopVoice)
+              : _Tool(Icons.mic_none, 'Voice', c.startVoice),
           _Tool(Icons.content_cut, 'Split', hasClips ? c.split : null),
           if (c.canPaste) _Tool(Icons.content_paste, 'Paste', c.paste),
           if (selected case (final track, final clip)) ...[

@@ -133,6 +133,16 @@ class _ClipPanelState extends State<ClipPanel> {
             _prop(clip, ClipProp.volume, 'Volume', _percent, max: 2),
             _fade(clip, 'Fade in', clip.fadeIn, 'fadeInFrames', seconds),
             _fade(clip, 'Fade out', clip.fadeOut, 'fadeOutFrames', seconds),
+            if (picture)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: ActionChip(
+                  avatar: const Icon(Icons.graphic_eq, size: 18),
+                  label: const Text('Extract sound'),
+                  onPressed: () =>
+                      _c.edit('clip_extract_audio', {'clipId': clip.id}),
+                ),
+              ),
           ],
         if (picture)
           'Crop': [

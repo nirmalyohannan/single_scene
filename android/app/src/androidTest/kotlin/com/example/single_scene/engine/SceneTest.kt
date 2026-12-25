@@ -415,4 +415,13 @@ class SceneTest {
             }
         }
     }
+
+    @Test
+    fun measuresTheWaveform() {
+        val peaks = Waveform.measure(clip("tone.mp4")).map { it.toInt() and 0xFF }
+        assertTrue("length ${peaks.size}", peaks.size in 298..306)
+        // The tone has a level of 0.125, which is 32 of 255.
+        for (i in 5 until 295) if (i !in 195..205) assertTrue("$i: ${peaks[i]}", peaks[i] in 30..33)
+        assertEquals(0, Waveform.measure(clip("counter.mp4")).size)
+    }
 }

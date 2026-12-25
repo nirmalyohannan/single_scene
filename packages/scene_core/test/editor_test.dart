@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:scene_core/scene_core.dart';
 import 'package:test/test.dart';
@@ -773,5 +774,39 @@ void main() {
         editor.project.toJson(),
       );
     });
+  });
+
+  test('extracted sound goes to a free track and the video falls silent', () {
+    final loud = run('media_add', {
+      'kind': 'video',
+      'path': '/loud',
+      'name': 'loud',
+      'durationTicks': fps.toTicks(300),
+      'hasAudio': true,
+    }).createdIds.single;
+    final id = run('clip_add', {
+      'timelineId': timeline,
+      'trackId': editor.project.timelineById(timeline).tracks.first.id,
+      'mediaId': loud,
+      'durationFrames': 50,
+    }).createdIds.single;
+    void extract(String clip) =>
+        run('clip_extract_audio', {'timelineId': timeline, 'clipId': clip});
+    List<Track> audio() => [
+      for (final t in editor.project.timelineById(timeline).tracks)
+        if (t.kind == TrackKind.audio) t,
+    ];
+    final before = audio().length;
+    run('clip_set', {'timelineId': timeline, 'clipId': id, 'volume': 0.5});
+    extract(id);
+    expect(clips().last.valueAt(ClipProp.volume, 0), 0);
+    final sound = audio().expand((t) => t.clips).single;
+    expect(sound.valueAt(ClipProp.volume, 0), 0.5);
+    expect((sound.start, sound.end), (clips().last.start, clips().last.end));
+    // The place is taken now, so a second one needs another track.
+    extract(id);
+    expect(audio().length, max(before, 1) + 1);
+    run('clip_freeze', {'timelineId': timeline, 'clipId': id, 'atFrame': 0});
+    expect(() => extract(clips().first.id), fails('no sound'));
   });
 }

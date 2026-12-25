@@ -12,6 +12,7 @@ import com.example.single_scene.engine.EncoderChoice
 import com.example.single_scene.engine.Exporter
 import com.example.single_scene.engine.PreviewPlayer
 import com.example.single_scene.engine.Scene
+import com.example.single_scene.engine.Waveform
 import com.example.single_scene.engine.probeMedia
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -32,6 +33,8 @@ class EngineChannel(
     private val main = Handler(Looper.getMainLooper())
     private val files = Executors.newFixedThreadPool(2)
     private val exports = Executors.newSingleThreadExecutor()
+    private val waveforms = Executors.newSingleThreadExecutor()
+    private val voice = VoiceRecorder(context)
     private var producer: TextureRegistry.SurfaceProducer? = null
     private var preview: PreviewPlayer? = null
 
@@ -51,6 +54,17 @@ class EngineChannel(
                     call.argument<Int>("height")!!,
                 )
             }
+            "waveform" -> background(waveforms, result) { Waveform.of(call.argument<String>("path")!!) }
+            "startVoice" -> MainActivity.askToRecord { allowed ->
+                if (allowed) {
+                    runCatching { voice.start() }.fold(
+                        { result.success(true) }, { result.error("failed", describe(it), null) },
+                    )
+                } else {
+                    result.success(false)
+                }
+            }
+            "stopVoice" -> result.success(voice.stop())
             "openPreview" -> result.success(
                 openPreview(call.argument<Int>("width")!!, call.argument<Int>("height")!!),
             )

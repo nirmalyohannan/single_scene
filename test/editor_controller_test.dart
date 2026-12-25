@@ -41,7 +41,7 @@ void main() {
     }
   });
   tearDown(() async {
-    await c.flush();
+    await c.suspend(); // Saves everything, so nothing writes later.
     c.dispose();
     await dir.delete(recursive: true);
   });
@@ -143,5 +143,91 @@ void main() {
     c.undo();
     expect(c.selected!.$2.speedPercent, 100);
     expect(c.editor.lastGroup, isNot('drag'));
+  });
+
+  test(
+    'a voice-over lands where recording began, silently, one undo',
+    () async {
+      final calls = <String>[];
+      final scenes = <Map<Object?, Object?>>[];
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('single_scene/engine'),
+        (call) async {
+          calls.add(call.method);
+          if (call.method == 'setScene') {
+            scenes.add((call.arguments as Map)['scene'] as Map);
+          }
+          return switch (call.method) {
+            'openPreview' => 1,
+            'startVoice' => true,
+            'stopVoice' => (File(
+              '${dir.path}/v.m4a',
+            )..writeAsStringSync('v')).path,
+            'probe' => {
+              'kind': 'audio',
+              'durationUs': 2000000,
+              'width': 0,
+              'height': 0,
+              'hasAudio': true,
+            },
+            _ => null,
+          };
+        },
+      );
+      await c.resume();
+      c.position.value = second;
+      final before = c.project;
+      await c.startVoice();
+      expect(c.recording, isTrue);
+      expect(calls.last, 'play');
+      expect(scenes.last['audioClips'], isEmpty);
+      c.position.value = 3 * second; // It played on meanwhile.
+      await c.stopVoice();
+      final track = c.timeline.tracks.firstWhere(
+        (t) => t.kind == TrackKind.audio,
+      );
+      expect(spans(track), [(1, 3)]);
+      expect(File(c.project.media.last.path).readAsStringSync(), 'v');
+      expect(scenes.last['audioClips'], hasLength(1));
+
+      // The place is taken, so the next one gets its own track.
+      c.position.value = 2 * second;
+      await c.startVoice();
+      await c.stopVoice();
+      expect(spans(c.timeline.tracks.last), [(2, 4)]);
+      c.undo();
+      c.undo();
+      expect(c.project, same(before));
+    },
+  );
+
+  test('extracted sound is pasted as sound', () {
+    final media = c
+        .run([
+          const CommandCall('media_add', {
+            'kind': 'video',
+            'path': '/loud',
+            'name': 'loud',
+            'durationTicks': second,
+            'hasAudio': true,
+          }),
+        ])!
+        .createdIds
+        .single;
+    final id = c
+        .edit('clip_add', {'trackId': c.mainTrack.id, 'mediaId': media})!
+        .createdIds
+        .single;
+    c.edit('clip_extract_audio', {'clipId': id});
+    Iterable<Clip> sounds() => c.timeline.tracks
+        .where((t) => t.kind == TrackKind.audio)
+        .expand((t) => t.clips);
+    final video = spans(c.mainTrack);
+    c.select(sounds().single.id);
+    c.copy();
+    c.position.value = 0;
+    c.paste();
+    expect(sounds(), hasLength(2));
+    expect(spans(c.mainTrack), video);
   });
 }

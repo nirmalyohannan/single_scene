@@ -31,6 +31,7 @@ class EditorController extends ChangeNotifier {
   final _messages = StreamController<String>.broadcast();
   final _thumbnails = <(String, int), Future<Uint8List?>>{};
   final _positions = <String, int>{};
+  final _waveforms = <String, Uint8List?>{};
   late final List<StreamSubscription<Object?>> _subscriptions;
 
   String _timelineId;
@@ -45,6 +46,9 @@ class EditorController extends ChangeNotifier {
   var _historyRevision = 0;
   var _playing = false;
   var _importing = false;
+
+  /// Where the voice-over being recorded starts.
+  int? _recordingFrom;
   var _active = false;
   var _disposed = false;
 
@@ -61,8 +65,8 @@ class EditorController extends ChangeNotifier {
   Track get mainTrack =>
       timeline.tracks.firstWhere((t) => t.kind == TrackKind.video);
 
-  Track get _audioTrack =>
-      timeline.tracks.firstWhere((t) => t.kind == TrackKind.audio);
+  /// Whether the microphone is on.
+  bool get recording => _recordingFrom != null;
 
   (Track, Clip)? get selected {
     for (final track in timeline.tracks) {
@@ -96,6 +100,7 @@ class EditorController extends ChangeNotifier {
 
   /// Frees the decoders and the screen surface while in the background.
   Future<void> suspend() async {
+    if (recording) await stopVoice();
     _active = false;
     _playing = false;
     _previewSize = null;
@@ -116,7 +121,10 @@ class EditorController extends ChangeNotifier {
       textureId = id;
       notifyListeners();
     }
-    await _engine.setScene(sceneOf(project, timeline), position.value);
+    final scene = sceneOf(project, timeline);
+    // The microphone would pick up the sound.
+    if (recording) scene['audioClips'] = const <Object?>[];
+    await _engine.setScene(scene, position.value);
   }
 
   void seek(int ticks) {
@@ -329,20 +337,23 @@ class EditorController extends ChangeNotifier {
   void paste() {
     final copied = _copied;
     if (copied == null) return;
+    final Track from;
     final Clip source;
     try {
-      source = project
+      from = project
           .timelineById(copied.timelineId)
           .tracks
-          .expand((t) => t.clips)
-          .firstWhere((c) => c.id == copied.clipId);
+          .firstWhere((t) => t.clips.any((c) => c.id == copied.clipId));
+      source = from.clips.firstWhere((c) => c.id == copied.clipId);
     } on Object {
       _copied = null;
       notifyListeners();
       return _report('The copied clip no longer exists');
     }
-    final audio = project.mediaById(source.mediaId).kind == MediaKind.audio;
-    final track = audio ? _audioTrack : mainTrack;
+    final group = randomId();
+    final track = from.kind == TrackKind.audio
+        ? _audioTrackFor(position.value, source.duration, group: group)
+        : mainTrack;
     // At the closest cut on the main track, so no clip is split by surprise.
     final at = track == mainTrack
         ? snapTo(position.value, [
@@ -360,7 +371,7 @@ class EditorController extends ChangeNotifier {
         'insert': true,
         'linked': _linked,
       }),
-    ]);
+    ], group: group);
     if (result != null) select(result.createdIds.single);
   }
 
@@ -451,24 +462,102 @@ class EditorController extends ChangeNotifier {
       File(file.path),
       file.name,
     );
+    return _addMedia(facts, path, file.name, position.value);
+  }
+
+  /// A free audio track, made if there is none.
+  Track _audioTrackFor(int start, int length, {String? group}) {
+    final free = freeAudioTrack(timeline, start, start + length);
+    if (free != null) return free;
+    final id = run([
+      CommandCall('track_add', {'timelineId': _timelineId, 'kind': 'audio'}),
+    ], group: group)!.createdIds.single;
+    return timeline.tracks.firstWhere((t) => t.id == id);
+  }
+
+  /// Sound goes to [at], pictures to the end of the main track.
+  bool _addMedia(MediaFacts facts, String path, String name, int at) {
+    final group = randomId();
     final added = run([
       CommandCall('media_add', {
         'kind': facts.kind.name,
         'path': path,
-        'name': file.name,
+        'name': name,
         if (facts.kind != MediaKind.image) 'durationTicks': facts.duration,
         'width': facts.width,
         'height': facts.height,
         'hasAudio': facts.hasAudio,
       }),
-    ]);
+    ], group: group);
     if (added == null) return false;
-    final track = facts.kind == MediaKind.audio ? _audioTrack : mainTrack;
+    final sound = facts.kind == MediaKind.audio;
+    final track = sound
+        ? _audioTrackFor(at, facts.duration, group: group)
+        : mainTrack;
     return edit('clip_add', {
           'trackId': track.id,
           'mediaId': added.createdIds.single,
-        }) !=
+          if (sound) 'startFrame': timeline.frameRate.nearestFrame(at),
+        }, group: group) !=
         null;
+  }
+
+  // Voice-over
+
+  /// Records from the playhead while the timeline plays silently.
+  Future<void> startVoice() async {
+    if (recording) return;
+    try {
+      if (_playing) await _engine.pause();
+      if (!await _engine.startVoice()) {
+        return _report('Allow the microphone to record a voice-over');
+      }
+      _recordingFrom = position.value;
+      notifyListeners();
+      await _updatePreview();
+      if (position.value < timeline.duration) await _engine.play();
+    } on PlatformException catch (e) {
+      _report('Could not record: ${e.message}');
+    }
+  }
+
+  Future<void> stopVoice() async {
+    final from = _recordingFrom;
+    if (from == null) return;
+    _recordingFrom = null;
+    notifyListeners();
+    try {
+      await _engine.pause();
+      final file = await _engine.stopVoice();
+      final facts = file == null ? null : await _engine.probe(file);
+      if (facts == null) return _report('Nothing was recorded');
+      final path = await _store.importFile(
+        project.id,
+        File(file!),
+        'voice.m4a',
+      );
+      if (!_disposed) _addMedia(facts, path, 'Voice-over', from);
+    } on PlatformException catch (e) {
+      _report('Could not record: ${e.message}');
+    } on FileSystemException catch (e) {
+      _report('Could not save: ${e.osError?.message ?? e.message}');
+    } finally {
+      if (!_disposed) await _updatePreview();
+    }
+  }
+
+  /// The loudness of [media], or null while it is being measured.
+  Uint8List? waveform(MediaItem media) {
+    if (!_waveforms.containsKey(media.id)) {
+      _waveforms[media.id] = null;
+      unawaited(
+        _engine.waveform(media.path).then((peaks) {
+          _waveforms[media.id] = peaks;
+          if (!_disposed) notifyListeners();
+        }, onError: (Object _) {}),
+      );
+    }
+    return _waveforms[media.id];
   }
 
   Future<Uint8List?> thumbnail(MediaItem media, int ticks) {

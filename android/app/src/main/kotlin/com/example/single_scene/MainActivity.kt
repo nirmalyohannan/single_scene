@@ -41,7 +41,30 @@ class MainActivity : FlutterActivity() {
         super.onPause()
     }
 
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code != RECORD) return
+        val answer = onRecordAnswer
+        onRecordAnswer = null
+        answer?.invoke(results.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+    }
+
     companion object {
+        private const val RECORD = 2
+        private var onRecordAnswer: ((Boolean) -> Unit)? = null
+
+        /** Calls [then] with whether the microphone may be used, asking if needed. */
+        fun askToRecord(then: (Boolean) -> Unit) {
+            val activity = visible?.get() ?: return then(false)
+            val permission = Manifest.permission.RECORD_AUDIO
+            if (activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+                return then(true)
+            }
+            onRecordAnswer?.invoke(false)
+            onRecordAnswer = then
+            activity.requestPermissions(arrayOf(permission), RECORD)
+        }
+
         private var visible: WeakReference<MainActivity>? = null
 
         /** Without this permission work still runs, but its notification is hidden. */

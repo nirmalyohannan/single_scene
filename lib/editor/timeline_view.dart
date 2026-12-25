@@ -10,6 +10,7 @@ import 'package:scene_core/scene_core.dart';
 import 'editor_controller.dart';
 import 'timeline_math.dart';
 import 'transition_sheet.dart';
+import 'waveform_painter.dart';
 
 /// Tracks that slide under a playhead fixed in the middle.
 class TimelineView extends StatefulWidget {
@@ -432,17 +433,28 @@ class _ClipBoxState extends State<_ClipBox> {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(6),
                   child: ColoredBox(
-                    color: media.kind == MediaKind.audio
+                    color: widget.track.kind == TrackKind.audio
                         ? const Color(0xFF7A3E9D)
                         : colors.surfaceContainerHighest,
-                    child: media.kind == MediaKind.audio
-                        ? Padding(
-                            padding: const EdgeInsets.all(6),
-                            child: Text(
-                              media.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.labelSmall,
+                    child: widget.track.kind == TrackKind.audio
+                        ? CustomPaint(
+                            painter: WaveformPainter(
+                              peaks: _c.waveform(media),
+                              clip: _clip,
+                              media: media,
+                              start: _newStart,
+                              ticksPerPixel: widget.ticksPerPixel,
+                              from: max(0, -widget.left),
+                              to: widget.viewWidth - widget.left,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(4),
+                              child: Text(
+                                media.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.labelSmall,
+                              ),
                             ),
                           )
                         : _Filmstrip(

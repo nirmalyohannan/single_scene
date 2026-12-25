@@ -13,6 +13,8 @@
 | Animatable properties, easing, transitions | `packages/scene_core/lib/src/animation.dart` | `ClipProp`, `Animated`, `Transition` |
 | The same values in the engine | `android/app/src/main/kotlin/com/example/single_scene/engine/Animated.kt` | `Animated` |
 | Speed curves, reverse, freeze | `packages/scene_core/lib/src/retime.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Retime.kt`, `lib/editor/speed_sheet.dart` | `SpeedPoint`, `Clip.mediaAt`, `SceneClip.pictureTimeUs` |
+| Waveforms | `android/app/src/main/kotlin/com/example/single_scene/engine/Waveform.kt`, `lib/editor/waveform_painter.dart` | `Waveform`, `WaveformPainter` |
+| Voice-over | `android/app/src/main/kotlin/com/example/single_scene/VoiceRecorder.kt`, `lib/editor/editor_controller.dart` | `VoiceRecorder`, `startVoice` |
 | Touch on the preview, its outline | `lib/editor/preview_view.dart`, `lib/editor/placement.dart` | `PreviewView`, `Placement` |
 | Clip settings, transitions | `lib/editor/clip_panel.dart`, `lib/editor/transition_sheet.dart` | `ClipPanel`, `TransitionSheet` |
 | Snapping, trim limits, drop position | `lib/editor/timeline_math.dart` | `snapTo()`, `trimLimits()`, `dropIndex()` |

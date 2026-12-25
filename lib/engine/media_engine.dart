@@ -79,6 +79,17 @@ class MediaEngine {
         'height': height,
       });
 
+  /// The loudest sample, 0 to 255, in each hundredth of a second.
+  Future<Uint8List?> waveform(String path) =>
+      _channel.invokeMethod('waveform', {'path': path});
+
+  /// Returns false if the user does not allow the microphone.
+  Future<bool> startVoice() async =>
+      await _channel.invokeMethod<bool>('startVoice') ?? false;
+
+  /// Returns a temporary file, or null if nothing was recorded.
+  Future<String?> stopVoice() => _channel.invokeMethod('stopVoice');
+
   /// Returns the texture that shows the preview.
   Future<int> openPreview(int width, int height) async => (await _channel
       .invokeMethod<int>('openPreview', {'width': width, 'height': height}))!;
