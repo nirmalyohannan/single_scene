@@ -26,10 +26,10 @@ Phase 2, then every phase in order. The owner postponed everything that needs th
 - Exports finished with the screen off, and after the app was removed from recents: 288 of 288 frames each. Cancel in the notification stops an export.
 - Audio imported from the file browser, leaving the original in place. Undo and redo work after the app is killed and reopened.
 - Spike 3 on the emulator: with the app removed from recents and the screen locked, a scripted AI made 15 of 15 edits through the real bridge, and the chat was saved.
-- Transforms, crop, mirror, blend modes, keyframes, sound fades and transitions: pixel and sound tests on the emulator. By hand: dragging a clip on the preview, adding a keyframe, adding a slide transition, reversing a clip, a speed curve, freezing a frame, filters, a wheel, a curve, two scopes, importing a `.cube` file, adding, styling and dragging text, a colour layer, Auto, one real Claude request from the app (split, reverse and dissolve on a copy, 8 s), adding a marker, deleting two marked clips and undoing it, recording a voice-over (the emulator has no real microphone, so timing against the picture is unmeasured).
+- Transforms, crop, mirror, blend modes, keyframes, sound fades and transitions: pixel and sound tests on the emulator. By hand: dragging a clip on the preview, adding a keyframe, adding a slide transition, reversing a clip, a speed curve, freezing a frame, filters, a wheel, a curve, two scopes, importing a `.cube` file, adding, styling and dragging text, a colour layer, Auto, picking a green screen's colour, dragging a circle mask, one real Claude request from the app (split, reverse and dissolve on a copy, 8 s), adding a marker, deleting two marked clips and undoing it, recording a voice-over (the emulator has no real microphone, so timing against the picture is unmeasured).
 - The emulator has no encoder for 2K or 4K portrait. The app checks the encoders first and disables sizes the device cannot export.
 - Android reports partly tagged video with internal colour codes, such as 71 for a BT.709 matrix with unknown primaries. `VideoReader` decodes them; ignoring them shifts colours.
-- `tool/check_export.sh`: 29 engine tests pass and 1 is skipped (speech, no model on the emulator), VMAF 97.7.
+- `tool/check_export.sh`: 32 engine tests pass and 1 is skipped (speech, no model on the emulator), VMAF 97.7.
 
 ## Postponed until the Find X9 is available
 
@@ -48,13 +48,14 @@ Phase 2, then every phase in order. The owner postponed everything that needs th
 
 - Pinch and turn on the preview, and most sliders of the Adjust panel, by hand.
 - Pinch zoom, speed, volume, snapping, paste, track menus and project duplication by hand in the app. Their logic has tests, except pinch zoom.
+- A green screen with real footage: only a made-up clip was tried.
 - Edits effects, filters and transitions panels in detail.
 
 ## Next steps
 
 1. Leftovers of Phase 2: keep the pitch when the speed changes, a touch control for sliding a clip (`clip_slide` exists for the AI), moving several clips at once, reframing a whole clone in one step.
 2. Rest of Phase 3: built-in log conversions (a `.cube` file does it now), 10-bit and HDR (needs the phone).
-   Phase 4 has begun: text and subtitle files are done, and captions from speech are built but never ran with a real model (see the Find X9 list); next are masks, green screen, effects, stickers.
+   Phase 4 has begun: text and subtitle files are done, and captions from speech are built but never ran with a real model (see the Find X9 list); masks and green screen are done; next are effects, stickers.
 2. Small Phase 1 leftovers: custom sizes, share after export, frame numbers, guides. Relinking is low priority because media is copied into the project.
 
 ## Handover history

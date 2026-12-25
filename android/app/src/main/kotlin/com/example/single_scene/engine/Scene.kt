@@ -73,6 +73,15 @@ data class SceneClip(
     /** Has no picture: its grade changes what is below it. */
     val isAdjustment: Boolean = false,
     val text: TextStyle? = null,
+    val mask: MaskShape? = null,
+    val maskX: Animated = Animated(0.0),
+    val maskY: Animated = Animated(0.0),
+    val maskWidth: Animated = Animated(0.6),
+    val maskHeight: Animated = Animated(0.6),
+    val maskRotation: Animated = Animated(0.0),
+    val maskRound: Animated = Animated(0.0),
+    val maskFeather: Animated = Animated(0.0),
+    val key: ChromaKey? = null,
 ) {
     /** Changes when its open picture can no longer be used. */
     val pictureKey: Any get() = text ?: path
@@ -126,6 +135,15 @@ data class SceneClip(
             grade = Grade.from(map["grade"] as Map<*, *>?),
             isAdjustment = map["isAdjustment"] as Boolean? ?: false,
             text = TextStyle.from(map["text"] as Map<*, *>?),
+            mask = MaskShape.from(map["mask"] as List<*>?),
+            maskX = Animated.from(props["maskX"], 0.0),
+            maskY = Animated.from(props["maskY"], 0.0),
+            maskWidth = Animated.from(props["maskWidth"], 0.6),
+            maskHeight = Animated.from(props["maskHeight"], 0.6),
+            maskRotation = Animated.from(props["maskRotation"], 0.0),
+            maskRound = Animated.from(props["maskRound"], 0.0),
+            maskFeather = Animated.from(props["maskFeather"], 0.0),
+            key = ChromaKey.from(map["key"] as List<*>?),
             )
         }
     }

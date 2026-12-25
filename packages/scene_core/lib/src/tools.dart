@@ -209,6 +209,12 @@ class ToolHost {
                   if (c.flipY) 'flipY': true,
                   if (c.blend != Blend.normal) 'blend': c.blend.name,
                   if (c.text != null) 'text': c.text!.toJson(),
+                  if (c.mask case final mask?)
+                    'mask': {
+                      'shape': mask.shape.name,
+                      'inverted': mask.inverted,
+                    },
+                  if (c.key != null) 'key': c.key!.toJson(),
                   if (!c.grade.isNone) 'grade': c.grade.toJson(),
                   if (c.transition case final x?)
                     'transition': {

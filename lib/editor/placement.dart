@@ -1,6 +1,6 @@
 import 'dart:math';
-import 'dart:ui';
 
+import 'package:flutter/widgets.dart';
 import 'package:scene_core/scene_core.dart';
 
 /// Where a clip is drawn, in parts of the frame. Turned around its middle.
@@ -41,6 +41,76 @@ class Placement {
             ),
       clip.valueAt(ClipProp.rotation, ticks),
     );
+  }
+
+  /// Where in the drawn part of the picture a point of the [view] is, from 0
+  /// to 1 in both directions, or null outside it.
+  Offset? inside(Offset point, Size view) {
+    final from = turnBack(
+      point - Offset(centre.dx * view.width, centre.dy * view.height),
+    );
+    final at = Offset(
+      from.dx / (size.width * view.width) + 0.5,
+      from.dy / (size.height * view.height) + 0.5,
+    );
+    return (Offset.zero & const Size(1, 1)).contains(at) ? at : null;
+  }
+
+  /// A distance on the screen as the unturned picture sees it.
+  Offset turnBack(Offset distance) {
+    final angle = -degrees * pi / 180;
+    return Offset(
+      distance.dx * cos(angle) - distance.dy * sin(angle),
+      distance.dx * sin(angle) + distance.dy * cos(angle),
+    );
+  }
+
+  /// The edge of the clip's mask on a canvas of [view] size. The same
+  /// calculation as Compositor.setMask in Kotlin.
+  Path maskEdge(Clip clip, int ticks, Size view) {
+    double now(ClipProp p) => clip.valueAt(p, ticks);
+    final across = size.width * view.width;
+    final down = size.height * view.height;
+    final side = min(across, down);
+    final box = Rect.fromCenter(
+      center: Offset.zero,
+      width: now(ClipProp.maskWidth) * side,
+      height: now(ClipProp.maskHeight) * side,
+    );
+    final long = view.longestSide * 4;
+    final path = Path();
+    switch (clip.mask!.shape) {
+      case MaskShape.line:
+        path
+          ..moveTo(-long, 0)
+          ..lineTo(long, 0);
+      case MaskShape.band:
+        for (final y in [box.top, box.bottom]) {
+          path
+            ..moveTo(-long, y)
+            ..lineTo(long, y);
+        }
+      case MaskShape.circle:
+        path.addOval(box);
+      case MaskShape.rectangle:
+        path.addRRect(
+          RRect.fromRectAndRadius(
+            box,
+            Radius.circular(now(ClipProp.maskRound) * box.shortestSide / 2),
+          ),
+        );
+    }
+    final place = Matrix4.identity()
+      ..translateByDouble(centre.dx * view.width, centre.dy * view.height, 0, 1)
+      ..rotateZ(degrees * pi / 180)
+      ..translateByDouble(
+        now(ClipProp.maskX) * across,
+        now(ClipProp.maskY) * down,
+        0,
+        1,
+      )
+      ..rotateZ(now(ClipProp.maskRotation) * pi / 180);
+    return path.transform(place.storage);
   }
 
   /// The corners on a canvas of [view] size.

@@ -5,7 +5,14 @@ enum ClipProp {
   scale(1, 0.01, 20, 'Size. 1 fits the frame'),
   rotation(0, -3600, 3600, 'Clockwise turn in degrees'),
   opacity(1, 0, 1, '0 is invisible, 1 is solid'),
-  volume(1, 0, 4, '0 is silent, 1 is original');
+  volume(1, 0, 4, '0 is silent, 1 is original'),
+  maskX(0, -2, 2, "Mask's middle. 0 is the clip's middle, 0.5 its right edge"),
+  maskY(0, -2, 2, "Mask's middle. 0 is the clip's middle, 0.5 its lower edge"),
+  maskWidth(0.6, 0, 8, "Mask's width. 1 is the clip's shorter side"),
+  maskHeight(0.6, 0, 8, "Mask's height. 1 is the clip's shorter side"),
+  maskRotation(0, -3600, 3600, "Mask's clockwise turn in degrees"),
+  maskRound(0, 0, 1, 'Corners of a rectangle mask. 1 is fully round'),
+  maskFeather(0, 0, 1, "Soft edge of the mask. 1 is the clip's shorter side");
 
   const ClipProp(this.initial, this.min, this.max, this.description);
   final double initial;

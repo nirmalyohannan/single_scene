@@ -241,6 +241,9 @@ Map<String, Object?> sceneOf(
       'isImage': media.kind == MediaKind.image,
       if (media.kind == MediaKind.adjustment) 'isAdjustment': true,
       if (c.text case final text?) 'text': textOf(text),
+      if (c.mask != null) 'mask': c.mask!.toJson(),
+      if (c.key case final key?)
+        'key': [...key.rgb, key.strength, key.edge, key.spill],
       if (graded && !c.grade.isNone && c.grade.strength > 0)
         'grade': gradeOf(c.grade, project),
     };

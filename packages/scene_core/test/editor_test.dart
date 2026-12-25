@@ -1071,4 +1071,57 @@ void main() {
       );
     });
   });
+
+  group('masks and green screen', () {
+    late String id;
+    setUp(() => id = add(length: 50));
+    void set(String name, Map<String, Object?> args) =>
+        run(name, {'timelineId': timeline, 'clipId': id, ...args});
+    Clip clip() => editor.project.timelines.first.tracks.first.clips.first;
+
+    test('are kept when split and saved, and can be removed', () {
+      set('mask_set', {'shape': 'circle', 'inverted': true});
+      set('mask_set', {'shape': 'rectangle'});
+      set('clip_set', {'maskWidth': 0.4});
+      set('keyframe_set', {'property': 'maskX', 'atFrame': 10, 'value': 0.3});
+      set('key_set', {'color': '#20A050', 'strength': 0.7});
+      set('key_set', {'spill': 1});
+      set('clip_split', {'atFrame': 20});
+      final saved = Project.fromJson(
+        (jsonDecode(jsonEncode(editor.project.toJson())) as Map)
+            .cast<String, Object?>(),
+      );
+      for (final c in saved.timelines.first.tracks.first.clips) {
+        expect(c.mask!.shape, MaskShape.rectangle);
+        expect(c.mask!.inverted, isTrue);
+        expect(c.prop(ClipProp.maskWidth).fixed, 0.4);
+        expect(c.valueAt(ClipProp.maskX, c.start), 0.3);
+        expect(c.key!.color, '#20A050');
+        expect((c.key!.strength, c.key!.edge, c.key!.spill), (0.7, 0.3, 1.0));
+      }
+      set('mask_set', {'shape': 'none'});
+      set('key_set', {'color': 'none'});
+      expect(clip().mask, isNull);
+      expect(clip().key, isNull);
+    });
+
+    test('impossible ones are explained', () {
+      expect(() => set('key_set', {'color': '#808080'}), fails('grey'));
+      expect(() => set('key_set', {'color': 'green'}), fails('not a colour'));
+      expect(() => set('key_set', {'edge': 2}), fails('from 0 to 1'));
+      final layer = run('adjustment_add', {
+        'timelineId': timeline,
+        'startFrame': 0,
+      }).createdIds.first;
+      run('mask_set', {
+        'timelineId': timeline,
+        'clipId': layer,
+        'shape': 'line',
+      });
+      expect(
+        () => run('key_set', {'timelineId': timeline, 'clipId': layer}),
+        fails('needs a picture'),
+      );
+    });
+  });
 }

@@ -1,5 +1,6 @@
 import 'animation.dart';
 import 'grade.dart';
+import 'mask.dart';
 import 'retime.dart';
 import 'text.dart';
 import 'time.dart';
@@ -117,6 +118,8 @@ class Clip {
     this.transition,
     this.grade = Grade.none,
     this.text,
+    this.mask,
+    this.key,
   });
 
   final String id;
@@ -157,6 +160,8 @@ class Clip {
 
   /// Set exactly if the media is [MediaKind.text].
   final TextContent? text;
+  final Mask? mask;
+  final ChromaKey? key;
 
   int get end => start + duration;
 
@@ -216,6 +221,8 @@ class Clip {
     Transition? Function()? transition,
     Grade? grade,
     TextContent? text,
+    Mask? Function()? mask,
+    ChromaKey? Function()? key,
   }) => Clip(
     id: id ?? this.id,
     mediaId: mediaId,
@@ -236,6 +243,8 @@ class Clip {
     transition: transition == null ? this.transition : transition(),
     grade: grade ?? this.grade,
     text: text ?? this.text,
+    mask: mask == null ? this.mask : mask(),
+    key: key == null ? this.key : key(),
   );
 
   Map<String, Object?> toJson() => {
@@ -265,6 +274,8 @@ class Clip {
     if (transition != null) 'transition': transition!.toJson(),
     if (!grade.isNone || grade.strength != 1) 'grade': grade.toJson(),
     if (text != null) 'text': text!.toJson(),
+    if (mask != null) 'mask': mask!.toJson(),
+    if (key != null) 'key': key!.toJson(),
   };
 
   factory Clip.fromJson(Map<String, Object?> j) {
@@ -304,6 +315,10 @@ class Clip {
       text: j['text'] == null
           ? null
           : TextContent.fromJson((j['text'] as Map).cast<String, Object?>()),
+      mask: j['mask'] == null ? null : Mask.fromJson(j['mask'] as List),
+      key: j['key'] == null
+          ? null
+          : ChromaKey.fromJson((j['key'] as Map).cast<String, Object?>()),
     );
   }
 }
@@ -659,6 +674,12 @@ class Project {
       fail('mixes text with other media');
     }
     if (clip.text?.problem case final problem?) fail(problem);
+    if (clip.key case final key?) {
+      if (!media.kind.isFile || track.kind != TrackKind.video) {
+        fail('needs a picture for a green screen');
+      }
+      if (key.problem case final problem?) fail(problem);
+    }
     if ((clip.transition?.duration ?? 1) <= 0) fail('has an empty transition');
     if (clip.fadeIn < 0 || clip.fadeOut < 0) fail('has a negative fade');
     for (final (i, p) in clip.speedCurve.indexed) {

@@ -4,6 +4,27 @@ import 'package:scene_core/scene_core.dart';
 
 import 'scopes.dart';
 
+/// The average red, green and blue around a place, given from 0 to 1.
+(int, int, int) averageAt(ScopePixels pixels, double x, double y) {
+  final sum = [0, 0, 0];
+  var count = 0;
+  final column = (x * pixels.width).floor();
+  final row = (y * pixels.height).floor();
+  for (var dy = -1; dy <= 1; dy++) {
+    for (var dx = -1; dx <= 1; dx++) {
+      final at =
+          (row + dy).clamp(0, pixels.height - 1) * pixels.width +
+          (column + dx).clamp(0, pixels.width - 1);
+      for (var i = 0; i < 3; i++) {
+        sum[i] += pixels.bytes[at * 4 + i];
+      }
+      count++;
+    }
+  }
+  final [r, g, b] = [for (final s in sum) (s / count).round()];
+  return (r, g, b);
+}
+
 /// Suggests careful corrections from a few frames of a clip: light, contrast
 /// and white balance. Good footage is left almost alone.
 Map<GradeProp, double> autoGrade(List<ScopePixels> frames) {

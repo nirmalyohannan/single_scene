@@ -22,6 +22,7 @@
 | Auto correction | `lib/grading/auto_grade.dart` | `autoGrade` |
 | Text | `packages/scene_core/lib/src/text.dart`, `lib/editor/text_panel.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/TextPicture.kt` | `TextContent`, `TextPanel`, `TextLayout` |
 | Subtitle files | `packages/scene_core/lib/src/subtitles.dart` | `parseSubtitles`, `writeSrt` |
+| Masks, green screen | `packages/scene_core/lib/src/mask.dart`, `lib/editor/clip_panel.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Mask.kt`, `android/app/src/main/kotlin/com/example/single_scene/engine/Compositor.kt` | `Mask`, `ChromaKey`, `PreviewTouch`, `setMask`, `setKey` |
 | Captions from speech | `android/app/src/main/kotlin/com/example/single_scene/SpeechToText.kt`, `packages/scene_core/lib/src/captions.dart`, `lib/editor/speech_sheet.dart` | `SpeechToText`, `captionsFromWords`, `SpeechSheet` |
 | Clips without a file (text, colour layer) | `packages/scene_core/lib/src/model.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Compositor.kt` | `builtInMedia`, `adjust` |
 | `.cube` tables | `android/app/src/main/kotlin/com/example/single_scene/engine/Lut.kt` | `Lut` |

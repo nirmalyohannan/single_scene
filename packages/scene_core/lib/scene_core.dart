@@ -6,6 +6,7 @@ export 'src/captions.dart';
 export 'src/commands.dart';
 export 'src/editor.dart';
 export 'src/grade.dart';
+export 'src/mask.dart';
 export 'src/model.dart';
 export 'src/retime.dart';
 export 'src/subtitles.dart';

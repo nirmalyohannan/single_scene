@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'animation.dart';
 import 'grade.dart';
+import 'mask.dart';
 import 'model.dart';
 import 'retime.dart';
 import 'text.dart';
@@ -715,6 +716,53 @@ final _specs = <CommandSpec>[
   }, _clipSet),
 
   CommandSpec._(
+    'mask_set',
+    'Show only a part of a clip. On a colour layer, only that part is graded. '
+        'Place it with the mask properties of clip_set or keyframe_set',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'shape': Param(
+        ParamType.string,
+        'line shows what is above it, band what is between two lines',
+        oneOf: ['none', for (final s in MaskShape.values) s.name],
+      ),
+      'inverted': _optional(
+        ParamType.boolean,
+        'Show the outside instead. Default as before',
+      ),
+    },
+    _maskSet,
+  ),
+
+  CommandSpec._(
+    'key_set',
+    'Make one colour of a clip see-through, such as a green screen',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'color': _optional(
+        ParamType.string,
+        '#RRGGBB of the screen as recorded, or none. Default #00B140',
+      ),
+      'strength': _optional(
+        ParamType.number,
+        'How different a colour may be and still disappear, 0 to 1. '
+        'Default 0.5',
+      ),
+      'edge': _optional(
+        ParamType.number,
+        'How gradually close colours disappear, 0 to 1. Default 0.3',
+      ),
+      'spill': _optional(
+        ParamType.number,
+        "How much of the screen's reflection is removed, 0 to 1. Default 0.5",
+      ),
+    },
+    _keySet,
+  ),
+
+  CommandSpec._(
     'transition_set',
     'Set how a clip takes over from the one before it. Timing stays the same',
     {
@@ -1273,6 +1321,8 @@ Project _clipExtractAudio(Project p, _Args a, String Function() newId) =>
         flipY: false,
         blend: Blend.normal,
         grade: Grade.none,
+        mask: () => null,
+        key: () => null,
         transition: () => null,
       );
       final silenced = _replaceTrack(
@@ -1582,6 +1632,37 @@ Project _gradeCopy(Project p, _Args a, String Function() _) =>
               ),
         ],
       );
+    });
+
+Project _maskSet(Project p, _Args a, String Function() _) =>
+    _onClip(p, a, (t, track, clip) {
+      if (track.kind != TrackKind.video) {
+        throw const EditException('Sound has no picture to mask');
+      }
+      final shape = a.str('shape');
+      final mask = shape == 'none'
+          ? null
+          : Mask(
+              MaskShape.values.byName(shape),
+              inverted: a.opt<bool>('inverted') ?? clip.mask?.inverted ?? false,
+            );
+      return [clip.copyWith(mask: () => mask)];
+    });
+
+Project _keySet(Project p, _Args a, String Function() _) =>
+    _onClip(p, a, (t, track, clip) {
+      final color = a.opt<String>('color');
+      if (color == 'none') return [clip.copyWith(key: () => null)];
+      final old = clip.key ?? const ChromaKey('#00B140');
+      double value(String key, double old) =>
+          a.opt<num>(key)?.toDouble() ?? old;
+      final key = ChromaKey(
+        color ?? old.color,
+        strength: value('strength', old.strength),
+        edge: value('edge', old.edge),
+        spill: value('spill', old.spill),
+      );
+      return [clip.copyWith(key: () => key)];
     });
 
 Project _transitionSet(Project p, _Args a, String Function() _) =>

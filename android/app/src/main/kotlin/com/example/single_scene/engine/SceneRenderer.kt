@@ -25,7 +25,9 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
             val opacity = clip.opacity.at(source) * layer.opacity
             if (opacity <= 0) continue
             if (clip.isAdjustment) {
-                clip.grade?.let { compositor.adjust(it, opacity.toFloat(), layer.from) }
+                clip.grade?.let {
+                    compositor.adjust(it, opacity.toFloat(), layer.from, mask(clip, source))
+                }
                 continue
             }
             val picture = open.getOrPut(clip.id) {
@@ -171,6 +173,16 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
             opacity = opacity.toFloat(),
             blend = clip.blend,
             grade = clip.grade,
+            mask = mask(clip, sourceUs),
+            key = clip.key,
+        )
+    }
+
+    private fun mask(clip: SceneClip, sourceUs: Long): Mask? = clip.mask?.let { shape ->
+        fun now(value: Animated) = value.at(sourceUs).toFloat()
+        Mask(
+            shape, now(clip.maskX), now(clip.maskY), now(clip.maskWidth), now(clip.maskHeight),
+            now(clip.maskRotation), now(clip.maskRound), now(clip.maskFeather),
         )
     }
 

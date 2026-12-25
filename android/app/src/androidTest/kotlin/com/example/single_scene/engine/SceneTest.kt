@@ -617,6 +617,98 @@ class SceneTest {
     }
 
     @Test
+    fun masksShowOnlyTheirPart() {
+        // Drawn 240 pixels wide in the middle of the frame.
+        val plain = SceneClip(image(), 0, 1_000_000, isImage = true)
+        val green = Color.rgb(20, 200, 90)
+        fun masked(name: String, inverted: Boolean = false, change: SceneClip.() -> SceneClip = { this }) =
+            plain.copy(
+                mask = MaskShape(name, inverted), maskWidth = Animated(0.5), maskHeight = Animated(0.5),
+            ).change()
+        fun check(what: String, clip: SceneClip, inside: List<Pair<Int, Int>>, outside: List<Pair<Int, Int>>) =
+            rendered(scene(listOf(clip))) { pixel ->
+                for ((x, y) in inside) assertColor(green, pixel(x, y), "$what $x,$y")
+                for ((x, y) in outside) assertColor(Color.BLACK, pixel(x, y), "$what $x,$y")
+            }
+        val circle = listOf(160 to 120, 216 to 120, 160 to 64)
+        val around = listOf(224 to 120, 160 to 56, 210 to 70)
+        check("circle", masked("circle"), circle, around)
+        check("outside", masked("circle", true), around, circle)
+        check(
+            "moved", masked("circle") { copy(maskX = Animated(0.25), maskY = Animated(-0.25)) },
+            listOf(220 to 60, 270 to 60), listOf(160 to 120, 150 to 60),
+        )
+        check("line", masked("line"), listOf(160 to 100, 50 to 115), listOf(160 to 125, 270 to 230))
+        check("band", masked("band"), listOf(50 to 64, 270 to 176), listOf(160 to 56, 160 to 184))
+        val box = masked("rectangle") { copy(maskHeight = Animated(0.25)) }
+        check("rectangle", box, listOf(104 to 94, 216 to 146), listOf(160 to 86, 96 to 120))
+        check(
+            "turned", box.copy(maskRotation = Animated(90.0)),
+            listOf(160 to 64, 134 to 176), listOf(104 to 120, 126 to 120),
+        )
+        check("round", box.copy(maskRound = Animated(1.0)), listOf(104 to 120), listOf(104 to 94))
+        check(
+            "with the clip", masked("line") { copy(rotation = Animated(90.0)) },
+            // A quarter turn clockwise takes the top to the right.
+            listOf(180 to 120), listOf(140 to 120),
+        )
+        rendered(scene(listOf(masked("line") { copy(maskFeather = Animated(0.5)) }))) { pixel ->
+            val levels = listOf(65, 90, 119, 150, 175).map { Color.green(pixel(160, it)) }
+            assertEquals(levels.sortedDescending(), levels)
+            assertTrue("soft: $levels", levels[2] in 95..108)
+        }
+    }
+
+    @Test
+    fun aMaskOnAColourLayerLimitsTheGrade() {
+        val invert = Grade(curves = FloatArray(768) { 1 - (it / 3) / 255f })
+        val bottom = SceneClip(image(), 0, 1_000_000, isImage = true)
+        val layer = SceneClip(
+            "", 0, 1_000_000, id = "layer", isAdjustment = true, grade = invert,
+            mask = MaskShape("line"),
+        )
+        rendered(Scene(320, 240, 30, 1, listOf(listOf(bottom), listOf(layer)), emptyList())) { pixel ->
+            assertClose(Color.rgb(235, 55, 165), pixel(160, 100), "above the line")
+            assertClose(Color.rgb(20, 200, 90), pixel(160, 140), "below the line")
+        }
+    }
+
+    @Test
+    fun greenScreenDisappearsAndPeopleStay() {
+        val screen = Color.rgb(40, 170, 80)
+        val shadow = Color.rgb(20, 85, 40)
+        val skin = Color.rgb(205, 150, 125)
+        val grey = Color.rgb(128, 128, 128)
+        // Skin lit by the screen.
+        val spilled = Color.rgb(150, 165, 110)
+        val bitmap = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888)
+        val colors = listOf(screen, shadow, skin, grey, spilled)
+        for (x in 0 until 320) for (y in 0 until 240) bitmap.setPixel(x, y, colors[x / 64])
+        val file = File(files, "screen.png")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val back = File(files, "red.png")
+        bitmap.eraseColor(Color.RED)
+        back.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val key = ChromaKey(40 / 255f, 170 / 255f, 80 / 255f, spill = 1f)
+        val person = SceneClip(file.path, 0, 1_000_000, isImage = true, key = key)
+        val behind = SceneClip(back.path, 0, 1_000_000, isImage = true)
+        for (grade in listOf(null, Grade(denoise = 0.5f))) {
+            val tracks = listOf(listOf(behind), listOf(person.copy(grade = grade)))
+            rendered(Scene(320, 240, 30, 1, tracks, emptyList())) { pixel ->
+                assertColor(Color.RED, pixel(32, 120), "screen")
+                assertColor(Color.RED, pixel(96, 120), "shadow")
+                assertColor(skin, pixel(160, 120), "skin")
+                assertColor(grey, pixel(224, 120), "grey")
+                val cleaned = pixel(288, 120)
+                assertTrue(
+                    "skin is redder than green again: ${Integer.toHexString(cleaned)}",
+                    Color.red(cleaned) - Color.green(cleaned) > 8,
+                )
+            }
+        }
+    }
+
+    @Test
     fun gradingLeavesTransparentPartsAlone() {
         val file = File(files, "clear.png")
         val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)

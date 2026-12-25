@@ -23,6 +23,8 @@ data class LayerLook(
     val from: Float = 0f,
     val gain: Float = 1f,
     val grade: Grade? = null,
+    val mask: Mask? = null,
+    val key: ChromaKey? = null,
 )
 
 /**
@@ -137,6 +139,8 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glUniform1f(at("uOpacity"), look.opacity)
         GLES30.glUniform1f(at("uGain"), look.gain)
         GLES30.glUniform1f(at("uFrameHeight"), height.toFloat())
+        setMask(look, ::at)
+        setKey(look.key, ::at)
         setGrade(look.grade, ::at)
         GLES30.glBindVertexArray(vertices[0])
         if (look.from > 0) {
@@ -150,14 +154,43 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
     }
 
     /** Grades everything drawn so far. */
-    fun adjust(grade: Grade, opacity: Float, from: Float = 0f) {
+    fun adjust(grade: Grade, opacity: Float, from: Float = 0f, mask: Mask? = null) {
         val copy = below ?: FramePicture(width, height).also { below = it }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, target[0])
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, copy.textures[0])
         GLES30.glCopyTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height)
         // OpenGL images start at the bottom.
-        draw(copy, LayerLook(flipY = true, opacity = opacity, grade = grade, from = from))
+        draw(copy, LayerLook(flipY = true, opacity = opacity, grade = grade, from = from, mask = mask))
+    }
+
+    /** Lengths are parts of the frame's height, so turning does not skew them. */
+    private fun setMask(look: LayerLook, at: (String) -> Int) {
+        val mask = look.mask
+        GLES30.glUniform1i(
+            at("uMask"), if (mask == null) 0 else 1 + MASKS.indexOf(mask.shape.name).also { check(it >= 0) },
+        )
+        if (mask == null) return
+        val across = look.width * width / height
+        val down = look.height
+        val side = minOf(across, down)
+        val angle = Math.toRadians(mask.rotation.toDouble())
+        GLES30.glUniform4f(at("uMaskArea"), across, down, mask.x * across, mask.y * down)
+        GLES30.glUniform2f(at("uMaskHalf"), mask.width * side / 2, mask.height * side / 2)
+        GLES30.glUniform2f(at("uMaskTurn"), cos(angle).toFloat(), sin(angle).toFloat())
+        GLES30.glUniform3f(
+            at("uMaskEdge"),
+            mask.round * minOf(mask.width, mask.height) * side / 2,
+            mask.feather * side,
+            if (mask.shape.inverted) 1f else 0f,
+        )
+    }
+
+    private fun setKey(key: ChromaKey?, at: (String) -> Int) {
+        GLES30.glUniform1i(at("uHasKey"), if (key == null) 0 else 1)
+        if (key == null) return
+        GLES30.glUniform3f(at("uKey"), key.red, key.green, key.blue)
+        GLES30.glUniform3f(at("uKeyHow"), key.strength, key.edge, key.spill)
     }
 
     private class FramePicture(override val codedWidth: Int, override val codedHeight: Int) : Picture {
@@ -329,6 +362,9 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
             return (width * scale).toInt().coerceAtLeast(1) to (height * scale).toInt().coerceAtLeast(1)
         }
 
+        /** In the order of the shader's numbers, from 1. */
+        private val MASKS = listOf("line", "band", "circle", "rectangle")
+
         private const val LAYER_VERTEX = """#version 300 es
 layout(location = 0) in vec2 aCorner;
 uniform vec4 uRect;
@@ -390,6 +426,14 @@ uniform vec3 uLutLow;
 uniform vec3 uLutHigh;
 uniform float uLutStrength;
 uniform bool uLutFirst;
+uniform int uMask;
+uniform vec4 uMaskArea;
+uniform vec2 uMaskHalf;
+uniform vec2 uMaskTurn;
+uniform vec3 uMaskEdge;
+uniform bool uHasKey;
+uniform vec3 uKey;
+uniform vec3 uKeyHow;
 in vec2 vTexture;
 in vec2 vCorner;
 out vec4 color;
@@ -524,6 +568,53 @@ vec3 graded(vec3 c) {
   return c * (1.0 - 0.25 * uStyle.x) + 0.12 * uStyle.x;
 }
 
+// How much of the mask covers this pixel.
+float masked() {
+  vec2 q = (vCorner - 0.5) * uMaskArea.xy - uMaskArea.zw;
+  q = vec2(q.x * uMaskTurn.x + q.y * uMaskTurn.y, q.y * uMaskTurn.x - q.x * uMaskTurn.y);
+  // Distance to the edge, below 0 inside.
+  float d = q.y;
+  if (uMask == 2) d = abs(q.y) - uMaskHalf.y;
+  if (uMask == 3) {
+    vec2 r = max(uMaskHalf, 0.00001);
+    float k = length(q / r);
+    d = k < 0.001 ? -min(r.x, r.y) : k * (k - 1.0) / length(q / (r * r));
+  }
+  if (uMask == 4) {
+    vec2 e = abs(q) - uMaskHalf + uMaskEdge.x;
+    d = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0) - uMaskEdge.x;
+  }
+  float part = clamp(0.5 - d / max(uMaskEdge.y, 1.0 / uFrameHeight), 0.0, 1.0);
+  part = part * part * (3.0 - 2.0 * part);
+  return uMaskEdge.z > 0.5 ? 1.0 - part : part;
+}
+
+// A colour without its brightness: blue and red differences.
+vec2 tint(vec3 c) {
+  float y = lumaOf(c);
+  return vec2((c.b - y) / 1.8556, (c.r - y) / 1.5748);
+}
+
+// How much of the key colour is in a colour: 1 for the key itself, 0 for grey.
+// Shadows on the screen have the same hue, so they count too.
+float keyed(vec3 c) {
+  vec2 k = tint(uKey);
+  vec2 t = tint(c) / dot(k, k);
+  return dot(t, k) - abs(t.x * k.y - t.y * k.x);
+}
+
+// Takes back what leans towards the key's hue, however little, but keeps the
+// brightness. Screen light on skin is more yellow than the screen itself.
+vec3 withoutSpill(vec3 c) {
+  vec2 k = tint(uKey);
+  vec2 t = tint(c);
+  t -= k * max(dot(t, k) / dot(k, k), 0.0) * uKeyHow.z;
+  float y = lumaOf(c);
+  float r = y + 1.5748 * t.y;
+  float b = y + 1.8556 * t.x;
+  return vec3(r, (y - 0.2126 * r - 0.0722 * b) / 0.7152, b);
+}
+
 void main() {
   // One sample reads 2 by 2 pixels. When shrinking further, average more
   // samples, or fine detail would flicker.
@@ -539,14 +630,27 @@ void main() {
     }
   }
   sum /= float(n * n);
+  vec3 raw = sum.rgb;
   // Smooth edges: the part of this pixel that the picture covers.
   vec2 inside = min(vCorner, 1.0 - vCorner) / fwidth(vCorner) + 0.5;
   float cover = clamp(min(inside.x, inside.y), 0.0, 1.0) * uOpacity;
+  if (uMask > 0) cover *= masked();
+  if (uHasKey && sum.a > 0.0) {
+    vec3 c = sum.rgb / sum.a;
+    float gone = 1.0 - uKeyHow.x;
+    float kept = 1.0 - smoothstep(gone * (1.0 - uKeyHow.y) - 0.001, gone, keyed(c));
+    sum.rgb = withoutSpill(c) * sum.a;
+    cover *= kept;
+  }
   vec3 c = sum.rgb * uGain;
   if (uStrength > 0.0 && sum.a > 0.0) {
     // Grade the colour itself, or see-through parts would be tinted.
     c /= sum.a;
-    vec3 g = uDenoise > 0.0 ? calm(vTexture, sum, dx, dy).rgb / sum.a : c;
+    vec3 g = c;
+    if (uDenoise > 0.0) {
+      g = calm(vTexture, vec4(raw, sum.a), dx, dy).rgb / sum.a;
+      if (uHasKey) g = withoutSpill(g);
+    }
     if (uStyle.y > 0.0) {
       // The same part of the frame at every size, so the preview is right.
       vec2 across = dx * uFrameHeight / 1080.0;

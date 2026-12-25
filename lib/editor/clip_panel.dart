@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart' hide Easing;
 import 'package:scene_core/scene_core.dart';
 
@@ -20,6 +22,26 @@ class _ClipPanelState extends State<ClipPanel> {
   var _tab = 'Picture';
 
   EditorController get _c => widget.controller;
+
+  static const _maskTab = 'Mask';
+  static const _keyTab = 'Green screen';
+
+  void _show(String tab) {
+    setState(() => _tab = tab);
+    _c.touch.value = switch (tab) {
+      _maskTab => PreviewTouch.mask,
+      _keyTab => PreviewTouch.keyColor,
+      _ => PreviewTouch.clip,
+    };
+  }
+
+  @override
+  void dispose() {
+    // The preview cannot rebuild while widgets are being removed.
+    final touch = _c.touch;
+    scheduleMicrotask(() => touch.value = PreviewTouch.clip);
+    super.dispose();
+  }
 
   static String _percent(double v) => '${(v * 100).round()}%';
 
@@ -201,19 +223,30 @@ class _ClipPanelState extends State<ClipPanel> {
             _crop(clip, 'Crop top', clip.crop.top, 'cropTop'),
             _crop(clip, 'Crop bottom', clip.crop.bottom, 'cropBottom'),
           ],
+        if (picture) _maskTab: _mask(clip),
+        if (picture && !clip.isBuiltIn) _keyTab: _key(clip),
       };
       final tab = tabs.containsKey(_tab) ? _tab : tabs.keys.first;
       return Column(
         children: [
-          SegmentedButton<String>(
-            showSelectedIcon: false,
-            style: const ButtonStyle(visualDensity: VisualDensity.compact),
-            segments: [
-              for (final name in tabs.keys)
-                ButtonSegment(value: name, label: Text(name)),
-            ],
-            selected: {tab},
-            onSelectionChanged: (v) => setState(() => _tab = v.single),
+          SizedBox(
+            height: 40,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              children: [
+                for (final name in tabs.keys)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      showCheckmark: false,
+                      label: Text(name),
+                      selected: tab == name,
+                      onSelected: (_) => _show(name),
+                    ),
+                  ),
+              ],
+            ),
           ),
           Expanded(
             child: ListView(
@@ -226,6 +259,106 @@ class _ClipPanelState extends State<ClipPanel> {
       );
     },
   );
+
+  List<Widget> _mask(Clip clip) {
+    final mask = clip.mask;
+    void set(String shape, {bool? inverted}) => _c.edit('mask_set', {
+      'clipId': clip.id,
+      'shape': shape,
+      'inverted': ?inverted,
+    });
+    Widget prop(
+      ClipProp p,
+      String label, {
+      double min = 0,
+      double max = 1,
+      String Function(double) format = _percent,
+    }) => _prop(clip, p, label, format, min: min, max: max);
+    return [
+      Wrap(
+        spacing: 8,
+        children: [
+          for (final shape in [null, ...MaskShape.values])
+            ChoiceChip(
+              label: Text(switch (shape) {
+                null => 'None',
+                MaskShape.line => 'Line',
+                MaskShape.band => 'Band',
+                MaskShape.circle => 'Circle',
+                MaskShape.rectangle => 'Rectangle',
+              }),
+              selected: mask?.shape == shape,
+              onSelected: (_) => set(shape?.name ?? 'none'),
+            ),
+          if (mask != null)
+            FilterChip(
+              label: const Text('Show outside'),
+              selected: mask.inverted,
+              onSelected: (v) => set(mask.shape.name, inverted: v),
+            ),
+        ],
+      ),
+      if (mask == null)
+        const Padding(
+          padding: EdgeInsets.only(top: 12),
+          child: Text('A mask shows only a part of the clip.'),
+        )
+      else ...[
+        prop(ClipProp.maskFeather, 'Soft edge'),
+        if (mask.shape == MaskShape.circle || mask.shape == MaskShape.rectangle)
+          prop(ClipProp.maskWidth, 'Width', max: 3),
+        if (mask.shape != MaskShape.line)
+          prop(ClipProp.maskHeight, 'Height', max: 3),
+        if (mask.shape == MaskShape.rectangle)
+          prop(ClipProp.maskRound, 'Corners'),
+        prop(ClipProp.maskX, 'Left, right', min: -1),
+        prop(ClipProp.maskY, 'Up, down', min: -1),
+        prop(
+          ClipProp.maskRotation,
+          'Turn',
+          min: -180,
+          max: 180,
+          format: (v) => '${v.round()}°',
+        ),
+      ],
+    ];
+  }
+
+  List<Widget> _key(Clip clip) {
+    final key = clip.key;
+    void set(Map<String, Object?> values, {String? group}) =>
+        _c.edit('key_set', {'clipId': clip.id, ...values}, group: group);
+    Widget slider(String label, String name, double value) => _slider(
+      label,
+      value,
+      0,
+      1,
+      _percent,
+      (v) => set({name: v}, group: _group),
+    );
+    return [
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Remove the background colour'),
+        subtitle: const Text('Tap the background in the preview to pick it'),
+        secondary: key == null
+            ? null
+            : CircleAvatar(
+                radius: 14,
+                backgroundColor: Color(
+                  0xFF000000 | int.parse(key.color.substring(1), radix: 16),
+                ),
+              ),
+        value: key != null,
+        onChanged: (on) => set(on ? {} : {'color': 'none'}),
+      ),
+      if (key != null) ...[
+        slider('Strength', 'strength', key.strength),
+        slider('Soft edge', 'edge', key.edge),
+        slider('Clean up', 'spill', key.spill),
+      ],
+    ];
+  }
 
   void _set(Clip clip, Map<String, Object?> values, {String? group}) =>
       _c.edit('clip_set', {'clipId': clip.id, ...values}, group: group);

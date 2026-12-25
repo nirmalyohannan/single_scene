@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Matrix
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.Environment
@@ -20,6 +21,7 @@ import com.example.single_scene.engine.Scene
 import com.example.single_scene.engine.TextLayout
 import com.example.single_scene.engine.TextStyle
 import com.example.single_scene.engine.Waveform
+import com.example.single_scene.engine.imageRotation
 import com.example.single_scene.engine.probeMedia
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -262,7 +264,10 @@ class EngineChannel(
     /** A small frame of a video or an image, as RGBA bytes. */
     private fun framePixels(path: String, timeUs: Long): Map<String, Any>? {
         val image = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = 8 })
-        val frame = image ?: MediaMetadataRetriever().use {
+        val frame = image?.let {
+            val upright = Matrix().apply { postRotate(imageRotation(path).toFloat()) }
+            Bitmap.createBitmap(it, 0, 0, it.width, it.height, upright, false)
+        } ?: MediaMetadataRetriever().use {
             it.setDataSource(path)
             it.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 192, 192)
         } ?: return null

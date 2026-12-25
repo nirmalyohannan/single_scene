@@ -34,9 +34,34 @@ class _PreviewViewState extends State<PreviewView> {
     return track.kind == TrackKind.video &&
             visible &&
             !track.locked &&
-            clip.mediaId != 'adjustment'
+            (clip.mediaId != 'adjustment' || _movesMask(clip))
         ? clip
         : null;
+  }
+
+  bool _movesMask(Clip clip) =>
+      _c.touch.value == PreviewTouch.mask && clip.mask != null;
+
+  Placement? _placement(Clip clip) {
+    final textSize = switch (clip.text) {
+      final text? => _c.textSize(text),
+      null => null,
+    };
+    if (clip.text != null && textSize == null) return null;
+    return Placement.of(
+      clip,
+      _c.project.mediaById(clip.mediaId),
+      _c.timeline,
+      _c.position.value,
+      textSize: textSize,
+    );
+  }
+
+  void _pick(TapUpDetails d, Size view) {
+    final clip = _target;
+    if (clip == null) return;
+    final point = _placement(clip)?.inside(d.localPosition, view);
+    if (point != null) _c.pickKeyColor(point);
   }
 
   void _start(ScaleStartDetails d) {
@@ -51,8 +76,10 @@ class _PreviewViewState extends State<PreviewView> {
 
   void _update(ScaleUpdateDetails d, Size view) {
     final group = _group;
-    if (group == null || _target == null) return;
+    final clip = _target;
+    if (group == null || clip == null) return;
     final moved = d.localFocalPoint - _fromPoint;
+    if (_movesMask(clip)) return _updateMask(clip, d, moved, view, group);
     final degrees = _from[ClipProp.rotation]! + d.rotation * 180 / pi;
     final quarter = (degrees / 90).round() * 90.0;
     _c.setProps({
@@ -64,6 +91,33 @@ class _PreviewViewState extends State<PreviewView> {
           ClipProp.scale.max,
         ),
         ClipProp.rotation: stick(degrees, quarter, 4),
+      },
+    }, group: group);
+  }
+
+  void _updateMask(
+    Clip clip,
+    ScaleUpdateDetails d,
+    Offset moved,
+    Size view,
+    String group,
+  ) {
+    final picture = _placement(clip);
+    if (picture == null) return;
+    final by = picture.turnBack(moved);
+    double at(ClipProp p, double value) => value.clamp(p.min, p.max);
+    final degrees = _from[ClipProp.maskRotation]! + d.rotation * 180 / pi;
+    final x =
+        _from[ClipProp.maskX]! + by.dx / (picture.size.width * view.width);
+    final y =
+        _from[ClipProp.maskY]! + by.dy / (picture.size.height * view.height);
+    _c.setProps({
+      ClipProp.maskX: at(ClipProp.maskX, stick(x, 0, 0.015)),
+      ClipProp.maskY: at(ClipProp.maskY, stick(y, 0, 0.015)),
+      if (d.pointerCount > 1) ...{
+        for (final p in const [ClipProp.maskWidth, ClipProp.maskHeight])
+          p: at(p, _from[p]! * d.scale),
+        ClipProp.maskRotation: stick(degrees, (degrees / 90).round() * 90.0, 4),
       },
     }, group: group);
   }
@@ -90,6 +144,11 @@ class _PreviewViewState extends State<PreviewView> {
                 )
               : LayoutBuilder(
                   builder: (context, box) => GestureDetector(
+                    onTapUp: (d) {
+                      if (_c.touch.value == PreviewTouch.keyColor) {
+                        _pick(d, box.biggest);
+                      }
+                    },
                     behavior: HitTestBehavior.opaque,
                     onScaleStart: _start,
                     onScaleUpdate: (d) => _update(d, box.biggest),
@@ -116,29 +175,27 @@ class _PreviewViewState extends State<PreviewView> {
                                   ),
                                 ),
                         ),
-                        ValueListenableBuilder(
-                          valueListenable: _c.position,
-                          builder: (context, ticks, _) {
+                        ListenableBuilder(
+                          listenable: Listenable.merge([_c.position, _c.touch]),
+                          builder: (context, _) {
                             final clip = _target;
                             if (clip == null || _c.playing) {
                               return const SizedBox.shrink();
                             }
-                            final textSize = switch (clip.text) {
-                              final text? => _c.textSize(text),
-                              null => null,
-                            };
-                            if (clip.text != null && textSize == null) {
-                              return const SizedBox.shrink();
-                            }
+                            final placed = _placement(clip);
+                            if (placed == null) return const SizedBox.shrink();
                             return CustomPaint(
                               painter: _Outline(
-                                Placement.of(
-                                  clip,
-                                  _c.project.mediaById(clip.mediaId),
-                                  timeline,
-                                  ticks,
-                                  textSize: textSize,
-                                ).corners(box.biggest),
+                                _movesMask(clip)
+                                    ? placed.maskEdge(
+                                        clip,
+                                        _c.position.value,
+                                        box.biggest,
+                                      )
+                                    : (Path()..addPolygon(
+                                        placed.corners(box.biggest),
+                                        true,
+                                      )),
                                 Theme.of(context).colorScheme.primary,
                               ),
                             );
@@ -155,18 +212,20 @@ class _PreviewViewState extends State<PreviewView> {
 }
 
 class _Outline extends CustomPainter {
-  _Outline(this.corners, this.color);
-  final List<Offset> corners;
+  _Outline(this.edge, this.color);
+  final Path edge;
   final Color color;
 
   @override
-  void paint(Canvas canvas, Size size) => canvas.drawPath(
-    Path()..addPolygon(corners, true),
-    Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5,
-  );
+  void paint(Canvas canvas, Size size) => canvas
+    ..clipRect(Offset.zero & size)
+    ..drawPath(
+      edge,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
 
   @override
   bool shouldRepaint(_Outline old) => true;

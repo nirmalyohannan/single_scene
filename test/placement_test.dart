@@ -64,4 +64,66 @@ void main() {
       expect(size.height, greaterThan(1 - 1e-9));
     }
   });
+
+  // The same cases as masksShowOnlyTheirPart in SceneTest.kt.
+  test('the mask outline matches what the engine draws', () {
+    Clip masked(MaskShape shape, [Map<ClipProp, double> values = const {}]) {
+      var c = clip.copyWith(mask: () => Mask(shape));
+      for (final MapEntry(:key, :value) in {
+        ClipProp.maskWidth: 0.5,
+        ClipProp.maskHeight: 0.5,
+        ...values,
+      }.entries) {
+        c = c.withProp(key, Animated(value));
+      }
+      return c;
+    }
+
+    void check(
+      Clip c,
+      List<(double, double)> inside,
+      List<(double, double)> outside,
+    ) {
+      final edge = Placement.of(c, square, timeline, 0).maskEdge(c, 0, view);
+      for (final (x, y) in inside) {
+        expect(edge.contains(Offset(x, y)), isTrue, reason: '$x,$y');
+      }
+      for (final (x, y) in outside) {
+        expect(edge.contains(Offset(x, y)), isFalse, reason: '$x,$y');
+      }
+    }
+
+    check(
+      masked(MaskShape.circle),
+      [(160, 120), (216, 120), (160, 64)],
+      [(224, 120), (160, 56), (210, 70)],
+    );
+    check(
+      masked(MaskShape.circle, {ClipProp.maskX: 0.25, ClipProp.maskY: -0.25}),
+      [(220, 60), (270, 60)],
+      [(160, 120), (150, 60)],
+    );
+    check(
+      masked(MaskShape.rectangle, {
+        ClipProp.maskHeight: 0.25,
+        ClipProp.maskRotation: 90,
+      }),
+      [(160, 64), (134, 176)],
+      [(104, 120), (126, 120)],
+    );
+  });
+
+  test('a touch is found in a turned picture', () {
+    final turned = Placement.of(
+      clip.withProp(ClipProp.rotation, const Animated(90)),
+      square,
+      timeline,
+      0,
+    );
+    // The picture's top left corner is now at the top right.
+    final at = turned.inside(const Offset(268, 24), view)!;
+    expect(at.dx, closeTo(0.1, 1e-6));
+    expect(at.dy, closeTo(0.05, 1e-6));
+    expect(turned.inside(const Offset(20, 120), view), isNull);
+  });
 }

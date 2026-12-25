@@ -49,8 +49,8 @@ Edits has only "Add version" in the project menu (S).
 - [ ] P2 Overlay clips (S); opacity and blend modes (+)
 - [ ] P2 Keyframes on every animatable value (S for the button); easing editor (+)
 - [ ] P2 Transitions between clips (W)
-- [ ] P4 Masks (S)
-- [ ] P4 Green screen (S)
+- [x] P4 Masks (S), also on colour layers (+)
+- [x] P4 Green screen (S)
 - [ ] P7 Cutout: on-device subject segmentation (S)
 - [ ] P4 Effects library (S)
 

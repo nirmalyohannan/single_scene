@@ -17,6 +17,9 @@ import '../grading/scopes.dart';
 import 'placement.dart';
 import 'timeline_math.dart';
 
+/// What a touch on the preview changes.
+enum PreviewTouch { clip, mask, keyColor }
+
 /// Connects one open project to the engine, the storage and the screen.
 class EditorController extends ChangeNotifier {
   EditorController(Project project, this._store, this._engine)
@@ -386,6 +389,42 @@ class EditorController extends ChangeNotifier {
   }
 
   // Colour
+
+  /// Never disposed, because a closing panel still resets it.
+  final touch = ValueNotifier(PreviewTouch.clip);
+
+  /// Makes the colour at [point] see-through. [point] is a place in the drawn
+  /// part of the selected clip, from 0 to 1.
+  Future<void> pickKeyColor(Offset point) async {
+    final clip = selected?.$2;
+    if (clip == null || clip.isBuiltIn) return;
+    final media = project.mediaById(clip.mediaId);
+    final timelineId = _timelineId;
+    final crop = clip.crop;
+    try {
+      // The file itself, because the preview shows the grade too.
+      final pixels = await _engine.framePixels(
+        media.path,
+        clip.mediaAt(position.value.clamp(clip.start, clip.end), media),
+      );
+      if (_disposed || pixels == null) return;
+      final (r, g, b) = averageAt(
+        pixels,
+        crop.left + (clip.flipX ? 1 - point.dx : point.dx) * crop.width,
+        crop.top + (clip.flipY ? 1 - point.dy : point.dy) * crop.height,
+      );
+      final hex = (r << 16 | g << 8 | b).toRadixString(16).padLeft(6, '0');
+      run([
+        CommandCall('key_set', {
+          'timelineId': timelineId,
+          'clipId': clip.id,
+          'color': '#${hex.toUpperCase()}',
+        }),
+      ]);
+    } on PlatformException catch (e) {
+      _report('Could not read the clip: ${e.message}');
+    }
+  }
 
   /// Corrects light and white balance from three frames of the clip.
   Future<void> autoCorrect() async {
