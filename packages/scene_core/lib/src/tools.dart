@@ -14,7 +14,12 @@ class ToolHost {
   final Set<String> readOnlyTimelines;
 
   /// Adding files needs access to the phone's storage, so only the app does it.
-  static const _appOnly = {'media_add', 'lut_add', 'media_set_beats'};
+  static const _appOnly = {
+    'media_add',
+    'lut_add',
+    'font_add',
+    'media_set_beats',
+  };
 
   static final List<Map<String, Object?>> tools = [
     _tool(
@@ -125,6 +130,10 @@ class ToolHost {
     return {
       'revision': editor.revision,
       'name': p.name,
+      if (p.fonts.isNotEmpty)
+        'fonts': [
+          for (final f in p.fonts) {'id': f.id, 'name': f.name},
+        ],
       if (p.luts.isNotEmpty)
         'luts': [
           for (final l in p.luts) {'id': l.id, 'name': l.name},
@@ -213,6 +222,17 @@ class ToolHost {
                   if (c.flipY) 'flipY': true,
                   if (c.blend != Blend.normal) 'blend': c.blend.name,
                   if (c.text != null) 'text': c.text!.toJson(),
+                  // All points of a drawing by hand would only take up room.
+                  if (c.drawing case final drawing?)
+                    'drawing': [
+                      for (final s in drawing.strokes)
+                        {
+                          'tool': s.tool.name,
+                          'color': s.color,
+                          'width': s.width,
+                          if (s.isFilled) 'filled': true,
+                        },
+                    ],
                   if (c.mask case final mask?)
                     'mask': {
                       'shape': mask.shape.name,

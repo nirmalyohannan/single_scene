@@ -136,9 +136,13 @@ class MediaEngine {
       _channel.invokeMethod('seek', {'timeUs': ticksToMicros(ticks)});
 
   /// The width and height of drawn text, as parts of the frame.
-  Future<(double, double)> measureText(TextContent text, double aspect) async {
+  Future<(double, double)> measureText(
+    TextContent text,
+    Project project,
+    double aspect,
+  ) async {
     final size = (await _channel.invokeListMethod<double>('measureText', {
-      'text': textOf(text),
+      'text': textOf(text, project),
       'aspect': aspect,
     }))!;
     return (size[0], size[1]);
@@ -163,6 +167,10 @@ class MediaEngine {
   /// Throws a [PlatformException] that explains why a .cube file is unusable.
   Future<void> checkLut(String path) =>
       _channel.invokeMethod('checkLut', {'path': path});
+
+  /// Throws a [PlatformException] if the file is not a font.
+  Future<void> checkFont(String path) =>
+      _channel.invokeMethod('checkFont', {'path': path});
 
   /// A small copy of the frame in the preview, or null if there is none.
   Future<ScopePixels?> scopePixels() async =>
@@ -264,7 +272,8 @@ Map<String, Object?> sceneOf(
       'fadeOutUs': ticksToMicros(c.fadeOut),
       'isImage': media.kind == MediaKind.image,
       if (media.kind == MediaKind.adjustment) 'isAdjustment': true,
-      if (c.text case final text?) 'text': textOf(text),
+      if (c.text case final text?) 'text': textOf(text, project),
+      if (c.drawing case final drawing?) 'drawing': drawingOf(drawing),
       if (c.mask != null) 'mask': c.mask!.toJson(),
       if (c.key case final key?)
         'key': [...key.rgb, key.strength, key.edge, key.spill],
@@ -321,9 +330,31 @@ Map<String, Object?> sceneOf(
 }
 
 /// Text for the engine, which knows fonts by their Android names.
-Map<String, Object?> textOf(TextContent text) => {
+Map<String, Object?> textOf(TextContent text, Project project) => {
   ...text.toJson(),
   'family': text.font.family,
+  if (text.fontId case final id?)
+    'fontPath': project.fonts.firstWhere((f) => f.id == id).path,
+};
+
+/// The lines of a drawing, which the engine only has to connect.
+Map<String, Object?> drawingOf(Drawing drawing) => {
+  'reachX': drawing.reach.$1,
+  'reachY': drawing.reach.$2,
+  'strokes': [
+    for (final s in drawing.strokes)
+      {
+        'color': s.color,
+        'width': s.width,
+        'filled': s.isFilled,
+        'lines': [
+          for (final line in s.lines)
+            Float64List.fromList([
+              for (final (x, y) in line) ...[x, y],
+            ]),
+        ],
+      },
+  ],
 };
 
 /// The numbers that the engine's shader needs.

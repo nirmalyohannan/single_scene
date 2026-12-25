@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../grading/scopes.dart';
+import '../widgets/choice_row.dart';
 import 'editor_controller.dart';
 import 'placement.dart';
 
@@ -43,19 +44,33 @@ class _PreviewViewState extends State<PreviewView> {
       _c.touch.value == PreviewTouch.mask && clip.mask != null;
 
   Placement? _placement(Clip clip) {
-    final textSize = switch (clip.text) {
-      final text? => _c.textSize(text),
-      null => null,
+    final ownSize = switch (clip) {
+      Clip(:final text?) => _c.textSize(text),
+      Clip(:final drawing?) => _c.drawingSize(drawing),
+      _ => null,
     };
-    if (clip.text != null && textSize == null) return null;
+    if (clip.text != null && ownSize == null) return null;
     return Placement.of(
       clip,
       _c.project.mediaById(clip.mediaId),
       _c.timeline,
       _c.position.value,
-      textSize: textSize,
+      ownSize: ownSize,
     );
   }
+
+  /// The finger that draws.
+  int? _finger;
+
+  void _lift(PointerEvent d) {
+    if (d.pointer != _finger) return;
+    _finger = null;
+    _c.endStroke();
+  }
+
+  /// A point as parts of the frame.
+  static Offset _part(Offset at, Size view) =>
+      Offset(at.dx / view.width, at.dy / view.height);
 
   void _pick(TapUpDetails d, Size view) {
     final clip = _target;
@@ -175,6 +190,35 @@ class _PreviewViewState extends State<PreviewView> {
                                   ),
                                 ),
                         ),
+                        ValueListenableBuilder(
+                          valueListenable: _c.sketch,
+                          builder: (context, strokes, _) => strokes == null
+                              ? const SizedBox.shrink()
+                              // Every touch counts from its first point, which
+                              // gestures would leave out.
+                              : Listener(
+                                  behavior: HitTestBehavior.opaque,
+                                  onPointerDown: (d) {
+                                    if (_finger != null) return;
+                                    _finger = d.pointer;
+                                    _c.beginStroke(
+                                      _part(d.localPosition, box.biggest),
+                                    );
+                                  },
+                                  onPointerMove: (d) {
+                                    if (d.pointer != _finger) return;
+                                    _c.continueStroke(
+                                      _part(d.localPosition, box.biggest),
+                                    );
+                                  },
+                                  onPointerUp: _lift,
+                                  onPointerCancel: _lift,
+                                  child: CustomPaint(
+                                    painter: SketchPainter(strokes),
+                                    size: Size.infinite,
+                                  ),
+                                ),
+                        ),
                         ListenableBuilder(
                           listenable: Listenable.merge([_c.position, _c.touch]),
                           builder: (context, _) {
@@ -209,6 +253,40 @@ class _PreviewViewState extends State<PreviewView> {
       ),
     );
   }
+}
+
+/// Shows strokes while they are being drawn. Their points are parts of the
+/// frame.
+class SketchPainter extends CustomPainter {
+  const SketchPainter(this.strokes);
+  final List<Stroke> strokes;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size);
+    final aspect = size.width / size.height;
+    for (final stroke in strokes) {
+      final placed = stroke.copyWith(
+        points: [for (final (x, y) in stroke.points) (x * aspect, y)],
+      );
+      final path = Path();
+      for (final line in placed.lines) {
+        path.addPolygon([
+          for (final (x, y) in line) Offset(x, y) * size.height,
+        ], stroke.isFilled);
+      }
+      final paint = Paint()
+        ..color = parseColor(stroke.color)
+        ..strokeWidth = stroke.width * size.height
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+      if (stroke.isFilled) canvas.drawPath(path, paint);
+      canvas.drawPath(path, paint..style = PaintingStyle.stroke);
+    }
+  }
+
+  @override
+  bool shouldRepaint(SketchPainter old) => old.strokes != strokes;
 }
 
 class _Outline extends CustomPainter {

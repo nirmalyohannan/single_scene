@@ -103,7 +103,7 @@ class ProjectStore {
       final paths = <String, String>{};
       for (final path in [
         for (final item in source.media) item.path,
-        for (final lut in source.luts) lut.path,
+        for (final item in [...source.luts, ...source.fonts]) item.path,
       ]) {
         final target = '${media.path}/${path.split('/').last}';
         await File(path).copy(target);
@@ -115,6 +115,7 @@ class ProjectStore {
       for (final item in [
         ...json['media']! as List,
         ...(json['luts'] ?? const []) as List,
+        ...(json['fonts'] ?? const []) as List,
       ].cast<Map<String, Object?>>()) {
         item['path'] = paths[item['path']];
       }

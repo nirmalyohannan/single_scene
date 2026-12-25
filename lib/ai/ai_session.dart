@@ -201,7 +201,7 @@ class AiSession extends ChangeNotifier {
     return [
       '[From the app: timeline "${target.name}" (id ${target.id}) is open, '
           'playhead at frame '
-          '${target.frameRate.nearestFrame(c.position.value)}.',
+          '${target.frameRate.floorFrame(c.position.value)}.',
       if (selected != null) 'Clip $selected is selected.',
       if (useCopy)
         'Edit this timeline. It is a copy made for you; the others are '

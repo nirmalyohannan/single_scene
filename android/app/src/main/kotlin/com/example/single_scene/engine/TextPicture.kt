@@ -1,22 +1,23 @@
 package com.example.single_scene.engine
 
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
-import android.opengl.GLES30
-import android.opengl.GLUtils
+import android.graphics.fonts.Font
+import android.graphics.fonts.FontFamily
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
-import kotlin.math.ceil
+import java.io.File
 
 /** Words and their style. See TextContent in text.dart. */
 data class TextStyle(
     val text: String,
     val family: String = "sans-serif",
+    /** A font file, used instead of [family]. */
+    val fontPath: String? = null,
     /** Height of a line, as a part of the frame's height. */
     val size: Float = 0.06f,
     val color: String = "#FFFFFF",
@@ -35,6 +36,7 @@ data class TextStyle(
             TextStyle(
                 text = it["text"] as String,
                 family = it["family"] as String,
+                fontPath = it["fontPath"] as String?,
                 size = (it["size"] as Number).toFloat(),
                 color = it["color"] as String,
                 bold = it["bold"] as Boolean,
@@ -67,7 +69,12 @@ class TextLayout(private val style: TextStyle, frameAspect: Float) {
 
     init {
         val face = (if (style.bold) Typeface.BOLD else 0) or (if (style.italic) Typeface.ITALIC else 0)
-        paint.typeface = Typeface.create(style.family, face)
+        paint.typeface = style.fontPath?.let(::fontOf) ?: Typeface.create(style.family, face)
+        if (style.fontPath != null) {
+            // One file has one weight, so the rest is made from it.
+            paint.isFakeBoldText = style.bold
+            paint.textSkewX = if (style.italic) -0.25f else 0f
+        }
         paint.textSize = style.size * UNITS
         val room = (0.9f * frameAspect * UNITS).toInt().coerceAtLeast(1)
         layout = StaticLayout.Builder.obtain(style.text, 0, style.text.length, paint, room)
@@ -126,71 +133,24 @@ class TextLayout(private val style: TextStyle, frameAspect: Float) {
     }
 
     companion object {
-        const val UNITS = 1000f
+        const val UNITS = CanvasPicture.UNITS
+
+        /** Throws if the file is not a font. Missing letters come from the phone. */
+        fun fontOf(path: String): Typeface =
+            Typeface.CustomFallbackBuilder(FontFamily.Builder(Font.Builder(File(path)).build()).build())
+                .setSystemFallback("sans-serif")
+                .build()
     }
 }
 
 /** Text in a texture, sharp for a frame of the given size. */
-class TextPicture(
-    private val style: TextStyle,
-    private val frameWidth: Int,
-    private val frameHeight: Int,
-) : Picture, AutoCloseable {
-    private val layout = TextLayout(style, frameWidth.toFloat() / frameHeight)
-    private val bitmap: Bitmap
-    private val factor: Float
-    private var shown = -1
+class TextPicture(private val style: TextStyle, private val layout: TextLayout, frameWidth: Int, frameHeight: Int) :
+    CanvasPicture(layout.width, layout.height, frameWidth, frameHeight) {
+    constructor(style: TextStyle, frameWidth: Int, frameHeight: Int) :
+        this(style, TextLayout(style, frameWidth.toFloat() / frameHeight), frameWidth, frameHeight)
 
-    override val textures = IntArray(1)
-    override val yuvToRgb = FloatArray(9)
-    override val yuvOffset = FloatArray(3)
-    override val crop = floatArrayOf(0f, 0f, 1f, 1f)
-    override val codedWidth: Int
-    override val codedHeight: Int
-    override val rotation = 0
-    override val isRgb = true
+    override fun steps(part: Double) =
+        Math.round(style.text.length * part).toInt().coerceIn(0, style.text.length)
 
-    /** Size as a part of the frame. */
-    val across get() = layout.width / TextLayout.UNITS * frameHeight / frameWidth
-    val down get() = layout.height / TextLayout.UNITS
-
-    init {
-        // Twice the needed pixels, so it stays sharp when enlarged.
-        val limit = 4096f
-        factor = minOf(
-            2 * frameHeight / TextLayout.UNITS, limit / layout.width, limit / layout.height,
-        )
-        codedWidth = ceil(layout.width * factor).toInt().coerceAtLeast(1)
-        codedHeight = ceil(layout.height * factor).toInt().coerceAtLeast(1)
-        bitmap = Bitmap.createBitmap(codedWidth, codedHeight, Bitmap.Config.ARGB_8888)
-        GLES30.glGenTextures(1, textures, 0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures[0])
-        for ((name, value) in listOf(
-            GLES30.GL_TEXTURE_WRAP_S to GLES30.GL_CLAMP_TO_EDGE,
-            GLES30.GL_TEXTURE_WRAP_T to GLES30.GL_CLAMP_TO_EDGE,
-            GLES30.GL_TEXTURE_MIN_FILTER to GLES30.GL_LINEAR_MIPMAP_LINEAR,
-            GLES30.GL_TEXTURE_MAG_FILTER to GLES30.GL_LINEAR,
-        )) {
-            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, name, value)
-        }
-    }
-
-    /** Shows this part of the characters, from 0 to 1. */
-    fun reveal(part: Double) {
-        val count = Math.round(style.text.length * part).toInt().coerceIn(0, style.text.length)
-        if (count == shown) return
-        bitmap.eraseColor(Color.TRANSPARENT)
-        val canvas = Canvas(bitmap)
-        canvas.scale(factor, factor)
-        layout.draw(canvas, count)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures[0])
-        GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
-        GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
-        shown = count
-    }
-
-    override fun close() {
-        GLES30.glDeleteTextures(1, textures, 0)
-        bitmap.recycle()
-    }
+    override fun draw(canvas: Canvas, steps: Int) = layout.draw(canvas, steps)
 }

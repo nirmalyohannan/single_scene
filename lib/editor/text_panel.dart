@@ -1,27 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:scene_core/scene_core.dart';
 
+import '../widgets/choice_row.dart';
 import '../widgets/name_dialog.dart';
 import '../widgets/setting_slider.dart';
 import 'editor_controller.dart';
-
-const _colors = [
-  '#FFFFFF',
-  '#000000',
-  '#FFCC00',
-  '#FF7A00',
-  '#FF3B30',
-  '#FF5CA8',
-  '#8E5CFF',
-  '#2F80FF',
-  '#22C7D6',
-  '#2ECC71',
-];
-
-Color _parse(String color) {
-  final value = int.parse(color.substring(1), radix: 16);
-  return Color(color.length == 7 ? 0xFF000000 | value : value);
-}
 
 /// Words and style of the selected text, shown below the preview.
 class TextPanel extends StatefulWidget {
@@ -89,7 +72,7 @@ class _TextPanelState extends State<TextPanel> {
             trailing: const Icon(Icons.edit_outlined),
             onTap: () => _editWords(clip),
           ),
-          _Row([
+          ChoiceRow([
             for (final font in TextFont.values)
               ChoiceChip(
                 showCheckmark: false,
@@ -102,12 +85,24 @@ class _TextPanelState extends State<TextPanel> {
                   TextFont.casual => 'Casual',
                   TextFont.script => 'Script',
                 }, style: TextStyle(fontFamily: font.family)),
-                selected: text.font == font,
+                selected: text.fontId == null && text.font == font,
                 onSelected: (_) => set('font', font.name),
               ),
+            for (final font in _c.project.fonts)
+              ChoiceChip(
+                showCheckmark: false,
+                label: Text(font.name),
+                selected: text.fontId == font.id,
+                onSelected: (_) => set('fontId', font.id),
+              ),
+            ActionChip(
+              avatar: const Icon(Icons.add, size: 18),
+              label: const Text('Add font'),
+              onPressed: _c.importFont,
+            ),
           ]),
           slider('Size', 'size', text.size, TextContent.minSize, 0.25),
-          _Row([
+          ChoiceRow([
             FilterChip(
               label: const Text('Bold'),
               selected: text.bold,
@@ -154,7 +149,7 @@ class _TextPanelState extends State<TextPanel> {
             ('Appear', 'motionIn', text.motionIn),
             ('Leave', 'motionOut', text.motionOut),
           ])
-            _Row(label: label, [
+            ChoiceRow(label: label, [
               for (final motion in TextMotion.values)
                 ChoiceChip(
                   showCheckmark: false,
@@ -187,7 +182,7 @@ class _TextPanelState extends State<TextPanel> {
     String? value,
     ValueChanged<String> onPick, {
     VoidCallback? none,
-  }) => _Row(label: label, [
+  }) => ChoiceRow(label: label, [
     if (none != null)
       ChoiceChip(
         showCheckmark: false,
@@ -195,53 +190,12 @@ class _TextPanelState extends State<TextPanel> {
         selected: value == null,
         onSelected: (_) => none(),
       ),
-    for (final color in _colors)
-      Semantics(
+    for (final color in swatchColors)
+      ColorDot(
         label: '$label $color',
-        button: true,
+        color: color,
         selected: value == color,
-        child: InkResponse(
-          onTap: () => onPick(color),
-          child: Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: _parse(color),
-              shape: BoxShape.circle,
-              border: Border.all(
-                color: value == color
-                    ? Theme.of(context).colorScheme.primary
-                    : Colors.white24,
-                width: value == color ? 3 : 1,
-              ),
-            ),
-          ),
-        ),
+        onTap: () => onPick(color),
       ),
   ]);
-}
-
-/// Choices in one line that scrolls sideways.
-class _Row extends StatelessWidget {
-  const _Row(this.children, {this.label});
-  final String? label;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 48,
-    child: Row(
-      children: [
-        if (label case final label?) SizedBox(width: 84, child: Text(label)),
-        Expanded(
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: children.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (_, i) => Center(child: children[i]),
-          ),
-        ),
-      ],
-    ),
-  );
 }

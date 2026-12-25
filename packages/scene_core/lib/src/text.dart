@@ -22,6 +22,7 @@ class TextContent {
   const TextContent(
     this.text, {
     this.font = TextFont.sans,
+    this.fontId,
     this.size = 0.06,
     this.color = '#FFFFFF',
     this.bold = true,
@@ -40,6 +41,9 @@ class TextContent {
 
   final String text;
   final TextFont font;
+
+  /// One of the project's own fonts, used instead of [font].
+  final String? fontId;
 
   /// Height of a line, as a part of the frame's height.
   final double size;
@@ -87,6 +91,7 @@ class TextContent {
   Map<String, Object?> toJson() => {
     'text': text,
     'font': font.name,
+    if (fontId != null) 'fontId': fontId,
     'size': size,
     'color': color,
     'bold': bold,
@@ -103,6 +108,7 @@ class TextContent {
   factory TextContent.fromJson(Map<String, Object?> j) => TextContent(
     j['text']! as String,
     font: TextFont.values.byName(j['font']! as String),
+    fontId: j['fontId'] as String?,
     size: (j['size']! as num).toDouble(),
     color: j['color']! as String,
     bold: j['bold']! as bool,

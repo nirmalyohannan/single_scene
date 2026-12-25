@@ -1,4 +1,5 @@
 import 'animation.dart';
+import 'drawing.dart';
 import 'grade.dart';
 import 'mask.dart';
 import 'retime.dart';
@@ -12,10 +13,11 @@ enum MediaKind {
 
   /// No picture of its own: its grade changes everything below it.
   adjustment,
-  text;
+  text,
+  drawing;
 
   /// Whether it comes from a file in the media pool.
-  bool get isFile => this != adjustment && this != text;
+  bool get isFile => this == video || this == image || this == audio;
 }
 
 /// Media that every project has and that needs no file.
@@ -27,6 +29,12 @@ const builtInMedia = {
     name: 'Colour layer',
   ),
   'text': MediaItem(id: 'text', kind: MediaKind.text, path: '', name: 'Text'),
+  'drawing': MediaItem(
+    id: 'drawing',
+    kind: MediaKind.drawing,
+    path: '',
+    name: 'Drawing',
+  ),
 };
 
 enum TrackKind { video, audio }
@@ -128,6 +136,7 @@ class Clip {
     this.transition,
     this.grade = Grade.none,
     this.text,
+    this.drawing,
     this.mask,
     this.key,
   });
@@ -168,11 +177,14 @@ class Clip {
   final Transition? transition;
   final Grade grade;
 
-  /// Text or a colour layer, which need no file.
+  /// Text, a drawing or a colour layer, which need no file.
   bool get isBuiltIn => builtInMedia.containsKey(mediaId);
 
   /// Set exactly if the media is [MediaKind.text].
   final TextContent? text;
+
+  /// Set exactly if the media is [MediaKind.drawing].
+  final Drawing? drawing;
   final Mask? mask;
   final ChromaKey? key;
 
@@ -246,6 +258,7 @@ class Clip {
     Transition? Function()? transition,
     Grade? grade,
     TextContent? text,
+    Drawing? drawing,
     Mask? Function()? mask,
     ChromaKey? Function()? key,
   }) => Clip(
@@ -269,6 +282,7 @@ class Clip {
     transition: transition == null ? this.transition : transition(),
     grade: grade ?? this.grade,
     text: text ?? this.text,
+    drawing: drawing ?? this.drawing,
     mask: mask == null ? this.mask : mask(),
     key: key == null ? this.key : key(),
   );
@@ -301,6 +315,7 @@ class Clip {
     if (transition != null) 'transition': transition!.toJson(),
     if (!grade.isNone || grade.strength != 1) 'grade': grade.toJson(),
     if (text != null) 'text': text!.toJson(),
+    if (drawing != null) 'drawing': drawing!.toJson(),
     if (mask != null) 'mask': mask!.toJson(),
     if (key != null) 'key': key!.toJson(),
   };
@@ -343,6 +358,9 @@ class Clip {
       text: j['text'] == null
           ? null
           : TextContent.fromJson((j['text'] as Map).cast<String, Object?>()),
+      drawing: j['drawing'] == null
+          ? null
+          : Drawing.fromJson(j['drawing'] as List),
       mask: j['mask'] == null ? null : Mask.fromJson(j['mask'] as List),
       key: j['key'] == null
           ? null
@@ -532,16 +550,21 @@ class Timeline {
   );
 }
 
-/// A colour table file (.cube) that clips can use.
-class LutItem {
-  const LutItem({required this.id, required this.name, required this.path});
+/// A file that belongs to the project but is not media: a colour table (.cube)
+/// or a font.
+class ResourceItem {
+  const ResourceItem({
+    required this.id,
+    required this.name,
+    required this.path,
+  });
   final String id;
   final String name;
   final String path;
 
   Map<String, Object?> toJson() => {'id': id, 'name': name, 'path': path};
 
-  factory LutItem.fromJson(Map<String, Object?> j) => LutItem(
+  factory ResourceItem.fromJson(Map<String, Object?> j) => ResourceItem(
     id: j['id'] as String,
     name: j['name'] as String,
     path: j['path'] as String,
@@ -553,10 +576,12 @@ class Project {
     required this.id,
     required this.name,
     List<MediaItem> media = const [],
-    List<LutItem> luts = const [],
+    List<ResourceItem> luts = const [],
+    List<ResourceItem> fonts = const [],
     required List<Timeline> timelines,
   }) : media = List.unmodifiable(media),
        luts = List.unmodifiable(luts),
+       fonts = List.unmodifiable(fonts),
        timelines = List.unmodifiable(timelines);
 
   static const schemaVersion = 1;
@@ -564,7 +589,8 @@ class Project {
   final String id;
   final String name;
   final List<MediaItem> media;
-  final List<LutItem> luts;
+  final List<ResourceItem> luts;
+  final List<ResourceItem> fonts;
   final List<Timeline> timelines;
 
   MediaItem mediaById(String id) =>
@@ -582,13 +608,15 @@ class Project {
   Project copyWith({
     String? name,
     List<MediaItem>? media,
-    List<LutItem>? luts,
+    List<ResourceItem>? luts,
+    List<ResourceItem>? fonts,
     List<Timeline>? timelines,
   }) => Project(
     id: id,
     name: name ?? this.name,
     media: media ?? this.media,
     luts: luts ?? this.luts,
+    fonts: fonts ?? this.fonts,
     timelines: timelines ?? this.timelines,
   );
 
@@ -598,6 +626,7 @@ class Project {
     'name': name,
     'media': [for (final m in media) m.toJson()],
     if (luts.isNotEmpty) 'luts': [for (final l in luts) l.toJson()],
+    if (fonts.isNotEmpty) 'fonts': [for (final f in fonts) f.toJson()],
     'timelines': [for (final t in timelines) t.toJson()],
   };
 
@@ -611,7 +640,8 @@ class Project {
       id: j['id'] as String,
       name: j['name'] as String,
       media: _list(j['media'], MediaItem.fromJson),
-      luts: _list(j['luts'] ?? const [], LutItem.fromJson),
+      luts: _list(j['luts'] ?? const [], ResourceItem.fromJson),
+      fonts: _list(j['fonts'] ?? const [], ResourceItem.fromJson),
       timelines: _list(j['timelines'], Timeline.fromJson),
     )..validate();
   }
@@ -631,7 +661,7 @@ class Project {
       unique(m.id);
       pool[m.id] = m;
     }
-    for (final l in luts) {
+    for (final l in [...luts, ...fonts]) {
       unique(l.id);
     }
     for (final timeline in timelines) {
@@ -655,6 +685,10 @@ class Project {
           final lut = clip.grade.lut?.lutId;
           if (lut != null && !luts.any((l) => l.id == lut)) {
             throw EditException('No LUT with id "$lut"');
+          }
+          final font = clip.text?.fontId;
+          if (font != null && !fonts.any((f) => f.id == font)) {
+            throw EditException('No font with id "$font"');
           }
           if (clip.start < previousEnd) {
             throw EditException('Clip "${clip.id}" overlaps another clip');
@@ -702,6 +736,10 @@ class Project {
       fail('mixes text with other media');
     }
     if (clip.text?.problem case final problem?) fail(problem);
+    if ((clip.drawing != null) != (media.kind == MediaKind.drawing)) {
+      fail('mixes a drawing with other media');
+    }
+    if (clip.drawing?.problem case final problem?) fail(problem);
     if (clip.key case final key?) {
       if (!media.kind.isFile || track.kind != TrackKind.video) {
         fail('needs a picture for a green screen');

@@ -37,6 +37,9 @@
 | Noise, echo, room, phone, robot | `android/app/src/main/kotlin/com/example/single_scene/engine/NoiseCleaner.kt`, `android/app/src/main/kotlin/com/example/single_scene/engine/VoiceEffects.kt` | `NoiseProfile`, `NoiseCleaner`, `VoiceEffects`; `ClipProp.snd…` |
 | Loudness (LUFS) | `android/app/src/main/kotlin/com/example/single_scene/engine/Loudness.kt` | `Loudness` |
 | Sound effects library | `lib/editor/sounds_sheet.dart`, `tool/make_sounds.py`, `android/app/src/main/kotlin/com/example/single_scene/SoundPlayer.kt` | `SoundsSheet`, `SoundPlayer` |
+| Drawings, shapes, stickers | `packages/scene_core/lib/src/drawing.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/DrawingPicture.kt`, `lib/editor/draw_panel.dart`, `lib/editor/sticker_sheet.dart` | `Stroke`, `Drawing`, `DrawingPicture`, commands `drawing_add`, `drawing_set` |
+| Pictures drawn by Android (text, drawings) | `android/app/src/main/kotlin/com/example/single_scene/engine/CanvasPicture.kt` | `CanvasPicture` |
+| Own fonts | `android/app/src/main/kotlin/com/example/single_scene/engine/TextPicture.kt`, `lib/editor/editor_controller.dart` | `TextLayout.fontOf()`, `importFont()`, command `font_add` |
 | Snapping, trim limits, drop position | `lib/editor/timeline_math.dart` | `snapTo()`, `trimLimits()`, `dropIndex()` |
 | Shape and frame rate | `lib/editor/format_sheet.dart` | `FormatSheet` |
 | Export screen | `lib/editor/export_sheet.dart` | `ExportSheet` |

@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'animation.dart';
+import 'drawing.dart';
 import 'grade.dart';
 import 'mask.dart';
 import 'model.dart';
@@ -24,6 +25,9 @@ enum ParamType {
   /// A list of [number, number].
   pairs,
   numbers,
+
+  /// A list of [Stroke]s in parts of the frame.
+  strokes,
 }
 
 class Param {
@@ -61,6 +65,10 @@ class CommandSpec {
           } else if (value.type == ParamType.numbers) ...{
             'type': 'array',
             'items': {'type': 'number'},
+          } else if (value.type == ParamType.strokes) ...{
+            'type': 'array',
+            'minItems': 1,
+            'items': Stroke.jsonSchema,
           } else
             'type': value.type.name,
           'description': value.description,
@@ -126,6 +134,7 @@ class _Args {
                     v.length == 2 &&
                     v.every((n) => n is num && n.isFinite),
               ),
+        ParamType.strokes => value is List && value.every((s) => s is Map),
         ParamType.numbers =>
           value is List && value.every((n) => n is num && n.isFinite),
       };
@@ -232,7 +241,7 @@ final _specs = <CommandSpec>[
       return p.copyWith(
         luts: [
           ...p.luts,
-          LutItem(id: newId(), name: a.name('name'), path: a.name('path')),
+          ResourceItem(id: newId(), name: a.name('name'), path: a.name('path')),
         ],
       );
     },
@@ -258,6 +267,21 @@ final _specs = <CommandSpec>[
         media: [for (final m in p.media) m == media ? m.withBeats(beats) : m],
       );
     },
+  ),
+
+  CommandSpec._(
+    'font_add',
+    'Add a font file to the project',
+    {
+      'path': const Param(ParamType.string, 'Path on the phone'),
+      'name': const Param(ParamType.string, 'Display name'),
+    },
+    (p, a, newId) => p.copyWith(
+      fonts: [
+        ...p.fonts,
+        ResourceItem(id: newId(), name: a.name('name'), path: a.name('path')),
+      ],
+    ),
   ),
 
   CommandSpec._('media_remove', 'Remove unused media. Keeps the file', {
@@ -510,6 +534,23 @@ final _specs = <CommandSpec>[
     },
     _textSet,
   ),
+
+  CommandSpec._('drawing_add', 'Draw lines or shapes above the picture', {
+    'timelineId': _timelineId,
+    'startFrame': const Param(ParamType.integer, 'Timeline position'),
+    'durationFrames': _optional(ParamType.integer, 'Default 3 seconds'),
+    'strokes': const Param(ParamType.strokes, 'What to draw, in order'),
+  }, _drawingAdd),
+
+  CommandSpec._('drawing_set', 'Change the look of a whole drawing', {
+    'timelineId': _timelineId,
+    'clipId': _clipId,
+    'color': _optional(ParamType.string, '#RRGGBB'),
+    'width': _optional(
+      ParamType.number,
+      "Thickness in parts of the frame's height",
+    ),
+  }, _drawingSet),
 
   CommandSpec._(
     'adjustment_add',
@@ -1528,6 +1569,10 @@ final _textStyle = {
     'Default sans',
     oneOf: [for (final f in TextFont.values) f.name],
   ),
+  'fontId': _optional(
+    ParamType.string,
+    "One of the project's own fonts, instead of font",
+  ),
   'size': _optional(
     ParamType.number,
     "Line height as a part of the frame's height. Default 0.06",
@@ -1564,6 +1609,10 @@ TextContent _styled(TextContent old, _Args a) {
     for (final key in ['text', ..._textStyle.keys]) key: ?a.opt<Object>(key),
   };
   if (json['background'] == 'none') json['background'] = null;
+  // Choosing a built-in font replaces an own one.
+  if (a.opt<String>('font') != null && a.opt<String>('fontId') == null) {
+    json.remove('fontId');
+  }
   return TextContent.fromJson(json);
 }
 
@@ -1583,6 +1632,57 @@ Project _textSet(Project p, _Args a, String Function() _) =>
       final old = clip.text;
       if (old == null) throw const EditException('This clip has no text');
       return [clip.copyWith(text: _styled(old, a))];
+    });
+
+Project _drawingAdd(Project p, _Args a, String Function() newId) {
+  final timeline = p.timelineById(a.str('timelineId'));
+  final aspect = timeline.width / timeline.height;
+  final List<Stroke> strokes;
+  try {
+    strokes = [
+      for (final s in a.opt<List<Object?>>('strokes')!)
+        if (Stroke.fromJson(s! as Map) case final stroke)
+          stroke.copyWith(
+            points: [
+              for (final (x, y) in stroke.points) ((x - 0.5) * aspect, y - 0.5),
+            ],
+          ),
+    ];
+  } on FormatException catch (e) {
+    throw EditException(e.message);
+  }
+  if (Drawing(strokes).problem case final problem?) {
+    throw EditException('Cannot draw this: $problem');
+  }
+  final (drawing, (x, y)) = Drawing(strokes).centred();
+  return _addAbove(p, a, newId, (id, start, length) {
+    return Clip(
+          id: id,
+          mediaId: 'drawing',
+          start: start,
+          duration: length,
+          drawing: drawing,
+        )
+        .withProp(ClipProp.x, Animated(x / aspect))
+        .withProp(ClipProp.y, Animated(y));
+  });
+}
+
+Project _drawingSet(Project p, _Args a, String Function() _) =>
+    _onClip(p, a, (t, track, clip) {
+      final old = clip.drawing;
+      if (old == null) throw const EditException('This clip has no drawing');
+      return [
+        clip.copyWith(
+          drawing: Drawing([
+            for (final s in old.strokes)
+              s.copyWith(
+                color: a.opt<String>('color'),
+                width: a.opt<num>('width')?.toDouble(),
+              ),
+          ]),
+        ),
+      ];
     });
 
 /// Puts a clip on the top layer, or on a new one if there is no room.

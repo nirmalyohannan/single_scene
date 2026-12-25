@@ -13,6 +13,7 @@ enum ClipProp {
   maskRotation(0, -3600, 3600, "Mask's clockwise turn in degrees"),
   maskRound(0, 0, 1, 'Corners of a rectangle mask. 1 is fully round'),
   maskFeather(0, 0, 1, "Soft edge of the mask. 1 is the clip's shorter side"),
+  drawn(1, 0, 1, 'How much of a drawing is there, in the order it was drawn'),
   fxBlur(0, 0, 1, 'Effect: out of focus'),
   fxGlow(0, 0, 1, 'Effect: light parts shine'),
   fxPixels(0, 0, 1, 'Effect: large pixels'),

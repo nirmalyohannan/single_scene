@@ -132,6 +132,10 @@ class EngineChannel(
                 Lut.read(call.argument<String>("path")!!)
                 null
             }
+            "checkFont" -> background(files, result) {
+                TextLayout.fontOf(call.argument<String>("path")!!)
+                null
+            }
             "scopePixels" -> {
                 val current = preview
                 if (current == null) result.success(null)

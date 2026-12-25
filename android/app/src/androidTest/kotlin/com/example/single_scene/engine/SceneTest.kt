@@ -903,6 +903,54 @@ class SceneTest {
     }
 
     @Test
+    fun drawsLinesAndShapes() {
+        fun drawing(vararg strokes: Stroke, change: (SceneClip) -> SceneClip = { it }) = change(
+            SceneClip("", 0, 2_000_000, id = "d", drawing = DrawingShape(strokes.toList(), 0.5f, 0.5f)),
+        )
+        // A line from left to right, then a filled box below it.
+        val line = Stroke(listOf(listOf(-0.4f, -0.2f, 0.4f, -0.2f)), Color.RED, 0.1f, false)
+        val box = Stroke(
+            listOf(listOf(-0.2f, 0.1f, 0.2f, 0.1f, 0.2f, 0.4f, -0.2f, 0.4f, -0.2f, 0.1f)), Color.GREEN, 0.02f, true,
+        )
+        fun colors(clip: SceneClip, width: Int = 320, height: Int = 240): List<Int> =
+            rendered(Scene(width, height, 30, 1, listOf(listOf(clip)), emptyList())) { pixel ->
+                // Left and right on the line, just above it, in the box, beside it.
+                listOf(-0.35 to -0.2, 0.35 to -0.2, 0.0 to -0.28, 0.0 to 0.25, 0.3 to 0.25).map { (x, y) ->
+                    pixel((width / 2 + x * height).toInt(), ((0.5 + y) * height).toInt())
+                }
+            }
+        val whole = listOf(Color.RED, Color.RED, Color.BLACK, Color.GREEN, Color.BLACK)
+        for ((width, height) in listOf(320 to 240, 1280 to 960, 240 to 320)) {
+            colors(drawing(line, box), width, height).zip(whole).forEachIndexed { i, (got, wanted) ->
+                near(wanted, got, "$width, point $i")
+            }
+        }
+        // The line is 0.8 of all 2.2 long. The box is filled only at the end.
+        val begun = colors(drawing(line, box) { it.copy(drawn = Animated(0.18)) })
+        near(Color.RED, begun[0], "begun")
+        near(Color.BLACK, begun[1], "not yet")
+        val outlined = colors(drawing(line, box) { it.copy(drawn = Animated(0.9)) })
+        near(Color.RED, outlined[1], "line done")
+        near(Color.BLACK, outlined[3], "box not filled")
+        assertTrue(colors(drawing(line, box) { it.copy(drawn = Animated(0.0)) }).all { it and 0xFFFFFF == 0 })
+        // A dot is a line without length.
+        val dot = Stroke(listOf(listOf(0f, 0.25f, 0f, 0.25f)), Color.BLUE, 0.1f, false)
+        near(Color.BLUE, colors(drawing(dot))[3], "dot")
+    }
+
+    @Test
+    fun usesOwnFonts() {
+        val font = File("/system/fonts").listFiles()!!.first { it.name.startsWith("DancingScript") }
+        fun width(style: TextStyle) = TextLayout(style, 16 / 9f).width
+        val plain = TextStyle("Hello", bold = false)
+        val own = plain.copy(fontPath = font.path)
+        assertTrue(abs(width(plain) - width(own)) > 10)
+        assertEquals(width(plain.copy(family = "cursive")), width(own), 0.5f)
+        val broken = File(files, "text.txt").apply { writeText("This is not a font") }
+        assertThrows(Exception::class.java) { TextLayout.fontOf(broken.path) }
+    }
+
+    @Test
     fun drawsTextAlikeAtEverySize() {
         val style = TextStyle("Hello wide world of moving pictures", size = 0.12f, shadow = false)
         fun lit(width: Int, height: Int, style: TextStyle, timeUs: Long = 1_000_000): Double {

@@ -73,6 +73,9 @@ data class SceneClip(
     /** Has no picture: its grade changes what is below it. */
     val isAdjustment: Boolean = false,
     val text: TextStyle? = null,
+    val drawing: DrawingShape? = null,
+    /** How much of the drawing is there, from 0 to 1. */
+    val drawn: Animated = Animated(1.0),
     val mask: MaskShape? = null,
     val maskX: Animated = Animated(0.0),
     val maskY: Animated = Animated(0.0),
@@ -90,7 +93,7 @@ data class SceneClip(
     val keepPitch: Boolean = false,
 ) {
     /** Changes when its open picture can no longer be used. */
-    val pictureKey: Any get() = text ?: path
+    val pictureKey: Any get() = text ?: drawing ?: path
 
     fun contains(timeUs: Long) = timeUs >= startUs && timeUs < startUs + durationUs
 
@@ -147,6 +150,8 @@ data class SceneClip(
             grade = Grade.from(map["grade"] as Map<*, *>?),
             isAdjustment = map["isAdjustment"] as Boolean? ?: false,
             text = TextStyle.from(map["text"] as Map<*, *>?),
+            drawing = DrawingShape.from(map["drawing"] as Map<*, *>?),
+            drawn = Animated.from(props["drawn"], 1.0),
             mask = MaskShape.from(map["mask"] as List<*>?),
             maskX = Animated.from(props["maskX"], 0.0),
             maskY = Animated.from(props["maskY"], 0.0),

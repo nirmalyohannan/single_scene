@@ -10,6 +10,7 @@ import '../engine/media_engine.dart';
 import '../widgets/name_dialog.dart';
 import '../grading/grade_panel.dart';
 import 'clip_panel.dart';
+import 'draw_panel.dart';
 import 'editor_controller.dart';
 import 'export_sheet.dart';
 import 'format_sheet.dart';
@@ -17,6 +18,7 @@ import 'preview_view.dart';
 import 'silence_sheet.dart';
 import 'sounds_sheet.dart';
 import 'speech_sheet.dart';
+import 'sticker_sheet.dart';
 import 'text_panel.dart';
 import 'timeline_view.dart';
 
@@ -129,21 +131,24 @@ class _EditorPageState extends State<EditorPage> {
           _Transport(controller: _c),
           Expanded(
             flex: 4,
-            child: switch (_c.selected == null ? null : _panel) {
-              _Panel.adjust => ClipPanel(controller: _c),
-              _Panel.grade => GradePanel(controller: _c),
-              _Panel.text => TextPanel(controller: _c),
-              null => TimelineView(controller: _c),
-            },
+            child: _c.sketch.value != null
+                ? DrawPanel(controller: _c)
+                : switch (_c.selected == null ? null : _panel) {
+                    _Panel.adjust => ClipPanel(controller: _c),
+                    _Panel.grade => GradePanel(controller: _c),
+                    _Panel.text => TextPanel(controller: _c),
+                    null => TimelineView(controller: _c),
+                  },
           ),
-          SafeArea(
-            top: false,
-            child: _Tools(
-              controller: _c,
-              panel: _panel,
-              onPanel: (panel) => setState(() => _panel = panel),
+          if (_c.sketch.value == null)
+            SafeArea(
+              top: false,
+              child: _Tools(
+                controller: _c,
+                panel: _panel,
+                onPanel: (panel) => setState(() => _panel = panel),
+              ),
             ),
-          ),
         ],
       ),
     ),
@@ -448,6 +453,17 @@ class _Tools extends StatelessWidget {
             ),
           ),
           _Tool(Icons.title, 'Text', hasClips ? () => _addText(context) : null),
+          _Tool(Icons.brush_outlined, 'Draw', hasClips ? c.startDrawing : null),
+          _Tool(
+            Icons.emoji_emotions_outlined,
+            'Stickers',
+            hasClips
+                ? () => showModalBottomSheet<void>(
+                    context: context,
+                    builder: (_) => StickerSheet(controller: c),
+                  )
+                : null,
+          ),
           _Tool(
             Icons.filter_b_and_w_outlined,
             'Colour layer',

@@ -34,6 +34,7 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
             val picture = open.getOrPut(clip.id) {
                 clip.pictureKey to when {
                     clip.text != null -> TextPicture(clip.text, scene.width, scene.height)
+                    clip.drawing != null -> DrawingPicture(clip.drawing, scene.width, scene.height)
                     clip.isImage -> ImagePicture(clip.path)
                     else -> VideoReader(clip.path)
                 }
@@ -44,6 +45,7 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
             )
             var look = look(clip, picture, source, opacity)
             if (picture is TextPicture) look = move(picture, clip, timeUs, look)
+            if (picture is DrawingPicture) picture.reveal(clip.drawn.at(source))
             compositor.draw(
                 picture,
                 look.copy(
@@ -158,10 +160,10 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
         val shape = picture.aspect * (1 - crop.left - crop.right) / (1 - crop.top - crop.bottom)
         val frame = scene.width.toFloat() / scene.height
         val scale = clip.scale.at(sourceUs).toFloat()
-        // Text has a size of its own; everything else is fitted to the frame.
-        val width = scale * if (picture is TextPicture) picture.across * (1 - crop.left - crop.right)
+        // Text and drawings have a size of their own; everything else is fitted to the frame.
+        val width = scale * if (picture is CanvasPicture) picture.across * (1 - crop.left - crop.right)
         else if (shape > frame) 1f else shape / frame
-        val height = scale * if (picture is TextPicture) picture.down * (1 - crop.top - crop.bottom)
+        val height = scale * if (picture is CanvasPicture) picture.down * (1 - crop.top - crop.bottom)
         else if (shape > frame) frame / shape else 1f
         return LayerLook(
             left = 0.5f + clip.x.at(sourceUs).toFloat() - width / 2,

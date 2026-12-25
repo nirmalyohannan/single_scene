@@ -11,13 +11,14 @@ class Placement {
   final double degrees;
 
   /// The same calculation as SceneRenderer.look in Kotlin.
-  /// Text has a size of its own, [textSize], in parts of the frame.
+  /// Text and drawings have a size of their own, [ownSize], in parts of the
+  /// frame.
   factory Placement.of(
     Clip clip,
     MediaItem media,
     Timeline t,
     int ticks, {
-    Size? textSize,
+    Size? ownSize,
   }) {
     final frame = t.width / t.height;
     final aspect = media.width > 0 && media.height > 0
@@ -30,14 +31,14 @@ class Placement {
         0.5 + clip.valueAt(ClipProp.x, ticks),
         0.5 + clip.valueAt(ClipProp.y, ticks),
       ),
-      textSize == null
+      ownSize == null
           ? Size(
               scale * (shape > frame ? 1 : shape / frame),
               scale * (shape > frame ? frame / shape : 1),
             )
           : Size(
-              scale * textSize.width * clip.crop.width,
-              scale * textSize.height * clip.crop.height,
+              scale * ownSize.width * clip.crop.width,
+              scale * ownSize.height * clip.crop.height,
             ),
       clip.valueAt(ClipProp.rotation, ticks),
     );

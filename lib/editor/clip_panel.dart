@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart' hide Easing;
 import 'package:scene_core/scene_core.dart';
 
+import '../widgets/choice_row.dart';
 import '../widgets/setting_slider.dart';
 import 'editor_controller.dart';
 import 'speed_sheet.dart';
@@ -19,7 +20,9 @@ class ClipPanel extends StatefulWidget {
 class _ClipPanelState extends State<ClipPanel> {
   /// One drag of a slider is one undo step.
   var _group = randomId();
-  var _tab = 'Picture';
+
+  /// The first one that the clip has, until one is chosen.
+  var _tab = '';
 
   EditorController get _c => widget.controller;
 
@@ -59,6 +62,8 @@ class _ClipPanelState extends State<ClipPanel> {
       final layer = media.kind == MediaKind.adjustment;
       final seconds = clip.duration / ticksPerSecond;
       final tabs = <String, List<Widget>>{
+        if (clip.drawing case final drawing?)
+          'Drawing': _drawing(clip, drawing),
         if (picture)
           'Picture': [
             if (!layer) ...[
@@ -348,6 +353,42 @@ class _ClipPanelState extends State<ClipPanel> {
       if (clip.props.containsKey(p))
         _prop(clip, p, _effectName(p), _percent, min: 0.01),
   ];
+
+  List<Widget> _drawing(Clip clip, Drawing drawing) {
+    final first = drawing.strokes.first;
+    return [
+      ChoiceRow(label: 'Colour', [
+        for (final color in swatchColors)
+          ColorDot(
+            label: 'Colour $color',
+            color: color,
+            selected: drawing.strokes.every((s) => s.color == color),
+            onTap: () =>
+                _c.edit('drawing_set', {'clipId': clip.id, 'color': color}),
+          ),
+      ]),
+      _slider(
+        'Thickness',
+        first.width,
+        0.002,
+        0.05,
+        (v) => '${(v * 1000).round()}',
+        (v) => _c.edit('drawing_set', {
+          'clipId': clip.id,
+          'width': v,
+        }, group: _group),
+      ),
+      _prop(clip, ClipProp.drawn, 'Drawn', _percent),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: FilterChip(
+          label: const Text('Appear as if drawn'),
+          selected: clip.prop(ClipProp.drawn).moves,
+          onSelected: _c.drawOn,
+        ),
+      ),
+    ];
+  }
 
   List<Widget> _mask(Clip clip) {
     final mask = clip.mask;

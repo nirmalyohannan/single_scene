@@ -69,6 +69,60 @@ void main() {
     expect(spans(c.mainTrack), main);
   });
 
+  test('drawing makes one clip, and can be left without one', () {
+    final before = c.project;
+    c.startDrawing();
+    expect(c.selected, isNull);
+    c.beginStroke(const Offset(0.2, 0.2));
+    c.continueStroke(const Offset(0.201, 0.2)); // Too close to matter.
+    c.continueStroke(const Offset(0.3, 0.4));
+    c.endStroke();
+    expect(c.sketch.value!.single.points, hasLength(2));
+    c.setDrawing(tool: DrawTool.star, fill: true);
+    c.beginStroke(const Offset(0.5, 0.5));
+    c.endStroke(); // Only touched: nothing to see.
+    expect(c.sketch.value, hasLength(1));
+    c.beginStroke(const Offset(0.5, 0.5));
+    c.continueStroke(const Offset(0.6, 0.6));
+    c.continueStroke(const Offset(0.7, 0.7));
+    c.endStroke();
+    expect(c.sketch.value!.last.points, [(0.5, 0.5), (0.7, 0.7)]);
+    c.stopDrawing(kept: false);
+    expect(c.project, same(before));
+    c.startDrawing();
+    c.stopDrawing(kept: true);
+    expect(c.project, same(before));
+    c.addShape(DrawTool.heart);
+    final clip = c.selected!.$2;
+    expect(clip.drawing!.strokes.single.tool, DrawTool.heart);
+    expect(clip.prop(ClipProp.x).fixed, closeTo(0, 1e-9));
+    final size = c.drawingSize(clip.drawing!);
+    final t = c.timeline;
+    // As wide as it is high on the screen.
+    expect(size.width * t.width, closeTo(size.height * t.height, 3));
+    c.drawOn(true);
+    expect(c.selected!.$2.prop(ClipProp.drawn).keys, hasLength(2));
+    c.drawOn(false);
+    expect(c.selected!.$2.props.containsKey(ClipProp.drawn), isFalse);
+  });
+
+  test('everything starts at the frame on screen, not at the next one', () {
+    // Nine tenths into frame 20.
+    c.position.value = second * 209 ~/ 300;
+    const shown = 20 * second ~/ 30;
+    c.addText('Hi');
+    expect(c.selected!.$2.start, shown);
+    c.toggleKeyframe(ClipProp.scale);
+    expect(c.keyframeHere(ClipProp.scale), isNotNull);
+    c.toggleKeyframe(ClipProp.scale);
+    expect(c.keyframeHere(ClipProp.scale), isNull);
+    c.addMarker();
+    expect(c.timeline.markers.single.at, shown);
+    c.select(null);
+    c.split();
+    expect(c.mainTrack.clips.first.end, shown);
+  });
+
   test('speech becomes captions, and problems change nothing', () async {
     Object answer = [
       {'timeUs': 0, 'text': 'Hello'},

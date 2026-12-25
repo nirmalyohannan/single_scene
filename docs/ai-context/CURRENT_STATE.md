@@ -26,10 +26,10 @@ Phase 2, then every phase in order. The owner postponed everything that needs th
 - Exports finished with the screen off, and after the app was removed from recents: 288 of 288 frames each. Cancel in the notification stops an export.
 - Audio imported from the file browser, leaving the original in place. Undo and redo work after the app is killed and reopened.
 - Spike 3 on the emulator: with the app removed from recents and the screen locked, a scripted AI made 15 of 15 edits through the real bridge, and the chat was saved.
-- Transforms, crop, mirror, blend modes, keyframes, sound fades and transitions: pixel and sound tests on the emulator. By hand: dragging a clip on the preview, adding a keyframe, adding a slide transition, reversing a clip, a speed curve, freezing a frame, filters, a wheel, a curve, two scopes, importing a `.cube` file, adding, styling and dragging text, a colour layer, Auto, picking a green screen's colour, dragging a circle mask, the effects blur, pixels, glitch and colour split, marking beats, cutting silences, one real Claude request from the app (split, reverse and dissolve on a copy, 8 s), adding a marker, deleting two marked clips and undoing it, recording a voice-over (the emulator has no real microphone, so timing against the picture is unmeasured).
+- Transforms, crop, mirror, blend modes, keyframes, sound fades and transitions: pixel and sound tests on the emulator. By hand: dragging a clip on the preview, adding a keyframe, adding a slide transition, reversing a clip, a speed curve, freezing a frame, filters, a wheel, a curve, two scopes, importing a `.cube` file, adding, styling and dragging text, a colour layer, Auto, picking a green screen's colour, dragging a circle mask, the effects blur, pixels, glitch and colour split, marking beats, cutting silences, adding a sound effect, playing with noise removal, ducking and echo on, drawing, a sticker, a drawing that appears as if drawn, an own font, one real Claude request from the app (split, reverse and dissolve on a copy, 8 s), adding a marker, deleting two marked clips and undoing it, recording a voice-over (the emulator has no real microphone, so timing against the picture is unmeasured).
 - The emulator has no encoder for 2K or 4K portrait. The app checks the encoders first and disables sizes the device cannot export.
 - Android reports partly tagged video with internal colour codes, such as 71 for a BT.709 matrix with unknown primaries. `VideoReader` decodes them; ignoring them shifts colours.
-- `tool/check_export.sh`: 49 engine tests pass and 1 is skipped (speech, no model on the emulator), VMAF 97.7.
+- `tool/check_export.sh`: 51 engine tests pass and 1 is skipped (speech, no model on the emulator), VMAF 97.7.
 
 ## Postponed until the Find X9 is available
 
@@ -57,7 +57,7 @@ Phase 2, then every phase in order. The owner postponed everything that needs th
 
 1. Leftovers of Phase 2: a touch control for sliding a clip (`clip_slide` exists for the AI), moving several clips at once, reframing a whole clone in one step.
 2. Rest of Phase 3: built-in log conversions (a `.cube` file does it now), 10-bit and HDR (needs the phone).
-   Phase 4 has begun: text and subtitle files are done, and captions from speech are built but never ran with a real model (see the Find X9 list); masks, green screen and effects are done; beats, cutting silences and sound tools are done; next are stickers, drawing and own fonts.
+   Phase 4 has begun: text and subtitle files are done, and captions from speech are built but never ran with a real model (see the Find X9 list); masks, green screen and effects are done; beats, cutting silences, sound tools, drawing, stickers and own fonts are done. Next: the Phase 3 leftovers above, then Phase 5 (YouTube audio).
 2. Small Phase 1 leftovers: custom sizes, share after export, frame numbers, guides. Relinking is low priority because media is copied into the project.
 
 ## Handover history

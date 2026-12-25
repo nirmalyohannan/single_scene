@@ -19,7 +19,7 @@ import 'placement.dart';
 import 'timeline_math.dart';
 
 /// What a touch on the preview changes.
-enum PreviewTouch { clip, mask, keyColor }
+enum PreviewTouch { clip, mask, keyColor, draw }
 
 /// Connects one open project to the engine, the storage and the screen.
 class EditorController extends ChangeNotifier {
@@ -384,13 +384,199 @@ class EditorController extends ChangeNotifier {
       if (_textSizes.length > 200) _textSizes.clear();
       _textSizes[key] = null;
       unawaited(
-        _engine.measureText(text, aspect).then((size) {
+        _engine.measureText(text, project, aspect).then((size) {
           _textSizes[key] = Size(size.$1, size.$2);
           if (!_disposed) notifyListeners();
         }, onError: (Object _) {}),
       );
     }
     return _textSizes[key];
+  }
+
+  /// The size of a drawing in parts of the frame.
+  Size drawingSize(Drawing drawing) {
+    final (x, y) = drawing.reach;
+    return Size(2 * x * timeline.height / timeline.width, 2 * y);
+  }
+
+  /// Adds a font file and uses it for the selected text.
+  Future<void> importFont() async {
+    final clip = selected?.$2;
+    if (clip?.text == null) return;
+    final timelineId = _timelineId;
+    // Phones often do not know the type of font files.
+    final file = await openFile();
+    if (file == null || _disposed) return;
+    final name = file.name.replaceAll(RegExp(r'\.\w{1,5}$'), '');
+    try {
+      await _engine.checkFont(file.path);
+      final path = await _store.importFile(
+        project.id,
+        File(file.path),
+        file.name,
+      );
+      if (_disposed) return;
+      final group = randomId();
+      final added = run([
+        CommandCall('font_add', {
+          'name': name.trim().isEmpty ? 'Font' : name,
+          'path': path,
+        }),
+      ], group: group);
+      if (added == null) return;
+      run([
+        CommandCall('text_set', {
+          'timelineId': timelineId,
+          'clipId': clip!.id,
+          'fontId': added.createdIds.single,
+          // Most fonts look best as they were made.
+          'bold': false,
+        }),
+      ], group: group);
+    } on PlatformException {
+      _report('${file.name} is not a font that Android can use');
+    } on FileSystemException catch (e) {
+      _report('Could not save: ${e.osError?.message ?? e.message}');
+    }
+  }
+
+  // Drawing
+
+  /// What is being drawn, or null. Points are in parts of the frame.
+  final sketch = ValueNotifier<List<Stroke>?>(null);
+  DrawTool drawTool = DrawTool.pen;
+  String drawColor = '#FFCC00';
+  double drawWidth = 0.01;
+  bool drawFilled = false;
+
+  void startDrawing() {
+    if (_playing) unawaited(_engine.pause());
+    select(null);
+    touch.value = PreviewTouch.draw;
+    sketch.value = const [];
+    notifyListeners();
+  }
+
+  /// Changes how the next stroke is drawn.
+  void setDrawing({DrawTool? tool, String? color, double? width, bool? fill}) {
+    drawTool = tool ?? drawTool;
+    drawColor = color ?? drawColor;
+    drawWidth = width ?? drawWidth;
+    drawFilled = fill ?? drawFilled;
+    notifyListeners();
+  }
+
+  void beginStroke(Offset at) => sketch.value = [
+    ...?sketch.value,
+    Stroke(
+      tool: drawTool,
+      points: [(at.dx, at.dy)],
+      // A marker lets the picture through.
+      color: drawTool == DrawTool.marker
+          ? '#80${drawColor.substring(1)}'
+          : drawColor,
+      width: drawTool == DrawTool.marker ? drawWidth * 3 : drawWidth,
+      filled: drawFilled,
+    ),
+  ];
+
+  void continueStroke(Offset at) {
+    final strokes = sketch.value;
+    if (strokes == null || strokes.isEmpty) return;
+    final last = strokes.last;
+    final (x, y) = last.points.last;
+    // Points closer than this only make the project larger.
+    if ((Offset(x, y) - at).distance < 0.003) return;
+    sketch.value = [
+      ...strokes.take(strokes.length - 1),
+      last.copyWith(
+        points: [
+          if (last.tool.isShape) last.points.first else ...last.points,
+          (at.dx, at.dy),
+        ],
+      ),
+    ];
+  }
+
+  /// Takes back a shape that was only touched, which would be invisible.
+  void endStroke() {
+    final strokes = sketch.value;
+    if (strokes == null || strokes.isEmpty) return;
+    if (strokes.last.tool.isShape && strokes.last.points.length < 2) {
+      undoStroke();
+    }
+  }
+
+  void undoStroke() {
+    final strokes = sketch.value;
+    if (strokes == null || strokes.isEmpty) return;
+    sketch.value = strokes.sublist(0, strokes.length - 1);
+  }
+
+  /// Leaves drawing. The strokes become one clip if they are [kept].
+  void stopDrawing({required bool kept}) {
+    final strokes = sketch.value;
+    sketch.value = null;
+    touch.value = PreviewTouch.clip;
+    if (kept && strokes != null && strokes.isNotEmpty) {
+      addDrawing(strokes);
+    } else {
+      notifyListeners();
+    }
+  }
+
+  void addDrawing(List<Stroke> strokes) => _addAbove('drawing_add', {
+    'startFrame': _frame,
+    'strokes': [for (final s in strokes) s.toJson()],
+  });
+
+  /// Adds an emoji as large text, which can then be moved and animated.
+  void addEmoji(String emoji) => _addAbove('text_add', {
+    'text': emoji,
+    'startFrame': _frame,
+    'size': 0.16,
+    'shadow': false,
+    'bold': false,
+  });
+
+  /// Adds a shape in the middle of the picture.
+  void addShape(DrawTool tool) {
+    // Alike in width and height on the screen.
+    final x = 0.12 * timeline.height / timeline.width;
+    addDrawing([
+      Stroke(
+        tool: tool,
+        points: tool == DrawTool.arrow
+            ? [(0.5 - x, 0.5), (0.5 + x, 0.5)]
+            : [(0.5 - x, 0.38), (0.5 + x, 0.62)],
+        width: 0.015,
+        filled: tool.isArea,
+      ),
+    ]);
+  }
+
+  /// Lets the selected drawing appear stroke by stroke, or removes that.
+  void drawOn(bool on) {
+    final clip = selected?.$2;
+    if (clip?.drawing == null) return;
+    final first = timeline.frameRate.nearestFrame(clip!.start);
+    final length = timeline.frameRate.nearestFrame(clip.duration);
+    final second = timeline.frameRate.nearestFrame(ticksPerSecond);
+    CommandCall key(int frame, double value) => CommandCall('keyframe_set', {
+      'timelineId': _timelineId,
+      'clipId': clip.id,
+      'property': ClipProp.drawn.name,
+      'atFrame': frame,
+      'value': value,
+    });
+    run([
+      CommandCall('clip_set', {
+        'timelineId': _timelineId,
+        'clipId': clip.id,
+        ClipProp.drawn.name: 1,
+      }),
+      if (on) ...[key(first, 0), key(first + min(second, length ~/ 2), 1)],
+    ]);
   }
 
   // Colour
@@ -645,14 +831,16 @@ class EditorController extends ChangeNotifier {
 
   // Clip settings
 
-  int get _frame => timeline.frameRate.nearestFrame(position.value);
+  /// The frame on screen. The playhead can be anywhere within it.
+  int get _frame => timeline.frameRate.floorFrame(position.value);
+  int get _frameStart => timeline.frameRate.toTicks(_frame);
 
   /// The selected clip's keyframe at the playhead.
   Keyframe? keyframeHere(ClipProp prop) {
     final clip = selected?.$2;
     return clip == null
         ? null
-        : keyframeAt(clip, prop, position.value, timeline.frameRate);
+        : keyframeAt(clip, prop, _frameStart, timeline.frameRate);
   }
 
   /// Changes the selected clip. A value that moves gets a keyframe here.
@@ -733,16 +921,13 @@ class EditorController extends ChangeNotifier {
 
   /// Cuts the selected clip, or the main clip, at the playhead.
   void split() {
-    final at = position.value;
+    final at = _frameStart;
     bool under(Clip c) => at > c.start && at < c.end;
     final clip = selected?.$2 ?? mainTrack.clips.where(under).firstOrNull;
     if (clip == null || !under(clip)) {
       return _report('Move the playhead inside a clip to split it');
     }
-    edit('clip_split', {
-      'clipId': clip.id,
-      'atFrame': timeline.frameRate.nearestFrame(at),
-    });
+    edit('clip_split', {'clipId': clip.id, 'atFrame': _frame});
   }
 
   bool get snapping => _snapping;
@@ -825,7 +1010,7 @@ class EditorController extends ChangeNotifier {
         'clipId': copied.clipId,
         'toTimelineId': _timelineId,
         'toTrackId': track?.id ?? _newLayer(group),
-        'startFrame': timeline.frameRate.nearestFrame(at),
+        'startFrame': timeline.frameRate.floorFrame(at),
         'insert': true,
         'linked': _linked,
       }),
@@ -957,7 +1142,7 @@ class EditorController extends ChangeNotifier {
     return edit('clip_add', {
           'trackId': track.id,
           'mediaId': added.createdIds.single,
-          if (sound) 'startFrame': timeline.frameRate.nearestFrame(at),
+          if (sound) 'startFrame': timeline.frameRate.floorFrame(at),
         }, group: group) !=
         null;
   }
@@ -1222,6 +1407,7 @@ class EditorController extends ChangeNotifier {
     unawaited(_messages.close());
     position.dispose();
     scope.dispose();
+    sketch.dispose();
     super.dispose();
   }
 }
