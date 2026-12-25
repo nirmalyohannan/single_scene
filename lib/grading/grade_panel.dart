@@ -37,6 +37,7 @@ class _GradePanelState extends State<GradePanel> {
     GradeProp.vibrance: 'Vibrance',
     GradeProp.fade: 'Fade',
     GradeProp.sharpen: 'Sharpen',
+    GradeProp.denoise: 'Denoise',
     GradeProp.vignette: 'Vignette',
   };
   static const _bandColors = {
@@ -169,6 +170,12 @@ class _GradePanelState extends State<GradePanel> {
       Wrap(
         spacing: 8,
         children: [
+          if (!_c.selected!.$2.isBuiltIn)
+            ActionChip(
+              avatar: const Icon(Icons.auto_fix_high, size: 18),
+              label: const Text('Auto'),
+              onPressed: _c.autoCorrect,
+            ),
           for (final look in builtInLooks)
             ActionChip(
               label: Text(look.name),

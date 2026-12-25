@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/scene_core.dart';
+import 'package:single_scene/grading/auto_grade.dart';
 import 'package:single_scene/grading/color_wheel.dart';
 import 'package:single_scene/grading/curve_editor.dart';
 import 'package:single_scene/grading/scopes.dart';
@@ -104,5 +105,62 @@ void main() {
     expect(value.red, greaterThan(0.1));
     expect(starts, 1);
     expect(t.getCenter(wheel), before);
+  });
+
+  group('auto', () {
+    ScopePixels ramp(double low, double high, List<double> light) =>
+        ScopePixels(
+          64,
+          64,
+          Uint8List.fromList([
+            for (var i = 0; i < 4096; i++) ...[
+              for (final l in light)
+                ((low + (high - low) * i / 4095) * l * 255).round().clamp(
+                  0,
+                  255,
+                ),
+              255,
+            ],
+          ]),
+        );
+
+    test('good footage is left almost alone', () {
+      final props = autoGrade([
+        ramp(0.02, 0.95, [1, 1, 1]),
+      ]);
+      expect(
+        props.values.every((v) => v.abs() < 0.1),
+        isTrue,
+        reason: '$props',
+      );
+    });
+
+    test('dark, flat and yellow footage is corrected', () {
+      final props = autoGrade([
+        ramp(0.15, 0.5, [1, 0.95, 0.8]),
+      ]);
+      expect(props[GradeProp.exposure], greaterThan(0.5));
+      expect(props[GradeProp.blacks], lessThan(-0.2));
+      expect(props[GradeProp.temperature], lessThan(-0.1));
+      var grade = Grade.none;
+      props.forEach((p, v) => grade = grade.withProp(p, v));
+      expect(grade.problem, isNull);
+    });
+
+    test('a black or plain picture gives nothing to go by', () {
+      expect(
+        autoGrade([
+          ramp(0, 0, [1, 1, 1]),
+        ]),
+        isEmpty,
+      );
+      expect(
+        autoGrade([
+          ramp(0.5, 0.5, [1, 0, 0]),
+        ]),
+        isEmpty,
+      );
+      expect(autoGrade([]), isEmpty);
+    });
   });
 }

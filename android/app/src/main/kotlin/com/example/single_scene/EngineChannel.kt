@@ -3,6 +3,8 @@ package com.example.single_scene
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.media.MediaMetadataRetriever
 import android.os.Environment
 import android.os.Handler
@@ -14,6 +16,8 @@ import com.example.single_scene.engine.Exporter
 import com.example.single_scene.engine.Lut
 import com.example.single_scene.engine.PreviewPlayer
 import com.example.single_scene.engine.Scene
+import com.example.single_scene.engine.TextLayout
+import com.example.single_scene.engine.TextStyle
 import com.example.single_scene.engine.Waveform
 import com.example.single_scene.engine.probeMedia
 import io.flutter.plugin.common.BinaryMessenger
@@ -76,6 +80,16 @@ class EngineChannel(
                     call.argument<Number>("timeUs")!!.toLong(),
                 )
                 result.success(null)
+            }
+            "measureText" -> background(files, result) {
+                val aspect = call.argument<Double>("aspect")!!
+                val layout = TextLayout(
+                    TextStyle.from(call.argument<Map<*, *>>("text"))!!, aspect.toFloat(),
+                )
+                listOf(layout.width / TextLayout.UNITS / aspect, (layout.height / TextLayout.UNITS).toDouble())
+            }
+            "framePixels" -> background(files, result) {
+                framePixels(call.argument<String>("path")!!, call.argument<Number>("timeUs")!!.toLong())
             }
             "checkLut" -> background(files, result) {
                 Lut.read(call.argument<String>("path")!!)
@@ -193,6 +207,25 @@ class EngineChannel(
             throw e
         }
         return uri.toString()
+    }
+
+    /** A small frame of a video or an image, as RGBA bytes. */
+    private fun framePixels(path: String, timeUs: Long): Map<String, Any>? {
+        val image = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = 8 })
+        val frame = image ?: MediaMetadataRetriever().use {
+            it.setDataSource(path)
+            it.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 192, 192)
+        } ?: return null
+        val colors = IntArray(frame.width * frame.height)
+        frame.getPixels(colors, 0, frame.width, 0, 0, frame.width, frame.height)
+        val bytes = ByteArray(colors.size * 4)
+        for ((i, color) in colors.withIndex()) {
+            bytes[i * 4] = Color.red(color).toByte()
+            bytes[i * 4 + 1] = Color.green(color).toByte()
+            bytes[i * 4 + 2] = Color.blue(color).toByte()
+            bytes[i * 4 + 3] = -1
+        }
+        return mapOf("width" to frame.width, "height" to frame.height, "bytes" to bytes)
     }
 
     private fun thumbnail(path: String, timeUs: Long, height: Int): ByteArray? =

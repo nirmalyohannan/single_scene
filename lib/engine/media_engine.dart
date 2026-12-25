@@ -108,21 +108,38 @@ class MediaEngine {
   Future<void> seek(int ticks) =>
       _channel.invokeMethod('seek', {'timeUs': ticksToMicros(ticks)});
 
+  /// The width and height of drawn text, as parts of the frame.
+  Future<(double, double)> measureText(TextContent text, double aspect) async {
+    final size = (await _channel.invokeListMethod<double>('measureText', {
+      'text': textOf(text),
+      'aspect': aspect,
+    }))!;
+    return (size[0], size[1]);
+  }
+
+  /// A small copy of one frame of a file, as it was recorded.
+  Future<ScopePixels?> framePixels(String path, int ticks) async => _pixels(
+    await _channel.invokeMapMethod<String, Object?>('framePixels', {
+      'path': path,
+      'timeUs': ticksToMicros(ticks),
+    }),
+  );
+
+  static ScopePixels? _pixels(Map<String, Object?>? map) => map == null
+      ? null
+      : ScopePixels(
+          map['width']! as int,
+          map['height']! as int,
+          map['bytes']! as Uint8List,
+        );
+
   /// Throws a [PlatformException] that explains why a .cube file is unusable.
   Future<void> checkLut(String path) =>
       _channel.invokeMethod('checkLut', {'path': path});
 
   /// A small copy of the frame in the preview, or null if there is none.
-  Future<ScopePixels?> scopePixels() async {
-    final map = await _channel.invokeMapMethod<String, Object?>('scopePixels');
-    return map == null
-        ? null
-        : ScopePixels(
-            map['width']! as int,
-            map['height']! as int,
-            map['bytes']! as Uint8List,
-          );
-  }
+  Future<ScopePixels?> scopePixels() async =>
+      _pixels(await _channel.invokeMapMethod<String, Object?>('scopePixels'));
 
   Future<void> play() => _channel.invokeMethod('play');
   Future<void> pause() => _channel.invokeMethod('pause');
@@ -196,6 +213,8 @@ Map<String, Object?> sceneOf(
       'fadeInUs': ticksToMicros(c.fadeIn),
       'fadeOutUs': ticksToMicros(c.fadeOut),
       'isImage': media.kind == MediaKind.image,
+      if (media.kind == MediaKind.adjustment) 'isAdjustment': true,
+      if (c.text case final text?) 'text': textOf(text),
       if (graded && !c.grade.isNone && c.grade.strength > 0)
         'grade': gradeOf(c.grade, project),
     };
@@ -248,6 +267,12 @@ Map<String, Object?> sceneOf(
   };
 }
 
+/// Text for the engine, which knows fonts by their Android names.
+Map<String, Object?> textOf(TextContent text) => {
+  ...text.toJson(),
+  'family': text.font.family,
+};
+
 /// The numbers that the engine's shader needs.
 Map<String, Object?> gradeOf(Grade g, Project project) {
   final warmth = g[GradeProp.temperature];
@@ -283,6 +308,7 @@ Map<String, Object?> gradeOf(Grade g, Project project) {
       GradeProp.vibrance,
       GradeProp.fade,
       GradeProp.sharpen,
+      GradeProp.denoise,
       GradeProp.vignette,
     ])
       p.name: g[p],

@@ -34,21 +34,24 @@ class _ClipPanelState extends State<ClipPanel> {
       final (track, clip) = selected;
       final media = _c.project.mediaById(clip.mediaId);
       final picture = track.kind == TrackKind.video;
+      final layer = media.kind == MediaKind.adjustment;
       final seconds = clip.duration / ticksPerSecond;
       final tabs = <String, List<Widget>>{
         if (picture)
           'Picture': [
-            _prop(clip, ClipProp.scale, 'Size', _percent, max: 4, min: 0.05),
-            _prop(clip, ClipProp.x, 'Left, right', _percent, min: -1, max: 1),
-            _prop(clip, ClipProp.y, 'Up, down', _percent, min: -1, max: 1),
-            _prop(
-              clip,
-              ClipProp.rotation,
-              'Turn',
-              (v) => '${v.round()}°',
-              min: -180,
-              max: 180,
-            ),
+            if (!layer) ...[
+              _prop(clip, ClipProp.scale, 'Size', _percent, max: 4, min: 0.05),
+              _prop(clip, ClipProp.x, 'Left, right', _percent, min: -1, max: 1),
+              _prop(clip, ClipProp.y, 'Up, down', _percent, min: -1, max: 1),
+              _prop(
+                clip,
+                ClipProp.rotation,
+                'Turn',
+                (v) => '${v.round()}°',
+                min: -180,
+                max: 180,
+              ),
+            ],
             _prop(clip, ClipProp.opacity, 'Opacity', _percent),
             if (_c.easingHere case final easing?)
               Wrap(
@@ -70,40 +73,43 @@ class _ClipPanelState extends State<ClipPanel> {
                     ),
                 ],
               ),
-            Wrap(
-              spacing: 8,
-              children: [
-                ActionChip(
-                  label: const Text('Fit'),
-                  onPressed: () => _c.fit(cover: false),
-                ),
-                ActionChip(
-                  label: const Text('Fill'),
-                  onPressed: () => _c.fit(cover: true),
-                ),
-                FilterChip(
-                  label: const Text('Mirror'),
-                  selected: clip.flipX,
-                  onSelected: (v) => _set(clip, {'flipX': v}),
-                ),
-                FilterChip(
-                  label: const Text('Upside down'),
-                  selected: clip.flipY,
-                  onSelected: (v) => _set(clip, {'flipY': v}),
-                ),
-                for (final blend in Blend.values)
-                  ChoiceChip(
-                    label: Text(switch (blend) {
-                      Blend.normal => 'Normal',
-                      Blend.add => 'Add',
-                      Blend.screen => 'Screen',
-                      Blend.multiply => 'Multiply',
-                    }),
-                    selected: clip.blend == blend,
-                    onSelected: (_) => _set(clip, {'blend': blend.name}),
+            if (!layer)
+              Wrap(
+                spacing: 8,
+                children: [
+                  if (!clip.isBuiltIn) ...[
+                    ActionChip(
+                      label: const Text('Fit'),
+                      onPressed: () => _c.fit(cover: false),
+                    ),
+                    ActionChip(
+                      label: const Text('Fill'),
+                      onPressed: () => _c.fit(cover: true),
+                    ),
+                  ],
+                  FilterChip(
+                    label: const Text('Mirror'),
+                    selected: clip.flipX,
+                    onSelected: (v) => _set(clip, {'flipX': v}),
                   ),
-              ],
-            ),
+                  FilterChip(
+                    label: const Text('Upside down'),
+                    selected: clip.flipY,
+                    onSelected: (v) => _set(clip, {'flipY': v}),
+                  ),
+                  for (final blend in Blend.values)
+                    ChoiceChip(
+                      label: Text(switch (blend) {
+                        Blend.normal => 'Normal',
+                        Blend.add => 'Add',
+                        Blend.screen => 'Screen',
+                        Blend.multiply => 'Multiply',
+                      }),
+                      selected: clip.blend == blend,
+                      onSelected: (_) => _set(clip, {'blend': blend.name}),
+                    ),
+                ],
+              ),
           ],
         if (!clip.isStill(media))
           'Speed': [
@@ -188,7 +194,7 @@ class _ClipPanelState extends State<ClipPanel> {
                 ),
               ),
           ],
-        if (picture)
+        if (picture && !clip.isBuiltIn)
           'Crop': [
             _crop(clip, 'Crop left', clip.crop.left, 'cropLeft'),
             _crop(clip, 'Crop right', clip.crop.right, 'cropRight'),

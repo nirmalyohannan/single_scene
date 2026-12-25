@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -10,6 +11,7 @@ import 'package:scene_core/scene_core.dart';
 
 import '../data/project_store.dart';
 import '../engine/media_engine.dart';
+import '../grading/auto_grade.dart';
 import '../grading/looks.dart';
 import '../grading/scopes.dart';
 import 'placement.dart';
@@ -35,6 +37,7 @@ class EditorController extends ChangeNotifier {
   final _thumbnails = <(String, int), Future<Uint8List?>>{};
   final _positions = <String, int>{};
   final _waveforms = <String, Uint8List?>{};
+  final _textSizes = <String, Size?>{};
   late final List<StreamSubscription<Object?>> _subscriptions;
 
   String _timelineId;
@@ -158,7 +161,6 @@ class EditorController extends ChangeNotifier {
     }
   }
 
-  /// Runs a command on the open timeline.
   /// Like [edit], but replaces what [group] did so far. For values that each
   /// change rounds, so that a long drag does not add up the rounding.
   void editAgain(String name, Map<String, Object?> args, String group) {
@@ -166,6 +168,7 @@ class EditorController extends ChangeNotifier {
     if (edit(name, args, group: group) == null && undone) _changed();
   }
 
+  /// Runs a command on the open timeline.
   EditResult? edit(String name, Map<String, Object?> args, {String? group}) =>
       run([
         CommandCall(name, {
@@ -206,7 +209,84 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // Text
+
+  /// Adds words at the playhead and selects them.
+  void addText(String words) =>
+      _addAbove('text_add', {'text': words, 'startFrame': _frame});
+
+  /// Adds a layer whose grade changes everything below it.
+  void addColorLayer() => _addAbove('adjustment_add', {'startFrame': _frame});
+
+  void _addAbove(String command, Map<String, Object?> args) {
+    if (edit(command, args)?.createdIds.first case final id?) select(id);
+  }
+
+  /// Gives every text on the timeline the style of [text], as one undo step.
+  void styleAllText(TextContent text) {
+    final style = text.toJson()..remove('text');
+    style['background'] ??= 'none';
+    run([
+      for (final track in timeline.tracks)
+        if (!track.locked)
+          for (final clip in track.clips)
+            if (clip.text != null)
+              CommandCall('text_set', {
+                'timelineId': _timelineId,
+                'clipId': clip.id,
+                ...style,
+              }),
+    ]);
+  }
+
+  /// The size of drawn text in parts of the frame, or null until it is known.
+  Size? textSize(TextContent text) {
+    final aspect = timeline.width / timeline.height;
+    final key = '$aspect ${jsonEncode(text.toJson())}';
+    if (!_textSizes.containsKey(key)) {
+      // Dragging a slider makes many of them.
+      if (_textSizes.length > 200) _textSizes.clear();
+      _textSizes[key] = null;
+      unawaited(
+        _engine.measureText(text, aspect).then((size) {
+          _textSizes[key] = Size(size.$1, size.$2);
+          if (!_disposed) notifyListeners();
+        }, onError: (Object _) {}),
+      );
+    }
+    return _textSizes[key];
+  }
+
   // Colour
+
+  /// Corrects light and white balance from three frames of the clip.
+  Future<void> autoCorrect() async {
+    final clip = selected?.$2;
+    if (clip == null || clip.isBuiltIn) return;
+    final timelineId = _timelineId;
+    final media = project.mediaById(clip.mediaId);
+    try {
+      final frames = [
+        for (final part in const [0.1, 0.5, 0.9])
+          ?await _engine.framePixels(
+            media.path,
+            clip.mediaAt(clip.start + (clip.duration * part).round(), media),
+          ),
+      ];
+      if (_disposed) return;
+      final props = autoGrade(frames);
+      if (props.isEmpty) return _report('There is too little to go by here');
+      run([
+        CommandCall('grade_set', {
+          'timelineId': timelineId,
+          'clipId': clip.id,
+          for (final MapEntry(:key, :value) in props.entries) key.name: value,
+        }),
+      ]);
+    } on PlatformException catch (e) {
+      _report('Could not read the clip: ${e.message}');
+    }
+  }
 
   List<Look> get savedLooks => _savedLooks;
 
@@ -536,12 +616,18 @@ class EditorController extends ChangeNotifier {
     final group = randomId();
     final track = from.kind == TrackKind.audio
         ? _audioTrackFor(position.value, source.duration, group: group)
+        : source.isBuiltIn
+        ? topTrackWithRoom(
+            timeline,
+            position.value,
+            position.value + source.duration,
+          )
         : mainTrack;
     // At the closest cut on the main track, so no clip is split by surprise.
     final at = track == mainTrack
         ? snapTo(position.value, [
             0,
-            for (final c in track.clips) c.end,
+            for (final c in mainTrack.clips) c.end,
           ], timeline.duration + 1)
         : position.value;
     final result = run([
@@ -549,7 +635,7 @@ class EditorController extends ChangeNotifier {
         'timelineId': copied.timelineId,
         'clipId': copied.clipId,
         'toTimelineId': _timelineId,
-        'toTrackId': track.id,
+        'toTrackId': track?.id ?? _newLayer(group),
         'startFrame': timeline.frameRate.nearestFrame(at),
         'insert': true,
         'linked': _linked,
@@ -557,6 +643,10 @@ class EditorController extends ChangeNotifier {
     ], group: group);
     if (result != null) select(result.createdIds.single);
   }
+
+  String? _newLayer(String group) => run([
+    CommandCall('track_add', {'timelineId': _timelineId, 'kind': 'video'}),
+  ], group: group)?.createdIds.single;
 
   /// Moves the selected clip from the main track to a layer above it.
   void moveToOverlay() {
@@ -573,9 +663,7 @@ class EditorController extends ChangeNotifier {
         .where(free)
         .firstOrNull
         ?.id;
-    target ??= run([
-      CommandCall('track_add', {'timelineId': _timelineId, 'kind': 'video'}),
-    ], group: group)?.createdIds.single;
+    target ??= _newLayer(group);
     if (target == null) return;
     final first = track.clips.firstWhere((c) => c.id != clip.id);
     run([

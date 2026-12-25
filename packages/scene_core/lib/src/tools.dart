@@ -208,6 +208,7 @@ class ToolHost {
                   if (c.flipX) 'flipX': true,
                   if (c.flipY) 'flipY': true,
                   if (c.blend != Blend.normal) 'blend': c.blend.name,
+                  if (c.text != null) 'text': c.text!.toJson(),
                   if (!c.grade.isNone) 'grade': c.grade.toJson(),
                   if (c.transition case final x?)
                     'transition': {

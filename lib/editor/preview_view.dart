@@ -31,7 +31,10 @@ class _PreviewViewState extends State<PreviewView> {
     final (track, clip) = selected;
     final at = _c.position.value;
     final visible = at >= clip.start && at <= clip.end && !track.hidden;
-    return track.kind == TrackKind.video && visible && !track.locked
+    return track.kind == TrackKind.video &&
+            visible &&
+            !track.locked &&
+            clip.mediaId != 'adjustment'
         ? clip
         : null;
   }
@@ -120,6 +123,13 @@ class _PreviewViewState extends State<PreviewView> {
                             if (clip == null || _c.playing) {
                               return const SizedBox.shrink();
                             }
+                            final textSize = switch (clip.text) {
+                              final text? => _c.textSize(text),
+                              null => null,
+                            };
+                            if (clip.text != null && textSize == null) {
+                              return const SizedBox.shrink();
+                            }
                             return CustomPaint(
                               painter: _Outline(
                                 Placement.of(
@@ -127,6 +137,7 @@ class _PreviewViewState extends State<PreviewView> {
                                   _c.project.mediaById(clip.mediaId),
                                   timeline,
                                   ticks,
+                                  textSize: textSize,
                                 ).corners(box.biggest),
                                 Theme.of(context).colorScheme.primary,
                               ),

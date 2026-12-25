@@ -1,9 +1,32 @@
 import 'animation.dart';
 import 'grade.dart';
 import 'retime.dart';
+import 'text.dart';
 import 'time.dart';
 
-enum MediaKind { video, image, audio }
+enum MediaKind {
+  video,
+  image,
+  audio,
+
+  /// No picture of its own: its grade changes everything below it.
+  adjustment,
+  text;
+
+  /// Whether it comes from a file in the media pool.
+  bool get isFile => this != adjustment && this != text;
+}
+
+/// Media that every project has and that needs no file.
+const builtInMedia = {
+  'adjustment': MediaItem(
+    id: 'adjustment',
+    kind: MediaKind.adjustment,
+    path: '',
+    name: 'Colour layer',
+  ),
+  'text': MediaItem(id: 'text', kind: MediaKind.text, path: '', name: 'Text'),
+};
 
 enum TrackKind { video, audio }
 
@@ -93,6 +116,7 @@ class Clip {
     this.fadeOut = 0,
     this.transition,
     this.grade = Grade.none,
+    this.text,
   });
 
   final String id;
@@ -128,6 +152,12 @@ class Clip {
   final Transition? transition;
   final Grade grade;
 
+  /// Text or a colour layer, which need no file.
+  bool get isBuiltIn => builtInMedia.containsKey(mediaId);
+
+  /// Set exactly if the media is [MediaKind.text].
+  final TextContent? text;
+
   int get end => start + duration;
 
   /// How much source material the clip uses at its current speed.
@@ -153,7 +183,8 @@ class Clip {
 
   /// Whether the clip can be any length.
   bool isStill(MediaItem media) =>
-      freezeAt != null || media.kind == MediaKind.image;
+      freezeAt != null ||
+      media.kind != MediaKind.video && media.kind != MediaKind.audio;
 
   /// The value at a timeline position.
   double valueAt(ClipProp p, int ticks) => prop(p).valueAt(sourceAt(ticks));
@@ -184,6 +215,7 @@ class Clip {
     int? fadeOut,
     Transition? Function()? transition,
     Grade? grade,
+    TextContent? text,
   }) => Clip(
     id: id ?? this.id,
     mediaId: mediaId,
@@ -203,6 +235,7 @@ class Clip {
     fadeOut: fadeOut ?? this.fadeOut,
     transition: transition == null ? this.transition : transition(),
     grade: grade ?? this.grade,
+    text: text ?? this.text,
   );
 
   Map<String, Object?> toJson() => {
@@ -231,6 +264,7 @@ class Clip {
     if (fadeOut != 0) 'fadeOut': fadeOut,
     if (transition != null) 'transition': transition!.toJson(),
     if (!grade.isNone || grade.strength != 1) 'grade': grade.toJson(),
+    if (text != null) 'text': text!.toJson(),
   };
 
   factory Clip.fromJson(Map<String, Object?> j) {
@@ -267,6 +301,9 @@ class Clip {
       grade: j['grade'] == null
           ? Grade.none
           : Grade.fromJson((j['grade'] as Map).cast<String, Object?>()),
+      text: j['text'] == null
+          ? null
+          : TextContent.fromJson((j['text'] as Map).cast<String, Object?>()),
     );
   }
 }
@@ -487,10 +524,12 @@ class Project {
   final List<LutItem> luts;
   final List<Timeline> timelines;
 
-  MediaItem mediaById(String id) => media.firstWhere(
-    (m) => m.id == id,
-    orElse: () => throw EditException('No media with id "$id"'),
-  );
+  MediaItem mediaById(String id) =>
+      builtInMedia[id] ??
+      media.firstWhere(
+        (m) => m.id == id,
+        orElse: () => throw EditException('No media with id "$id"'),
+      );
 
   Timeline timelineById(String id) => timelines.firstWhere(
     (t) => t.id == id,
@@ -544,7 +583,7 @@ class Project {
       if (!ids.add(id)) throw EditException('Duplicate id "$id"');
     }
 
-    final pool = <String, MediaItem>{};
+    final pool = {...builtInMedia};
     for (final m in media) {
       unique(m.id);
       pool[m.id] = m;
@@ -616,6 +655,10 @@ class Project {
       fail('is cropped too far');
     }
     if (clip.grade.problem case final problem?) fail('grade: $problem');
+    if ((clip.text != null) != (media.kind == MediaKind.text)) {
+      fail('mixes text with other media');
+    }
+    if (clip.text?.problem case final problem?) fail(problem);
     if ((clip.transition?.duration ?? 1) <= 0) fail('has an empty transition');
     if (clip.fadeIn < 0 || clip.fadeOut < 0) fail('has a negative fade');
     for (final (i, p) in clip.speedCurve.indexed) {

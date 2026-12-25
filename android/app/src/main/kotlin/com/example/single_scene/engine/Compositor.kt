@@ -37,6 +37,9 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
     private val quad = IntArray(1)
     private val vertices = IntArray(1)
     private val curves = IntArray(1)
+
+    /** A copy of the frame for colour layers, made when first needed. */
+    private var below: FramePicture? = null
     private val luts = LinkedHashMap<String, LoadedLut>()
     private val curveData =
         ByteBuffer.allocateDirect(256 * 3 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -146,6 +149,35 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         checkGl("draw")
     }
 
+    /** Grades everything drawn so far. */
+    fun adjust(grade: Grade, opacity: Float, from: Float = 0f) {
+        val copy = below ?: FramePicture(width, height).also { below = it }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, target[0])
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, copy.textures[0])
+        GLES30.glCopyTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height)
+        // OpenGL images start at the bottom.
+        draw(copy, LayerLook(flipY = true, opacity = opacity, grade = grade, from = from))
+    }
+
+    private class FramePicture(override val codedWidth: Int, override val codedHeight: Int) : Picture {
+        override val textures = IntArray(1)
+        override val yuvToRgb = FloatArray(9)
+        override val yuvOffset = FloatArray(3)
+        override val crop = floatArrayOf(0f, 0f, 1f, 1f)
+        override val rotation = 0
+        override val isRgb = true
+
+        init {
+            GLES30.glGenTextures(1, textures, 0)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures[0])
+            GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGBA16F, codedWidth, codedHeight)
+            for (filter in intArrayOf(GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_TEXTURE_MAG_FILTER)) {
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, filter, GLES30.GL_LINEAR)
+            }
+        }
+    }
+
     private fun setGrade(grade: Grade?, at: (String) -> Int) {
         // The shader must find a texture here even when it does not read it.
         GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
@@ -164,6 +196,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         )
         GLES30.glUniform2f(at("uColorful"), grade.saturation, grade.vibrance)
         GLES30.glUniform3f(at("uStyle"), grade.fade, grade.sharpen, grade.vignette)
+        GLES30.glUniform1f(at("uDenoise"), grade.denoise)
         GLES30.glUniform3fv(at("uLift"), 1, grade.lift, 0)
         GLES30.glUniform3fv(at("uGamma"), 1, grade.gamma, 0)
         GLES30.glUniform3fv(at("uWheelGain"), 1, grade.gain, 0)
@@ -281,6 +314,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glDeleteFramebuffers(1, target, 0)
         GLES30.glDeleteTextures(1, image, 0)
         GLES30.glDeleteTextures(1, curves, 0)
+        below?.let { GLES30.glDeleteTextures(1, it.textures, 0) }
         for (lut in luts.values) GLES30.glDeleteTextures(1, intArrayOf(lut.texture), 0)
         GLES30.glDeleteBuffers(1, quad, 0)
         GLES30.glDeleteVertexArrays(1, vertices, 0)
@@ -347,6 +381,7 @@ uniform bool uHasHsl;
 uniform vec3 uHsl[8];
 uniform bool uHasCurves;
 uniform float uFrameHeight;
+uniform float uDenoise;
 uniform highp sampler3D uLut;
 uniform sampler2D uRow;
 uniform int uLutSize;
@@ -368,6 +403,26 @@ vec4 read(vec2 at) {
   if (uIsRgb) return rgb;
   vec3 yuv = vec3(rgb.r, texture(uU, q).r, texture(uV, q).r);
   return vec4(uYuvToRgb * (yuv - uYuvOffset), 1.0);
+}
+
+// Averages nearby pixels that look alike, so grain goes and edges stay.
+vec4 calm(vec2 at, vec4 middle, vec2 dx, vec2 dy) {
+  // Steps of one pixel of the source or of the frame, whichever is larger.
+  vec2 stride = max(uPixel, abs(dx) + abs(dy));
+  float reach = 0.02 + 0.13 * uDenoise;
+  vec4 sum = middle;
+  float total = 1.0;
+  for (int x = -2; x <= 2; x++) {
+    for (int y = -2; y <= 2; y++) {
+      if (x == 0 && y == 0) continue;
+      vec4 near = read(at + vec2(x, y) * stride);
+      vec3 d = (near.rgb - middle.rgb) / reach;
+      float w = exp(-0.5 * dot(d, d) - 0.12 * float(x * x + y * y));
+      sum += near * w;
+      total += w;
+    }
+  }
+  return sum / total;
 }
 
 vec3 row(vec3 at) {
@@ -488,8 +543,10 @@ void main() {
   vec2 inside = min(vCorner, 1.0 - vCorner) / fwidth(vCorner) + 0.5;
   float cover = clamp(min(inside.x, inside.y), 0.0, 1.0) * uOpacity;
   vec3 c = sum.rgb * uGain;
-  if (uStrength > 0.0) {
-    vec3 g = c;
+  if (uStrength > 0.0 && sum.a > 0.0) {
+    // Grade the colour itself, or see-through parts would be tinted.
+    c /= sum.a;
+    vec3 g = uDenoise > 0.0 ? calm(vTexture, sum, dx, dy).rgb / sum.a : c;
     if (uStyle.y > 0.0) {
       // The same part of the frame at every size, so the preview is right.
       vec2 across = dx * uFrameHeight / 1080.0;
@@ -501,7 +558,7 @@ void main() {
     g = graded(g);
     float far = length(vCorner - 0.5) / 0.7071;
     g *= 1.0 - uStyle.z * 0.8 * smoothstep(0.3, 1.0, far);
-    c = mix(c, g, uStrength);
+    c = mix(c, g, uStrength) * sum.a;
   }
   color = vec4(c, sum.a) * cover;
 }"""

@@ -15,6 +15,7 @@ enum GradeProp {
   vibrance(-1, 1, 'Strength of weak colours, sparing strong ones'),
   fade(0, 1, 'Washed-out look with lifted blacks'),
   sharpen(0, 1, 'Crisper detail'),
+  denoise(0, 1, 'Smooths grain while keeping edges'),
   vignette(0, 1, 'Darker corners');
 
   const GradeProp(this.min, this.max, this.description);

@@ -963,4 +963,112 @@ void main() {
     run('grade_set_lut', {'timelineId': timeline, 'clipId': id});
     expect(clips().single.grade.isNone, isTrue);
   });
+
+  group('clips without a file', () {
+    List<Track> layers() => [
+      for (final t in editor.project.timelineById(timeline).tracks)
+        if (t.kind == TrackKind.video) t,
+    ];
+
+    test('text goes on top, can be restyled, trimmed and saved', () {
+      add(length: 100);
+      final id = run('text_add', {
+        'timelineId': timeline,
+        'startFrame': 10,
+        'text': 'Hello',
+        'font': 'serif',
+        'background': '#80000000',
+      }).createdIds.first;
+      expect(layers(), hasLength(2));
+      // The top layer is busy there, so this one needs its own.
+      run('text_add', {'timelineId': timeline, 'startFrame': 20, 'text': 'B'});
+      expect(layers(), hasLength(3));
+      run('text_set', {
+        'timelineId': timeline,
+        'clipId': id,
+        'color': '#FFCC00',
+        'background': 'none',
+      });
+      run('clip_trim', {
+        'timelineId': timeline,
+        'clipId': id,
+        'startFrame': 0,
+        'endFrame': 500,
+      });
+      final clip = layers()[1].clips.single;
+      expect((clip.start, clip.end), (0, fps.toTicks(500)));
+      expect(clip.text!.text, 'Hello');
+      expect(clip.text!.font, TextFont.serif);
+      expect(clip.text!.color, '#FFCC00');
+      expect(clip.text!.background, isNull);
+      final json = jsonDecode(jsonEncode(editor.project.toJson())) as Map;
+      expect(
+        Project.fromJson(json.cast<String, Object?>()).toJson(),
+        editor.project.toJson(),
+      );
+    });
+
+    test('splitting text does not replay its motion', () {
+      add(length: 100);
+      final id = run('text_add', {
+        'timelineId': timeline,
+        'startFrame': 0,
+        'text': 'x',
+        'motionIn': 'pop',
+        'motionOut': 'fade',
+      }).createdIds.first;
+      run('clip_split', {'timelineId': timeline, 'clipId': id, 'atFrame': 30});
+      expect(
+        [
+          for (final c in layers().last.clips)
+            (c.text!.motionIn, c.text!.motionOut),
+        ],
+        [(TextMotion.pop, TextMotion.none), (TextMotion.none, TextMotion.fade)],
+      );
+    });
+
+    test('bad text is explained', () {
+      final id = add(length: 100);
+      void text(Map<String, Object?> args) => run('text_add', {
+        'timelineId': timeline,
+        'startFrame': 0,
+        'text': 'x',
+        ...args,
+      });
+      expect(() => text({'text': ' '}), fails('empty'));
+      expect(() => text({'color': 'red'}), fails('not a colour'));
+      expect(() => text({'size': 3}), fails('size'));
+      expect(
+        () => run('text_set', {
+          'timelineId': timeline,
+          'clipId': id,
+          'text': 'x',
+        }),
+        fails('no text'),
+      );
+    });
+
+    test('a colour layer can be graded but has no speed', () {
+      add(length: 100);
+      final id = run('adjustment_add', {
+        'timelineId': timeline,
+        'startFrame': 0,
+      }).createdIds.first;
+      run('grade_set', {
+        'timelineId': timeline,
+        'clipId': id,
+        'exposure': 1,
+        'denoise': 0.5,
+      });
+      expect(layers().last.clips.single.grade[GradeProp.exposure], 1);
+      expect(
+        () => run('clip_set_speed', {
+          'timelineId': timeline,
+          'clipId': id,
+          'percent': 200,
+        }),
+        fails('still'),
+      );
+    });
+  });
 }

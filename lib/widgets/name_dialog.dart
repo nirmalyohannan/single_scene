@@ -1,17 +1,23 @@
 import 'package:flutter/material.dart';
 
-/// Asks for a name. Returns null if cancelled or empty.
+/// Asks for a name, or for text of several [lines]. Returns null if cancelled or empty.
 Future<String?> showNameDialog(
   BuildContext context, {
   required String title,
   String initial = '',
+  int lines = 1,
 }) => showDialog<String>(
   context: context,
-  builder: (_) => _NameDialog(title: title, initial: initial),
+  builder: (_) => _NameDialog(title: title, initial: initial, lines: lines),
 );
 
 class _NameDialog extends StatefulWidget {
-  const _NameDialog({required this.title, required this.initial});
+  const _NameDialog({
+    required this.title,
+    required this.initial,
+    required this.lines,
+  });
+  final int lines;
   final String title;
   final String initial;
 
@@ -43,6 +49,8 @@ class _NameDialogState extends State<_NameDialog> {
     content: TextField(
       controller: _text,
       autofocus: true,
+      minLines: 1,
+      maxLines: widget.lines,
       textCapitalization: TextCapitalization.sentences,
       onSubmitted: (_) => _done(),
     ),

@@ -4,6 +4,7 @@ import 'animation.dart';
 import 'grade.dart';
 import 'model.dart';
 import 'retime.dart';
+import 'text.dart';
 import 'time.dart';
 
 /// A request to run one command, as sent by the UI or an AI tool.
@@ -195,7 +196,10 @@ final _specs = <CommandSpec>[
     'kind': Param(
       ParamType.string,
       'Media type',
-      oneOf: [for (final k in MediaKind.values) k.name],
+      oneOf: [
+        for (final k in MediaKind.values)
+          if (k.isFile) k.name,
+      ],
     ),
     'path': const Param(ParamType.string, 'Path of the original file'),
     'name': const Param(ParamType.string, 'Display name'),
@@ -438,6 +442,48 @@ final _specs = <CommandSpec>[
       'frames': const Param(ParamType.integer, 'Negative is earlier'),
     },
     (p, a, _) => _betweenNeighbours(p, a, slide: true),
+  ),
+
+  CommandSpec._('text_add', 'Show words above the picture', {
+    'timelineId': _timelineId,
+    'startFrame': const Param(ParamType.integer, 'Timeline position'),
+    'durationFrames': _optional(ParamType.integer, 'Default 3 seconds'),
+    'trackId': _optional(
+      ParamType.string,
+      'Default: the top video track with room, or a new one',
+    ),
+    'text': const Param(ParamType.string, 'Can have several lines'),
+    ..._textStyle,
+  }, _textAdd),
+
+  CommandSpec._(
+    'text_set',
+    'Change words or their style. Place them with clip_set',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'text': _optional(ParamType.string, 'New words'),
+      ..._textStyle,
+    },
+    _textSet,
+  ),
+
+  CommandSpec._(
+    'adjustment_add',
+    'Add a colour layer: its grade changes everything below it',
+    {
+      'timelineId': _timelineId,
+      'startFrame': const Param(ParamType.integer, 'Timeline position'),
+      'durationFrames': _optional(ParamType.integer, 'Default 3 seconds'),
+    },
+    (p, a, newId) => _addAbove(p, a, newId, (id, start, length) {
+      return Clip(
+        id: id,
+        mediaId: 'adjustment',
+        start: start,
+        duration: length,
+      );
+    }),
   ),
 
   CommandSpec._('grade_set', "Change a clip's basic colour controls", {
@@ -822,7 +868,7 @@ Project _clipAdd(Project p, _Args a, String Function() newId) =>
       final sourceIn = rate.toTicks(a.opt<int>('sourceInFrame') ?? 0);
       final frames =
           a.opt<int>('durationFrames') ??
-          (media.kind == MediaKind.image
+          (media.kind != MediaKind.video && media.kind != MediaKind.audio
               ? rate.nearestFrame(3 * ticksPerSecond)
               : rate.floorFrame(media.duration - sourceIn));
       final start = a.opt<int>('startFrame');
@@ -842,7 +888,12 @@ Project _clipSplit(Project p, _Args a, String Function() newId) =>
       if (at <= clip.start || at >= clip.end) {
         throw const EditException('The cut must be inside the clip');
       }
-      final left = clip.copyWith(duration: at - clip.start, fadeOut: 0);
+      // The words must not leave and appear again at the cut.
+      final left = clip.copyWith(
+        duration: at - clip.start,
+        fadeOut: 0,
+        text: clip.text?.withMotion(motionOut: TextMotion.none),
+      );
       return [
         left,
         clip.copyWith(
@@ -851,6 +902,7 @@ Project _clipSplit(Project p, _Args a, String Function() newId) =>
           duration: clip.end - at,
           sourceIn: left.sourceOut,
           fadeIn: 0,
+          text: clip.text?.withMotion(motionIn: TextMotion.none),
           transition: () => null,
         ),
       ];
@@ -1327,6 +1379,108 @@ List<CommandCall> gradeCalls(Grade grade, String timelineId, String clipId) {
         ],
       }),
   ];
+}
+
+final _textStyle = {
+  'font': _optional(
+    ParamType.string,
+    'Default sans',
+    oneOf: [for (final f in TextFont.values) f.name],
+  ),
+  'size': _optional(
+    ParamType.number,
+    "Line height as a part of the frame's height. Default 0.06",
+  ),
+  'color': _optional(ParamType.string, '#RRGGBB or #AARRGGBB. Default white'),
+  'bold': _optional(ParamType.boolean, 'Default true'),
+  'italic': _optional(ParamType.boolean, 'Default false'),
+  'align': _optional(
+    ParamType.string,
+    'Of several lines. Default center',
+    oneOf: [for (final s in TextSide.values) s.name],
+  ),
+  'outline': _optional(ParamType.number, 'Thickness, 0 to 1. Default 0'),
+  'outlineColor': _optional(ParamType.string, 'Default black'),
+  'shadow': _optional(ParamType.boolean, 'Default true'),
+  'background': _optional(
+    ParamType.string,
+    'Colour of a box behind the words, or none',
+  ),
+  for (final (key, what) in [
+    ('motionIn', 'How the words appear'),
+    ('motionOut', 'How they leave'),
+  ])
+    key: _optional(
+      ParamType.string,
+      '$what. Default none',
+      oneOf: [for (final m in TextMotion.values) m.name],
+    ),
+};
+
+TextContent _styled(TextContent old, _Args a) {
+  final json = {
+    ...old.toJson(),
+    for (final key in ['text', ..._textStyle.keys]) key: ?a.opt<Object>(key),
+  };
+  if (json['background'] == 'none') json['background'] = null;
+  return TextContent.fromJson(json);
+}
+
+Project _textAdd(Project p, _Args a, String Function() newId) =>
+    _addAbove(p, a, newId, (id, start, length) {
+      return Clip(
+        id: id,
+        mediaId: 'text',
+        start: start,
+        duration: length,
+        text: _styled(TextContent(a.str('text')), a),
+      );
+    }, trackId: a.opt<String>('trackId'));
+
+Project _textSet(Project p, _Args a, String Function() _) =>
+    _onClip(p, a, (t, track, clip) {
+      final old = clip.text;
+      if (old == null) throw const EditException('This clip has no text');
+      return [clip.copyWith(text: _styled(old, a))];
+    });
+
+/// Puts a clip on the top layer, or on a new one if there is no room.
+Project _addAbove(
+  Project p,
+  _Args a,
+  String Function() newId,
+  Clip Function(String id, int start, int length) make, {
+  String? trackId,
+}) => _onTimeline(p, a, (t) {
+  final clip = make(
+    newId(),
+    t.frameRate.toTicks(a.integer('startFrame')),
+    t.frameRate.toTicks(
+      a.opt<int>('durationFrames') ??
+          t.frameRate.nearestFrame(3 * ticksPerSecond),
+    ),
+  );
+  final track = trackId == null
+      ? topTrackWithRoom(t, clip.start, clip.end)
+      : _unlocked(_track(t, trackId));
+  if (track != null) {
+    return _replaceTrack(t, track.copyWith(clips: [...track.clips, clip]));
+  }
+  return t.copyWith(
+    tracks: [
+      ...t.tracks,
+      Track(id: newId(), kind: TrackKind.video, clips: [clip]),
+    ],
+  );
+});
+
+/// The top layer, if it can take a clip there. The main track never counts:
+/// what goes above the picture must not become part of it.
+Track? topTrackWithRoom(Timeline t, int start, int end) {
+  final layers = t.tracks.where((x) => x.kind == TrackKind.video);
+  if (layers.length < 2) return null;
+  final top = layers.last;
+  return !top.locked && top.isFree(start, end) ? top : null;
 }
 
 Project _onGrade(Project p, _Args a, Grade Function(Grade) change) =>

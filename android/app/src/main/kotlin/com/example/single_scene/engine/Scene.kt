@@ -70,7 +70,13 @@ data class SceneClip(
     /** Shows only this moment of the media. */
     val freezeUs: Long? = null,
     val grade: Grade? = null,
+    /** Has no picture: its grade changes what is below it. */
+    val isAdjustment: Boolean = false,
+    val text: TextStyle? = null,
 ) {
+    /** Changes when its open picture can no longer be used. */
+    val pictureKey: Any get() = text ?: path
+
     fun contains(timeUs: Long) = timeUs >= startUs && timeUs < startUs + durationUs
 
     /** The footage clock [offsetUs] after the clip's start. Keyframes use it. */
@@ -118,6 +124,8 @@ data class SceneClip(
             mediaDurationUs = map.long("mediaDurationUs"),
             freezeUs = (map["freezeUs"] as Number?)?.toLong(),
             grade = Grade.from(map["grade"] as Map<*, *>?),
+            isAdjustment = map["isAdjustment"] as Boolean? ?: false,
+            text = TextStyle.from(map["text"] as Map<*, *>?),
             )
         }
     }

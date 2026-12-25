@@ -596,4 +596,89 @@ class SceneTest {
             texture.release()
         }
     }
+
+    @Test
+    fun colourLayersGradeWhatIsBelow() {
+        val invert = Grade(curves = FloatArray(768) { 1 - (it / 3) / 255f })
+        val bottom = SceneClip(quarters(), 0, 1_000_000, isImage = true)
+        val layer = SceneClip("", 0, 1_000_000, id = "layer", isAdjustment = true, grade = invert)
+        val dot = SceneClip(image(), 0, 1_000_000, isImage = true, scale = Animated(0.1))
+        fun at(x: Int, y: Int, vararg tracks: SceneClip) =
+            rendered(Scene(320, 240, 30, 1, tracks.map { listOf(it) }, emptyList())) { it(x, y) }
+        // Each quarter is a different colour, so this also proves it is not upside down.
+        for ((x, y) in listOf(100 to 60, 220 to 60, 100 to 180, 220 to 180)) {
+            val plain = at(x, y, bottom)
+            val inverted = Color.rgb(255 - Color.red(plain), 255 - Color.green(plain), 255 - Color.blue(plain))
+            assertClose(inverted, at(x, y, bottom, layer), "$x,$y")
+            assertClose(plain, at(x, y, bottom, layer.copy(opacity = Animated(0.0))), "hidden $x,$y")
+        }
+        // What is above the layer keeps its colour.
+        assertClose(Color.rgb(20, 200, 90), at(160, 120, bottom, layer, dot), "above")
+    }
+
+    @Test
+    fun gradingLeavesTransparentPartsAlone() {
+        val file = File(files, "clear.png")
+        val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val bright = Grade(offset = floatArrayOf(0.5f, 0.5f, 0.5f))
+        val clip = SceneClip(file.path, 0, 1_000_000, isImage = true, grade = bright)
+        assertColor(Color.BLACK, rendered(scene(listOf(clip))) { it(160, 120) }, "clear")
+    }
+
+    @Test
+    fun denoisingRemovesGrainAndKeepsEdges() {
+        val random = java.util.Random(1)
+        val bitmap = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888)
+        for (x in 0 until 320) for (y in 0 until 240) {
+            val level = ((if (x < 160) 60 else 190) + random.nextGaussian() * 8).toInt().coerceIn(0, 255)
+            bitmap.setPixel(x, y, Color.rgb(level, level, level))
+        }
+        val file = File(files, "noise.png")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        fun row(grade: Grade?): List<Int> = rendered(
+            scene(listOf(SceneClip(file.path, 0, 1_000_000, isImage = true, grade = grade))),
+        ) { pixel -> (0 until 320).map { Color.red(pixel(it, 120)) } }
+        fun spread(levels: List<Int>): Double {
+            val mean = levels.average()
+            return kotlin.math.sqrt(levels.sumOf { (it - mean) * (it - mean) } / levels.size)
+        }
+        val before = row(null)
+        val after = row(Grade(denoise = 1f))
+        val left = 5 until 150
+        assertTrue(
+            "${spread(before.slice(left))} to ${spread(after.slice(left))}",
+            spread(after.slice(left)) < spread(before.slice(left)) * 0.4,
+        )
+        assertTrue("edge ${after[158]} ${after[161]}", after[158] < 85 && after[161] > 165)
+    }
+
+    @Test
+    fun drawsTextAlikeAtEverySize() {
+        val style = TextStyle("Hello wide world of moving pictures", size = 0.12f, shadow = false)
+        fun lit(width: Int, height: Int, style: TextStyle, timeUs: Long = 1_000_000): Double {
+            val clip = SceneClip("", 0, 2_000_000, id = "t", text = style)
+            val scene = Scene(width, height, 30, 1, listOf(listOf(clip)), emptyList())
+            GlContext().use {
+                Compositor(width, height).use { compositor ->
+                    SceneRenderer(scene, compositor).use { renderer ->
+                        renderer.render(timeUs)
+                        val bytes = compositor.pixels(width, height)
+                        return bytes.indices.step(4).sumOf { bytes[it].toInt() and 0xFF } / 255.0 /
+                            (width * height)
+                    }
+                }
+            }
+        }
+        val small = lit(320, 240, style)
+        assertTrue("some light: $small", small in 0.03..0.4)
+        assertEquals(small, lit(1280, 960, style), small * 0.03)
+        // Halfway through typing, about half of it is there.
+        val typed = lit(320, 240, style.copy(motionIn = "type"), 500_000)
+        assertTrue("typed $typed of $small", typed > small * 0.15 && typed < small * 0.6)
+        assertEquals(0.0, lit(320, 240, style.copy(motionIn = "fade"), 0), 0.001)
+        assertEquals(small / 2, lit(320, 240, style.copy(motionIn = "fade"), 200_000), small * 0.05)
+        assertEquals(small, lit(320, 240, style.copy(motionIn = "pop", motionOut = "rise")), small * 0.001)
+        assertTrue("box", lit(320, 240, style.copy(background = "#FFFFFF")) > small * 2)
+    }
 }

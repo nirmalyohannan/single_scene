@@ -51,6 +51,43 @@ void main() {
     for (final k in track.clips) (k.start / second, k.end / second),
   ];
 
+  test('text and colour layers go above and are pasted above', () {
+    final main = spans(c.mainTrack);
+    c.position.value = second;
+    c.addText('Hi');
+    expect(c.selected!.$2.text!.text, 'Hi');
+    c.copy();
+    c.position.value = 5 * second;
+    c.paste();
+    // The top layer had room, so there is still only one.
+    expect(spans(c.selected!.$1), [(1, 4), (5, 8)]);
+    c.position.value = 2 * second;
+    c.paste();
+    expect(spans(c.selected!.$1), [(2, 5)]);
+    c.addColorLayer();
+    expect(c.selected!.$2.mediaId, 'adjustment');
+    expect(spans(c.mainTrack), main);
+  });
+
+  test('one text style can be used on all, with one undo', () {
+    c.addText('A');
+    c.edit('text_set', {
+      'clipId': c.selected!.$2.id,
+      'color': '#FFCC00',
+      'size': 0.1,
+    });
+    final style = c.selected!.$2.text!;
+    c.addText('B');
+    c.edit('text_set', {'clipId': c.selected!.$2.id, 'background': '#000000'});
+    final before = c.project;
+    c.styleAllText(style);
+    final other = c.selected!.$2.text!;
+    expect((other.text, other.color, other.size), ('B', '#FFCC00', 0.1));
+    expect(other.background, isNull);
+    c.undo();
+    expect(c.project, same(before));
+  });
+
   test('overlay keeps its time, the main track closes up, one undo', () {
     final before = c.project;
     c.select(c.mainTrack.clips[1].id);

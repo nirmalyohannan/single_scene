@@ -605,6 +605,23 @@ class _Filmstrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!media.kind.isFile) {
+      final words = clip.text?.text.replaceAll('\n', ' ');
+      return ColoredBox(
+        color: words == null
+            ? const Color(0xFF2B5D7E)
+            : const Color(0xFF8A5A1C),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Text(
+            words ?? media.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
+        ),
+      );
+    }
     if (media.kind == MediaKind.image) {
       return Image.file(
         File(media.path),

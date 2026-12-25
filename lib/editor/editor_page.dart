@@ -14,6 +14,7 @@ import 'editor_controller.dart';
 import 'export_sheet.dart';
 import 'format_sheet.dart';
 import 'preview_view.dart';
+import 'text_panel.dart';
 import 'timeline_view.dart';
 
 class EditorPage extends StatefulWidget {
@@ -127,6 +128,7 @@ class _EditorPageState extends State<EditorPage> {
             child: switch (_c.selected == null ? null : _panel) {
               _Panel.adjust => ClipPanel(controller: _c),
               _Panel.grade => GradePanel(controller: _c),
+              _Panel.text => TextPanel(controller: _c),
               null => TimelineView(controller: _c),
             },
           ),
@@ -294,7 +296,7 @@ class _Transport extends StatelessWidget {
 }
 
 /// What is shown in place of the timeline.
-enum _Panel { adjust, grade }
+enum _Panel { adjust, grade, text }
 
 class _Tools extends StatelessWidget {
   const _Tools({
@@ -305,6 +307,13 @@ class _Tools extends StatelessWidget {
   final EditorController controller;
   final _Panel? panel;
   final ValueChanged<_Panel?> onPanel;
+
+  Future<void> _addText(BuildContext context) async {
+    final words = await showNameDialog(context, title: 'Text', lines: 4);
+    if (words == null) return;
+    controller.addText(words);
+    onPanel(_Panel.text);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -343,21 +352,7 @@ class _Tools extends StatelessWidget {
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
-          _Tool(
-            Icons.add_photo_alternate_outlined,
-            c.importing ? 'Adding…' : 'Media',
-            c.importing ? null : c.importMedia,
-          ),
-          _Tool(
-            Icons.folder_open_outlined,
-            'Files',
-            c.importing ? null : c.importFiles,
-          ),
-          c.recording
-              ? _Tool(Icons.stop_circle_outlined, 'Stop', c.stopVoice)
-              : _Tool(Icons.mic_none, 'Voice', c.startVoice),
           _Tool(Icons.content_cut, 'Split', hasClips ? c.split : null),
-          if (c.canPaste) _Tool(Icons.content_paste, 'Paste', c.paste),
           if (selected case (final track, final clip)) ...[
             if (panel != null)
               _Tool(
@@ -365,6 +360,8 @@ class _Tools extends StatelessWidget {
                 'Timeline',
                 () => onPanel(null),
               ),
+            if (panel != _Panel.text && clip.text != null)
+              _Tool(Icons.text_fields, 'Edit text', () => onPanel(_Panel.text)),
             if (panel != _Panel.adjust)
               _Tool(Icons.tune, 'Adjust', () => onPanel(_Panel.adjust)),
             if (panel != _Panel.grade && track.kind == TrackKind.video)
@@ -390,6 +387,31 @@ class _Tools extends StatelessWidget {
               }),
             ),
           ],
+          _Tool(
+            Icons.add_photo_alternate_outlined,
+            c.importing ? 'Adding…' : 'Media',
+            c.importing ? null : c.importMedia,
+          ),
+          _Tool(
+            Icons.folder_open_outlined,
+            'Files',
+            c.importing ? null : c.importFiles,
+          ),
+          c.recording
+              ? _Tool(Icons.stop_circle_outlined, 'Stop', c.stopVoice)
+              : _Tool(Icons.mic_none, 'Voice', c.startVoice),
+          _Tool(Icons.title, 'Text', hasClips ? () => _addText(context) : null),
+          _Tool(
+            Icons.filter_b_and_w_outlined,
+            'Colour layer',
+            hasClips
+                ? () {
+                    c.addColorLayer();
+                    onPanel(_Panel.grade);
+                  }
+                : null,
+          ),
+          if (c.canPaste) _Tool(Icons.content_paste, 'Paste', c.paste),
           if (hasClips) ...[
             _Tool(Icons.checklist, 'Select', c.startMarking),
             _Tool(Icons.bookmark_add_outlined, 'Marker', c.addMarker),
