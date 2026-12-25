@@ -8,8 +8,10 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.util.Log
 import com.example.single_scene.engine.EncoderChoice
 import com.example.single_scene.engine.Exporter
+import com.example.single_scene.engine.Lut
 import com.example.single_scene.engine.PreviewPlayer
 import com.example.single_scene.engine.Scene
 import com.example.single_scene.engine.Waveform
@@ -75,6 +77,15 @@ class EngineChannel(
                 )
                 result.success(null)
             }
+            "checkLut" -> background(files, result) {
+                Lut.read(call.argument<String>("path")!!)
+                null
+            }
+            "scopePixels" -> {
+                val current = preview
+                if (current == null) result.success(null)
+                else current.scopePixels { main.post { result.success(it) } }
+            }
             "seek" -> {
                 preview?.seek(call.argument<Number>("timeUs")!!.toLong())
                 result.success(null)
@@ -117,7 +128,10 @@ class EngineChannel(
             onPosition = { timeUs, playing ->
                 send("position", mapOf("timeUs" to timeUs, "playing" to playing))
             },
-            onError = { send("previewError", describe(it)) },
+            onError = {
+                Log.w("SingleScene", "Preview", it)
+                send("previewError", describe(it))
+            },
         )
         return target.id()
     }

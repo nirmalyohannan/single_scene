@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:scene_core/scene_core.dart';
 
+import '../grading/looks.dart';
+
 class ProjectSummary {
   const ProjectSummary(this.id, this.name, this.modified);
   final String id;
@@ -99,15 +101,21 @@ class ProjectStore {
     try {
       await media.create(recursive: true);
       final paths = <String, String>{};
-      for (final item in source.media) {
-        final target = '${media.path}/${item.path.split('/').last}';
-        await File(item.path).copy(target);
-        paths[item.path] = target;
+      for (final path in [
+        for (final item in source.media) item.path,
+        for (final lut in source.luts) lut.path,
+      ]) {
+        final target = '${media.path}/${path.split('/').last}';
+        await File(path).copy(target);
+        paths[path] = target;
       }
       final json = source.toJson();
       json['id'] = newId;
       json['name'] = '${source.name} copy';
-      for (final item in (json['media'] as List).cast<Map<String, Object?>>()) {
+      for (final item in [
+        ...json['media']! as List,
+        ...(json['luts'] ?? const []) as List,
+      ].cast<Map<String, Object?>>()) {
         item['path'] = paths[item['path']];
       }
       await save(Project.fromJson(json));
@@ -115,6 +123,28 @@ class ProjectStore {
       await _folder(newId).delete(recursive: true);
       rethrow;
     }
+  }
+
+  // Projects are folders, so a file next to them is never taken for one.
+  File get _looks => File('${_root.path}/looks.json');
+
+  /// The grades that the user saved, for use in every project.
+  Future<List<Look>> loadLooks() async {
+    if (!_looks.existsSync()) return [];
+    final json = jsonDecode(await _looks.readAsString()) as List;
+    return [
+      for (final j in json) Look.fromJson((j as Map).cast<String, Object?>()),
+    ];
+  }
+
+  Future<void> saveLooks(List<Look> looks) async {
+    await _root.create(recursive: true);
+    final next = File('${_looks.path}.new');
+    await next.writeAsString(
+      jsonEncode([for (final l in looks) l.toJson()]),
+      flush: true,
+    );
+    await next.rename(_looks.path);
   }
 
   Future<void> delete(String id) => _folder(id).delete(recursive: true);

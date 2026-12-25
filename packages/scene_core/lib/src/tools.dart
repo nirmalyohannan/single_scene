@@ -14,7 +14,7 @@ class ToolHost {
   final Set<String> readOnlyTimelines;
 
   /// Adding files needs access to the phone's storage, so only the app does it.
-  static const _appOnly = {'media_add'};
+  static const _appOnly = {'media_add', 'lut_add'};
 
   static final List<Map<String, Object?>> tools = [
     _tool(
@@ -125,6 +125,10 @@ class ToolHost {
     return {
       'revision': editor.revision,
       'name': p.name,
+      if (p.luts.isNotEmpty)
+        'luts': [
+          for (final l in p.luts) {'id': l.id, 'name': l.name},
+        ],
       'media': [
         for (final m in p.media)
           {

@@ -33,7 +33,7 @@ class PreviewPlayer(
     @Volatile private var wantedScene: Pair<Scene, Long>? = null
 
     init {
-        run {
+        onWorker {
             gl = GlContext()
             window = gl.createWindow(surface)
             gl.makeCurrent(window)
@@ -41,7 +41,7 @@ class PreviewPlayer(
         }
     }
 
-    private fun run(block: () -> Unit) {
+    private fun onWorker(block: () -> Unit) {
         handler.post { runCatching(block).onFailure(onError) }
     }
 
@@ -61,7 +61,8 @@ class PreviewPlayer(
             val wasPlaying = sound != null
             stopSound()
             scene = next
-            renderer?.update(next) ?: run { renderer = SceneRenderer(next, compositor) }
+            val current = renderer
+            if (current == null) renderer = SceneRenderer(next, compositor) else current.update(next)
             show(if (wasPlaying) positionUs else timeUs)
             if (wasPlaying) startPlaying()
         }.onFailure(onError)
@@ -81,9 +82,27 @@ class PreviewPlayer(
         }.onFailure(onError)
     }
 
-    fun play() = run(::startPlaying)
+    /** Gives a small copy of the frame on screen, or null if there is none. */
+    fun scopePixels(then: (Map<String, Any>?) -> Unit) {
+        val posted = handler.post {
+            then(
+                runCatching {
+                    if (renderer == null) return@runCatching null
+                    val (across, down) = Compositor.scopeSize(width, height)
+                    mapOf(
+                        "width" to across,
+                        "height" to down,
+                        "bytes" to compositor.pixels(across, down),
+                    )
+                }.onFailure(onError).getOrNull(),
+            )
+        }
+        if (!posted) then(null)
+    }
 
-    fun pause() = run {
+    fun play() = onWorker(::startPlaying)
+
+    fun pause() = onWorker {
         stopSound()
         onPosition(positionUs, false)
     }

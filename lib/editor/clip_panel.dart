@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart' hide Easing;
 import 'package:scene_core/scene_core.dart';
 
+import '../widgets/setting_slider.dart';
 import 'editor_controller.dart';
 import 'speed_sheet.dart';
 
@@ -287,30 +288,15 @@ class _ClipPanelState extends State<ClipPanel> {
     void Function(double) onChanged, {
     VoidCallback? onReset,
     Widget? trailing,
-  }) => SizedBox(
-    height: 44,
-    child: Row(
-      children: [
-        SizedBox(
-          width: 84,
-          child: GestureDetector(onDoubleTap: onReset, child: Text(label)),
-        ),
-        Expanded(
-          child: Slider(
-            label: label,
-            value: value.clamp(min, max),
-            min: min,
-            max: max,
-            onChangeStart: (_) => _group = randomId(),
-            onChanged: onChanged,
-          ),
-        ),
-        SizedBox(
-          width: 52,
-          child: Text(format(value), textAlign: TextAlign.end),
-        ),
-        SizedBox(width: 44, child: trailing),
-      ],
-    ),
+  }) => SettingSlider(
+    label: label,
+    value: value,
+    min: min,
+    max: max,
+    format: format,
+    onStart: () => _group = randomId(),
+    onChanged: onChanged,
+    onReset: onReset,
+    trailing: trailing,
   );
 }

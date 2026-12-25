@@ -57,17 +57,17 @@ Edits has only "Add version" in the project menu (S).
 ## 5. Colour grading
 
 - [ ] P3 Adjust: auto, brightness, contrast, highlights, shadows (S); exposure, whites, blacks, saturation, vibrance (+, the lower part of this panel was not captured)
-- [ ] P3 White balance: temperature, tint (S)
-- [ ] P3 HSL: 8 colours × hue, saturation, luminance (S)
+- [x] P3 White balance: temperature, tint (S)
+- [x] P3 HSL: 8 colours × hue, saturation, luminance (S)
 - [ ] P3 Style: sharpen, vignette, fade, noise reduction (S)
-- [ ] P3 Colour wheels: global plus more to the right (S); lift, gamma, gain, offset (+)
-- [ ] P3 Curves: master, R, G, B (S)
-- [ ] P3 Apply to all, save adjustment, saved presets (S)
-- [ ] P3 Filters with strength (S)
-- [ ] P3 `.cube` LUT import, 1D and 3D (W for the Mac app; mobile not confirmed)
+- [x] P3 Colour wheels: global plus more to the right (S); lift, gamma, gain, offset (+)
+- [x] P3 Curves: master, R, G, B (S)
+- [x] P3 Apply to all, save adjustment, saved presets (S)
+- [x] P3 Filters with strength (S)
+- [x] P3 `.cube` LUT import, 1D and 3D (W for the Mac app; mobile not confirmed)
 - [ ] P3 Log to Rec.709 conversion (W)
 - [ ] P3 Copy grade; before/after; adjustment layer (+)
-- [ ] P3 Scopes: histogram, waveform, parade, vectorscope (+)
+- [x] P3 Scopes: histogram, waveform, parade, vectorscope (+)
 - [ ] P7 Secondary grading: qualifiers and masked grades (+)
 
 ## 6. Audio

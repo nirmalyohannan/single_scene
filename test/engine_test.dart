@@ -130,7 +130,7 @@ void main() {
   });
 
   test('a neutral grade sends neutral numbers', () {
-    final map = gradeOf(Grade.none);
+    final map = gradeOf(Grade.none, project);
     expect(map['light'], everyElement(closeTo(1, 1e-9)));
     expect(map['gamma'], [1, 1, 1]);
     expect(map['gain'], [1, 1, 1]);
@@ -142,6 +142,7 @@ void main() {
       Grade.none
           .withProp(GradeProp.temperature, 1)
           .withProp(GradeProp.tint, -0.5),
+      project,
     );
     final [r, g, b] = (warm['light']! as List).cast<double>();
     expect(0.2126 * r + 0.7152 * g + 0.0722 * b, closeTo(1, 1e-9));

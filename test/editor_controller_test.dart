@@ -6,6 +6,7 @@ import 'package:scene_core/scene_core.dart';
 import 'package:single_scene/data/project_store.dart';
 import 'package:single_scene/editor/editor_controller.dart';
 import 'package:single_scene/engine/media_engine.dart';
+import 'package:single_scene/grading/looks.dart';
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
@@ -257,5 +258,30 @@ void main() {
     expect(c.keyframeHere(ClipProp.x)!.easing, Easing.hold);
     c.undo();
     expect(c.easingHere, Easing.linear);
+  });
+
+  test('looks replace the whole grade, and saved ones outlive the editor', () {
+    c.select(c.mainTrack.clips.first.id);
+    c.editGrade('grade_set', {'exposure': 1});
+    for (final look in builtInLooks) {
+      c.applyLook(look.grade);
+      expect(c.selected!.$2.grade.toJson(), look.grade.toJson());
+    }
+    c.undo();
+    expect(
+      c.selected!.$2.grade.toJson(),
+      builtInLooks[builtInLooks.length - 2].grade.toJson(),
+    );
+  });
+
+  test('saved looks are kept for every project', () async {
+    await c.saveLook(Look('Mine', builtInLooks.first.grade));
+    await c.saveLook(Look('Mine', builtInLooks.last.grade));
+    final store = ProjectStore(dir);
+    final [look] = await store.loadLooks();
+    expect(look.grade.toJson(), builtInLooks.last.grade.toJson());
+    expect(await store.list(), hasLength(1));
+    await c.deleteLook(c.savedLooks.single);
+    expect(await store.loadLooks(), isEmpty);
   });
 }

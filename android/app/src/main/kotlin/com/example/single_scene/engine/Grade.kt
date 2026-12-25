@@ -23,6 +23,11 @@ class Grade(
     val hsl: FloatArray? = null,
     /** Red, green and blue for each of 256 input levels, or null. */
     val curves: FloatArray? = null,
+    /** A .cube file, or null. */
+    val lutPath: String? = null,
+    val lutStrength: Float = 1f,
+    /** Before all other changes instead of after them. */
+    val lutFirst: Boolean = false,
     val strength: Float = 1f,
 ) {
     companion object {
@@ -51,6 +56,9 @@ class Grade(
                 offset = many("offset")!!,
                 hsl = many("hsl"),
                 curves = many("curves"),
+                lutPath = map["lutPath"] as String?,
+                lutStrength = (map["lutStrength"] as Number?)?.toFloat() ?: 1f,
+                lutFirst = map["lutFirst"] as Boolean? ?: false,
                 strength = one("strength"),
             )
         }

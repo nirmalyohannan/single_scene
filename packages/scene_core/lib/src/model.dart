@@ -452,13 +452,31 @@ class Timeline {
   );
 }
 
+/// A colour table file (.cube) that clips can use.
+class LutItem {
+  const LutItem({required this.id, required this.name, required this.path});
+  final String id;
+  final String name;
+  final String path;
+
+  Map<String, Object?> toJson() => {'id': id, 'name': name, 'path': path};
+
+  factory LutItem.fromJson(Map<String, Object?> j) => LutItem(
+    id: j['id'] as String,
+    name: j['name'] as String,
+    path: j['path'] as String,
+  );
+}
+
 class Project {
   Project({
     required this.id,
     required this.name,
     List<MediaItem> media = const [],
+    List<LutItem> luts = const [],
     required List<Timeline> timelines,
   }) : media = List.unmodifiable(media),
+       luts = List.unmodifiable(luts),
        timelines = List.unmodifiable(timelines);
 
   static const schemaVersion = 1;
@@ -466,6 +484,7 @@ class Project {
   final String id;
   final String name;
   final List<MediaItem> media;
+  final List<LutItem> luts;
   final List<Timeline> timelines;
 
   MediaItem mediaById(String id) => media.firstWhere(
@@ -481,11 +500,13 @@ class Project {
   Project copyWith({
     String? name,
     List<MediaItem>? media,
+    List<LutItem>? luts,
     List<Timeline>? timelines,
   }) => Project(
     id: id,
     name: name ?? this.name,
     media: media ?? this.media,
+    luts: luts ?? this.luts,
     timelines: timelines ?? this.timelines,
   );
 
@@ -494,6 +515,7 @@ class Project {
     'id': id,
     'name': name,
     'media': [for (final m in media) m.toJson()],
+    if (luts.isNotEmpty) 'luts': [for (final l in luts) l.toJson()],
     'timelines': [for (final t in timelines) t.toJson()],
   };
 
@@ -507,6 +529,7 @@ class Project {
       id: j['id'] as String,
       name: j['name'] as String,
       media: _list(j['media'], MediaItem.fromJson),
+      luts: _list(j['luts'] ?? const [], LutItem.fromJson),
       timelines: _list(j['timelines'], Timeline.fromJson),
     )..validate();
   }
@@ -526,6 +549,9 @@ class Project {
       unique(m.id);
       pool[m.id] = m;
     }
+    for (final l in luts) {
+      unique(l.id);
+    }
     for (final timeline in timelines) {
       unique(timeline.id);
       if (timeline.width < 16 || timeline.height < 16) {
@@ -544,6 +570,10 @@ class Project {
         for (final clip in track.clips) {
           unique(clip.id);
           _validateClip(clip, track, pool[clip.mediaId]);
+          final lut = clip.grade.lut?.lutId;
+          if (lut != null && !luts.any((l) => l.id == lut)) {
+            throw EditException('No LUT with id "$lut"');
+          }
           if (clip.start < previousEnd) {
             throw EditException('Clip "${clip.id}" overlaps another clip');
           }

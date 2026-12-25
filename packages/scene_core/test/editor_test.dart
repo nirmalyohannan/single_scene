@@ -941,4 +941,26 @@ void main() {
       expect(curveAt(straight, 0.77), closeTo(0.77, 1e-9));
     });
   });
+
+  test('a colour table must exist, and is saved with the project', () {
+    final id = add(length: 50);
+    void use(String lut) => run('grade_set_lut', {
+      'timelineId': timeline,
+      'clipId': id,
+      'lutId': lut,
+      'first': true,
+    });
+    expect(() => use('nope'), fails('No LUT'));
+    final lut = run('lut_add', {
+      'path': '/l.cube',
+      'name': 'Log',
+    }).createdIds.single;
+    use(lut);
+    final json = jsonDecode(jsonEncode(editor.project.toJson())) as Map;
+    final read = Project.fromJson(json.cast<String, Object?>());
+    expect(read.toJson(), editor.project.toJson());
+    expect(clips().single.grade.lut!.first, isTrue);
+    run('grade_set_lut', {'timelineId': timeline, 'clipId': id});
+    expect(clips().single.grade.isNone, isTrue);
+  });
 }

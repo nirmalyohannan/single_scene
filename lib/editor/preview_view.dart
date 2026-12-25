@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:scene_core/scene_core.dart';
 
+import '../grading/scopes.dart';
 import 'editor_controller.dart';
 import 'placement.dart';
 
@@ -97,6 +98,21 @@ class _PreviewViewState extends State<PreviewView> {
                       children: [
                         const ColoredBox(color: Colors.black),
                         if (texture != null) Texture(textureId: texture),
+                        ValueListenableBuilder(
+                          valueListenable: _c.scope,
+                          builder: (context, scope, _) => scope == null
+                              ? const SizedBox.shrink()
+                              : Align(
+                                  alignment: Alignment.topLeft,
+                                  child: SizedBox(
+                                    width: min(200, box.maxWidth * 0.6),
+                                    child: ScopeView(
+                                      scope: scope,
+                                      read: _c.scopePixels,
+                                    ),
+                                  ),
+                                ),
+                        ),
                         ValueListenableBuilder(
                           valueListenable: _c.position,
                           builder: (context, ticks, _) {

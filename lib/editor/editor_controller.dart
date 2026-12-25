@@ -10,6 +10,8 @@ import 'package:scene_core/scene_core.dart';
 
 import '../data/project_store.dart';
 import '../engine/media_engine.dart';
+import '../grading/looks.dart';
+import '../grading/scopes.dart';
 import 'placement.dart';
 import 'timeline_math.dart';
 
@@ -47,12 +49,17 @@ class EditorController extends ChangeNotifier {
   var _linked = true;
   var _historyRevision = 0;
   var _playing = false;
+  var _original = false;
+  var _savedLooks = <Look>[];
   var _importing = false;
 
   /// Where the voice-over being recorded starts.
   int? _recordingFrom;
   var _active = false;
   var _disposed = false;
+
+  /// The scope over the preview, if any.
+  final scope = ValueNotifier<Scope?>(null);
 
   /// Playhead in ticks. Separate from the rest because it changes constantly.
   final position = ValueNotifier(0);
@@ -123,7 +130,7 @@ class EditorController extends ChangeNotifier {
       textureId = id;
       notifyListeners();
     }
-    final scene = sceneOf(project, timeline);
+    final scene = sceneOf(project, timeline, graded: !_original);
     // The microphone would pick up the sound.
     if (recording) scene['audioClips'] = const <Object?>[];
     await _engine.setScene(scene, position.value);
@@ -197,6 +204,97 @@ class EditorController extends ChangeNotifier {
   void select(String? clipId) {
     _selectedClipId = clipId;
     notifyListeners();
+  }
+
+  // Colour
+
+  List<Look> get savedLooks => _savedLooks;
+
+  /// Runs a grade command on the selected clip.
+  void editGrade(
+    String name, [
+    Map<String, Object?> args = const {},
+    String? group,
+  ]) {
+    final clip = selected?.$2;
+    if (clip != null) edit(name, {'clipId': clip.id, ...args}, group: group);
+  }
+
+  void applyLook(Grade grade) {
+    final clip = selected?.$2;
+    if (clip != null) run(gradeCalls(grade, _timelineId, clip.id));
+  }
+
+  /// Adds a .cube file and uses it on the selected clip.
+  Future<void> importLut() async {
+    // Phones do not know the type of .cube files, so any file can be picked.
+    final file = await openFile();
+    if (file == null || _disposed) return;
+    // The picker can replace the ending, for example by ".bin".
+    final name = file.name.replaceAll(RegExp(r'\.\w{1,5}$'), '');
+    try {
+      await _engine.checkLut(file.path);
+      final path = await _store.importFile(
+        project.id,
+        File(file.path),
+        file.name,
+      );
+      if (_disposed) return;
+      final group = randomId();
+      final added = run([
+        CommandCall('lut_add', {
+          'name': name.trim().isEmpty ? 'LUT' : name,
+          'path': path,
+        }),
+      ], group: group);
+      if (added != null) {
+        editGrade('grade_set_lut', {'lutId': added.createdIds.single}, group);
+      }
+    } on PlatformException catch (e) {
+      _report('Could not read ${file.name}: ${e.message}');
+    } on FileSystemException catch (e) {
+      _report('Could not save: ${e.osError?.message ?? e.message}');
+    }
+  }
+
+  /// Shows the clips without their grades, to compare.
+  void showOriginal(bool original) {
+    _original = original;
+    unawaited(_updatePreview());
+  }
+
+  Future<ScopePixels?> scopePixels() => _engine.scopePixels();
+
+  Future<void> _loadLooks() async {
+    try {
+      _savedLooks = await _store.loadLooks();
+      if (!_disposed) notifyListeners();
+    } on Object {
+      _report('Your saved grades could not be read');
+    }
+  }
+
+  /// A look with the same name is replaced. Colour tables belong to one
+  /// project, so a look leaves them out.
+  Future<void> saveLook(Look look) => _changeLooks([
+    for (final l in _savedLooks)
+      if (l.name != look.name) l,
+    Look(look.name, look.grade.withLut(null)),
+  ]);
+
+  Future<void> deleteLook(Look look) => _changeLooks([
+    for (final l in _savedLooks)
+      if (l != look) l,
+  ]);
+
+  Future<void> _changeLooks(List<Look> looks) async {
+    try {
+      await _store.saveLooks(looks);
+      _savedLooks = looks;
+      if (!_disposed) notifyListeners();
+    } on FileSystemException catch (e) {
+      _report('Could not save: ${e.osError?.message ?? e.message}');
+    }
   }
 
   // Several clips at once
@@ -683,6 +781,7 @@ class EditorController extends ChangeNotifier {
 
   /// Brings back the undo steps of the last session.
   Future<void> restoreHistory() async {
+    unawaited(_loadLooks());
     final history = await _store.loadHistory(project.id);
     if (_disposed || history == null || editor.revision != 0) return;
     if (editor.restoreHistory(history)) notifyListeners();
@@ -698,6 +797,7 @@ class EditorController extends ChangeNotifier {
     unawaited(flush().then((_) => _saveHistory()));
     unawaited(_messages.close());
     position.dispose();
+    scope.dispose();
     super.dispose();
   }
 }

@@ -71,6 +71,17 @@ class Rgb {
 
 enum CurveChannel { master, red, green, blue }
 
+/// The use of a colour table from the project's list.
+class LutUse {
+  const LutUse(this.lutId, {this.strength = 1, this.first = false});
+  final String lutId;
+  final double strength;
+
+  /// Before all other changes, as needed for tables that turn log footage into
+  /// normal colours. Otherwise after them.
+  final bool first;
+}
+
 /// How the colours of a clip are changed.
 class Grade {
   const Grade({
@@ -78,6 +89,7 @@ class Grade {
     this.hsl = const {},
     this.wheels = const {},
     this.curves = const {},
+    this.lut,
     this.strength = 1,
   });
 
@@ -91,12 +103,18 @@ class Grade {
   /// Points from (0, 0) to (1, 1), in order. Missing curves change nothing.
   final Map<CurveChannel, List<(double, double)>> curves;
 
+  final LutUse? lut;
+
   /// 0 shows the original picture, 1 the whole grade.
   final double strength;
 
   /// Whether the picture stays as it is, whatever the strength.
   bool get isNone =>
-      props.isEmpty && hsl.isEmpty && wheels.isEmpty && curves.isEmpty;
+      props.isEmpty &&
+      hsl.isEmpty &&
+      wheels.isEmpty &&
+      curves.isEmpty &&
+      lut == null;
 
   double operator [](GradeProp p) => props[p] ?? 0;
 
@@ -116,6 +134,7 @@ class Grade {
           points == null || points.isEmpty ? null : points,
         ),
       );
+  Grade withLut(LutUse? value) => _copy(lut: () => value);
   Grade withStrength(double value) => _copy(strength: value);
 
   static Map<K, V> _with<K, V>(Map<K, V> map, K key, V? value) => {
@@ -129,12 +148,14 @@ class Grade {
     Map<HueBand, Hsl>? hsl,
     Map<Wheel, Rgb>? wheels,
     Map<CurveChannel, List<(double, double)>>? curves,
+    LutUse? Function()? lut,
     double? strength,
   }) => Grade(
     props: props ?? this.props,
     hsl: hsl ?? this.hsl,
     wheels: wheels ?? this.wheels,
     curves: curves ?? this.curves,
+    lut: lut == null ? this.lut : lut(),
     strength: strength ?? this.strength,
   );
 
@@ -153,7 +174,9 @@ class Grade {
     if (!small.every((v) => within(v, -1, 1))) {
       return 'colour changes must be from -1 to 1';
     }
-    if (!within(strength, 0, 1)) return 'strength must be from 0 to 1';
+    if (!within(strength, 0, 1) || !within(lut?.strength ?? 1, 0, 1)) {
+      return 'strength must be from 0 to 1';
+    }
     for (final points in curves.values) {
       if (points.length < 2) return 'a curve needs at least two points';
       for (final (i, (x, y)) in points.indexed) {
@@ -188,6 +211,8 @@ class Grade {
             for (final (x, y) in value) [x, y],
           ],
       },
+    if (lut case final lut?)
+      'lut': {'id': lut.lutId, 'strength': lut.strength, 'first': lut.first},
     if (strength != 1) 'strength': strength,
   };
 
@@ -221,6 +246,14 @@ class Grade {
         CurveChannel.values,
         (v) => [for (final p in v.cast<List<Object?>>()) (at(p, 0), at(p, 1))],
       ),
+      lut: switch (j['lut']) {
+        final Map<Object?, Object?> lut => LutUse(
+          lut['id']! as String,
+          strength: (lut['strength']! as num).toDouble(),
+          first: lut['first']! as bool,
+        ),
+        _ => null,
+      },
       strength: (j['strength'] as num? ?? 1).toDouble(),
     );
   }

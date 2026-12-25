@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:scene_core/scene_core.dart';
 
+import '../grading/scopes.dart';
+
 class MediaFacts {
   const MediaFacts({
     required this.kind,
@@ -105,6 +107,23 @@ class MediaEngine {
       });
   Future<void> seek(int ticks) =>
       _channel.invokeMethod('seek', {'timeUs': ticksToMicros(ticks)});
+
+  /// Throws a [PlatformException] that explains why a .cube file is unusable.
+  Future<void> checkLut(String path) =>
+      _channel.invokeMethod('checkLut', {'path': path});
+
+  /// A small copy of the frame in the preview, or null if there is none.
+  Future<ScopePixels?> scopePixels() async {
+    final map = await _channel.invokeMapMethod<String, Object?>('scopePixels');
+    return map == null
+        ? null
+        : ScopePixels(
+            map['width']! as int,
+            map['height']! as int,
+            map['bytes']! as Uint8List,
+          );
+  }
+
   Future<void> play() => _channel.invokeMethod('play');
   Future<void> pause() => _channel.invokeMethod('pause');
 
@@ -144,6 +163,7 @@ Map<String, Object?> sceneOf(
   Timeline timeline, {
   int? width,
   int? height,
+  bool graded = true,
 }) {
   Map<String, Object?> clip(Clip c, MediaItem media) {
     final start = ticksToMicros(c.start);
@@ -176,7 +196,8 @@ Map<String, Object?> sceneOf(
       'fadeInUs': ticksToMicros(c.fadeIn),
       'fadeOutUs': ticksToMicros(c.fadeOut),
       'isImage': media.kind == MediaKind.image,
-      if (!c.grade.isNone && c.grade.strength > 0) 'grade': gradeOf(c.grade),
+      if (graded && !c.grade.isNone && c.grade.strength > 0)
+        'grade': gradeOf(c.grade, project),
     };
   }
 
@@ -228,7 +249,7 @@ Map<String, Object?> sceneOf(
 }
 
 /// The numbers that the engine's shader needs.
-Map<String, Object?> gradeOf(Grade g) {
+Map<String, Object?> gradeOf(Grade g, Project project) {
   final warmth = g[GradeProp.temperature];
   final tint = g[GradeProp.tint];
   // Light of each colour, without changing the brightness of grey.
@@ -289,6 +310,11 @@ Map<String, Object?> gradeOf(Grade g) {
           ])
             curve(channel, curve(CurveChannel.master, i / 255)),
       ],
+    if (g.lut case final use?) ...{
+      'lutPath': project.luts.firstWhere((l) => l.id == use.lutId).path,
+      'lutStrength': use.strength,
+      'lutFirst': use.first,
+    },
     'strength': g.strength,
   };
 }

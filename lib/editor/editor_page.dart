@@ -8,6 +8,7 @@ import '../ai/chat_page.dart';
 import '../data/project_store.dart';
 import '../engine/media_engine.dart';
 import '../widgets/name_dialog.dart';
+import '../grading/grade_panel.dart';
 import 'clip_panel.dart';
 import 'editor_controller.dart';
 import 'export_sheet.dart';
@@ -37,7 +38,7 @@ class _EditorPageState extends State<EditorPage> {
   late final EditorController _c;
   late final AppLifecycleListener _lifecycle;
   var _exporting = false;
-  var _adjusting = false;
+  _Panel? _panel;
   late final StreamSubscription<String> _messages;
 
   @override
@@ -123,16 +124,18 @@ class _EditorPageState extends State<EditorPage> {
           _Transport(controller: _c),
           Expanded(
             flex: 4,
-            child: _adjusting && _c.selected != null
-                ? ClipPanel(controller: _c)
-                : TimelineView(controller: _c),
+            child: switch (_c.selected == null ? null : _panel) {
+              _Panel.adjust => ClipPanel(controller: _c),
+              _Panel.grade => GradePanel(controller: _c),
+              null => TimelineView(controller: _c),
+            },
           ),
           SafeArea(
             top: false,
             child: _Tools(
               controller: _c,
-              adjusting: _adjusting,
-              onAdjust: () => setState(() => _adjusting = !_adjusting),
+              panel: _panel,
+              onPanel: (panel) => setState(() => _panel = panel),
             ),
           ),
         ],
@@ -290,15 +293,18 @@ class _Transport extends StatelessWidget {
   );
 }
 
+/// What is shown in place of the timeline.
+enum _Panel { adjust, grade }
+
 class _Tools extends StatelessWidget {
   const _Tools({
     required this.controller,
-    required this.adjusting,
-    required this.onAdjust,
+    required this.panel,
+    required this.onPanel,
   });
   final EditorController controller;
-  final bool adjusting;
-  final VoidCallback onAdjust;
+  final _Panel? panel;
+  final ValueChanged<_Panel?> onPanel;
 
   @override
   Widget build(BuildContext context) {
@@ -353,11 +359,20 @@ class _Tools extends StatelessWidget {
           _Tool(Icons.content_cut, 'Split', hasClips ? c.split : null),
           if (c.canPaste) _Tool(Icons.content_paste, 'Paste', c.paste),
           if (selected case (final track, final clip)) ...[
-            _Tool(
-              adjusting ? Icons.view_timeline_outlined : Icons.tune,
-              adjusting ? 'Timeline' : 'Adjust',
-              onAdjust,
-            ),
+            if (panel != null)
+              _Tool(
+                Icons.view_timeline_outlined,
+                'Timeline',
+                () => onPanel(null),
+              ),
+            if (panel != _Panel.adjust)
+              _Tool(Icons.tune, 'Adjust', () => onPanel(_Panel.adjust)),
+            if (panel != _Panel.grade && track.kind == TrackKind.video)
+              _Tool(
+                Icons.palette_outlined,
+                'Colour',
+                () => onPanel(_Panel.grade),
+              ),
             if (c.ripples(track))
               _Tool(Icons.layers_outlined, 'Overlay', c.moveToOverlay),
             _Tool(Icons.copy_outlined, 'Copy', c.copy),

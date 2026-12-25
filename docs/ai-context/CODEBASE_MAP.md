@@ -16,6 +16,10 @@
 | Waveforms | `android/app/src/main/kotlin/com/example/single_scene/engine/Waveform.kt`, `lib/editor/waveform_painter.dart` | `Waveform`, `WaveformPainter` |
 | Voice-over | `android/app/src/main/kotlin/com/example/single_scene/VoiceRecorder.kt`, `lib/editor/editor_controller.dart` | `VoiceRecorder`, `startVoice` |
 | Markers | `packages/scene_core/lib/src/model.dart`, `lib/editor/marker_dialog.dart` | `Marker`, `showMarkerDialog` |
+| Grade of a clip | `packages/scene_core/lib/src/grade.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Grade.kt`, `android/app/src/main/kotlin/com/example/single_scene/engine/Compositor.kt` | `Grade`, `curveAt`, `gradeOf`, `gradeCalls` |
+| Colour panel, wheels, curves, filters | `lib/grading/grade_panel.dart`, `lib/grading/color_wheel.dart`, `lib/grading/curve_editor.dart`, `lib/grading/looks.dart` | `GradePanel`, `Look` |
+| Scopes | `lib/grading/scopes.dart` | `Scope`, `scopeImage` |
+| `.cube` tables | `android/app/src/main/kotlin/com/example/single_scene/engine/Lut.kt` | `Lut` |
 | Touch on the preview, its outline | `lib/editor/preview_view.dart`, `lib/editor/placement.dart` | `PreviewView`, `Placement` |
 | Clip settings, transitions | `lib/editor/clip_panel.dart`, `lib/editor/transition_sheet.dart` | `ClipPanel`, `TransitionSheet` |
 | Snapping, trim limits, drop position | `lib/editor/timeline_math.dart` | `snapTo()`, `trimLimits()`, `dropIndex()` |

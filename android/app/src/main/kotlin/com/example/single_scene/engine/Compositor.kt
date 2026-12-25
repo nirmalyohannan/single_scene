@@ -37,6 +37,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
     private val quad = IntArray(1)
     private val vertices = IntArray(1)
     private val curves = IntArray(1)
+    private val luts = LinkedHashMap<String, LoadedLut>()
     private val curveData =
         ByteBuffer.allocateDirect(256 * 3 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
@@ -150,7 +151,10 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, curves[0])
         GLES30.glUniform1i(at("uCurves"), 3)
+        GLES30.glUniform1i(at("uLut"), 4)
+        GLES30.glUniform1i(at("uRow"), 5)
         GLES30.glUniform1f(at("uStrength"), grade?.strength ?: 0f)
+        GLES30.glUniform1i(at("uLutSize"), 0)
         if (grade == null) return
         GLES30.glUniform3fv(at("uLight"), 1, grade.light, 0)
         GLES30.glUniform1f(at("uBrightness"), grade.brightness)
@@ -164,6 +168,18 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glUniform3fv(at("uGamma"), 1, grade.gamma, 0)
         GLES30.glUniform3fv(at("uWheelGain"), 1, grade.gain, 0)
         GLES30.glUniform3fv(at("uOffset"), 1, grade.offset, 0)
+        grade.lutPath?.let { path ->
+            val lut = luts.getOrPut(path) { load(Lut.read(path)) }
+            GLES30.glActiveTexture(if (lut.isCube) GLES30.GL_TEXTURE4 else GLES30.GL_TEXTURE5)
+            GLES30.glBindTexture(lut.target, lut.texture)
+            GLES30.glUniform1i(at("uLutSize"), lut.size)
+            GLES30.glUniform1i(at("uLutIsCube"), if (lut.isCube) 1 else 0)
+            GLES30.glUniform3fv(at("uLutLow"), 1, lut.low, 0)
+            GLES30.glUniform3fv(at("uLutHigh"), 1, lut.high, 0)
+            GLES30.glUniform1f(at("uLutStrength"), grade.lutStrength)
+            GLES30.glUniform1i(at("uLutFirst"), if (grade.lutFirst) 1 else 0)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+        }
         GLES30.glUniform1i(at("uHasHsl"), if (grade.hsl != null) 1 else 0)
         grade.hsl?.let { GLES30.glUniform3fv(at("uHsl"), 8, it, 0) }
         GLES30.glUniform1i(at("uHasCurves"), if (grade.curves != null) 1 else 0)
@@ -177,10 +193,50 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         }
     }
 
+    private class LoadedLut(
+        val texture: Int, val size: Int, val isCube: Boolean, val low: FloatArray, val high: FloatArray,
+    ) {
+        val target get() = if (isCube) GLES30.GL_TEXTURE_3D else GLES30.GL_TEXTURE_2D
+    }
+
+    private fun load(lut: Lut): LoadedLut {
+        // The largest table takes 17 MB, and a scene rarely uses many.
+        if (luts.size >= 4) {
+            val oldest = luts.keys.first()
+            GLES30.glDeleteTextures(1, intArrayOf(luts.remove(oldest)!!.texture), 0)
+        }
+        val id = IntArray(1)
+        GLES30.glGenTextures(1, id, 0)
+        val loaded = LoadedLut(id[0], lut.size, lut.isCube, lut.low, lut.high)
+        GLES30.glActiveTexture(if (lut.isCube) GLES30.GL_TEXTURE4 else GLES30.GL_TEXTURE5)
+        GLES30.glBindTexture(loaded.target, id[0])
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
+        if (lut.isCube) {
+            GLES30.glTexImage3D(
+                loaded.target, 0, GLES30.GL_RGB16F, lut.size, lut.size, lut.size, 0,
+                GLES30.GL_RGB, GLES30.GL_FLOAT, lut.values,
+            )
+        } else {
+            GLES30.glTexImage2D(
+                loaded.target, 0, GLES30.GL_RGB16F, lut.size, 1, 0,
+                GLES30.GL_RGB, GLES30.GL_FLOAT, lut.values,
+            )
+        }
+        // The shader reads exact entries and mixes them itself.
+        GLES30.glTexParameteri(loaded.target, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
+        GLES30.glTexParameteri(loaded.target, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+        checkGl("colour table")
+        return loaded
+    }
+
     /** Copies the finished frame to the current window. */
     fun output(windowWidth: Int = width, windowHeight: Int = height) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        GLES30.glViewport(0, 0, windowWidth, windowHeight)
+        drawOutput(windowWidth, windowHeight)
+    }
+
+    private fun drawOutput(across: Int, down: Int) {
+        GLES30.glViewport(0, 0, across, down)
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glUseProgram(outputProgram)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
@@ -191,18 +247,55 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         checkGl("output")
     }
 
+    /** The finished frame in another size, as RGBA bytes from top to bottom. */
+    fun pixels(across: Int, down: Int): ByteArray {
+        val texture = IntArray(1)
+        val frame = IntArray(1)
+        GLES30.glGenTextures(1, texture, 0)
+        GLES30.glGenFramebuffers(1, frame, 0)
+        try {
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])
+            GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGBA8, across, down)
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, frame[0])
+            GLES30.glFramebufferTexture2D(
+                GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, texture[0], 0,
+            )
+            drawOutput(across, down)
+            val data = ByteBuffer.allocateDirect(across * down * 4)
+            GLES30.glReadPixels(0, 0, across, down, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, data)
+            checkGl("read")
+            // OpenGL starts at the bottom.
+            val bytes = ByteArray(across * down * 4)
+            for (y in 0 until down) {
+                data.position((down - 1 - y) * across * 4)
+                data.get(bytes, y * across * 4, across * 4)
+            }
+            return bytes
+        } finally {
+            GLES30.glDeleteFramebuffers(1, frame, 0)
+            GLES30.glDeleteTextures(1, texture, 0)
+        }
+    }
+
     override fun close() {
         GLES30.glDeleteFramebuffers(1, target, 0)
         GLES30.glDeleteTextures(1, image, 0)
         GLES30.glDeleteTextures(1, curves, 0)
+        for (lut in luts.values) GLES30.glDeleteTextures(1, intArrayOf(lut.texture), 0)
         GLES30.glDeleteBuffers(1, quad, 0)
         GLES30.glDeleteVertexArrays(1, vertices, 0)
         GLES30.glDeleteProgram(layerProgram)
         GLES30.glDeleteProgram(outputProgram)
     }
 
-    private companion object {
-        const val LAYER_VERTEX = """#version 300 es
+    companion object {
+        /** About 30,000 pixels: enough for scopes and quick to count. */
+        fun scopeSize(width: Int, height: Int): Pair<Int, Int> {
+            val scale = kotlin.math.sqrt(30_000.0 / (width * height))
+            return (width * scale).toInt().coerceAtLeast(1) to (height * scale).toInt().coerceAtLeast(1)
+        }
+
+        private const val LAYER_VERTEX = """#version 300 es
 layout(location = 0) in vec2 aCorner;
 uniform vec4 uRect;
 uniform vec4 uCrop;
@@ -226,7 +319,7 @@ void main() {
   if (uTurns == 3) t = vec2(1.0 - u.y, u.x);
   vTexture = uCrop.xy + t * uCrop.zw;
 }"""
-        const val LAYER_FRAGMENT = """#version 300 es
+        private const val LAYER_FRAGMENT = """#version 300 es
 precision highp float;
 uniform sampler2D uY;
 uniform sampler2D uU;
@@ -254,6 +347,14 @@ uniform bool uHasHsl;
 uniform vec3 uHsl[8];
 uniform bool uHasCurves;
 uniform float uFrameHeight;
+uniform highp sampler3D uLut;
+uniform sampler2D uRow;
+uniform int uLutSize;
+uniform bool uLutIsCube;
+uniform vec3 uLutLow;
+uniform vec3 uLutHigh;
+uniform float uLutStrength;
+uniform bool uLutFirst;
 in vec2 vTexture;
 in vec2 vCorner;
 out vec4 color;
@@ -267,6 +368,40 @@ vec4 read(vec2 at) {
   if (uIsRgb) return rgb;
   vec3 yuv = vec3(rgb.r, texture(uU, q).r, texture(uV, q).r);
   return vec4(uYuvToRgb * (yuv - uYuvOffset), 1.0);
+}
+
+vec3 row(vec3 at) {
+  ivec3 i = ivec3(at);
+  ivec3 j = min(i + 1, uLutSize - 1);
+  vec3 a = vec3(texelFetch(uRow, ivec2(i.r, 0), 0).r, texelFetch(uRow, ivec2(i.g, 0), 0).g,
+      texelFetch(uRow, ivec2(i.b, 0), 0).b);
+  vec3 b = vec3(texelFetch(uRow, ivec2(j.r, 0), 0).r, texelFetch(uRow, ivec2(j.g, 0), 0).g,
+      texelFetch(uRow, ivec2(j.b, 0), 0).b);
+  return mix(a, b, at - vec3(i));
+}
+
+// Mixes the 4 entries around a colour that keep greys free of tints.
+vec3 cube(vec3 at) {
+  ivec3 i = min(ivec3(at), uLutSize - 2);
+  vec3 f = at - vec3(i);
+  // From the lowest corner to the highest, along the largest part first.
+  ivec3 one = f.r >= f.g && f.r >= f.b ? ivec3(1, 0, 0)
+      : f.g >= f.b ? ivec3(0, 1, 0) : ivec3(0, 0, 1);
+  ivec3 last = f.b <= f.r && f.b <= f.g ? ivec3(0, 0, 1)
+      : f.g <= f.r ? ivec3(0, 1, 0) : ivec3(1, 0, 0);
+  float high = max(f.r, max(f.g, f.b));
+  float low = min(f.r, min(f.g, f.b));
+  float middle = f.r + f.g + f.b - high - low;
+  return texelFetch(uLut, i, 0).rgb * (1.0 - high)
+      + texelFetch(uLut, i + one, 0).rgb * (high - middle)
+      + texelFetch(uLut, i + 1 - last, 0).rgb * (middle - low)
+      + texelFetch(uLut, i + 1, 0).rgb * low;
+}
+
+vec3 looked(vec3 c) {
+  if (uLutSize == 0) return c;
+  vec3 at = clamp((c - uLutLow) / (uLutHigh - uLutLow), 0.0, 1.0) * float(uLutSize - 1);
+  return mix(c, uLutIsCube ? cube(at) : row(at), uLutStrength);
 }
 
 float lumaOf(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -304,6 +439,7 @@ vec3 hsl(vec3 c) {
 }
 
 vec3 graded(vec3 c) {
+  if (uLutFirst) c = looked(c);
   c = power(power(c, 2.4) * uLight, 1.0 / 2.4);
   c = power(c, exp2(-uBrightness));
   c = uContrast > 0.0
@@ -329,6 +465,7 @@ vec3 graded(vec3 c) {
   float vivid = (1.0 + uColorful.x) * (1.0 + uColorful.y * clamp(1.0 - chroma, 0.0, 1.0));
   c = mix(vec3(lumaOf(c)), c, vivid);
   if (uHasHsl) c = hsl(c);
+  if (!uLutFirst) c = looked(c);
   return c * (1.0 - 0.25 * uStyle.x) + 0.12 * uStyle.x;
 }
 
@@ -368,7 +505,7 @@ void main() {
   }
   color = vec4(c, sum.a) * cover;
 }"""
-        const val OUTPUT_VERTEX = """#version 300 es
+        private const val OUTPUT_VERTEX = """#version 300 es
 layout(location = 0) in vec2 aCorner;
 out vec2 vTexture;
 void main() {
@@ -377,7 +514,7 @@ void main() {
 }"""
 
         // Dither hides banding when 16-bit values become 8-bit.
-        const val OUTPUT_FRAGMENT = """#version 300 es
+        private const val OUTPUT_FRAGMENT = """#version 300 es
 precision highp float;
 uniform sampler2D uImage;
 in vec2 vTexture;
@@ -387,7 +524,7 @@ void main() {
   color = vec4(clamp(texture(uImage, vTexture).rgb, 0.0, 1.0) + (n - 0.5) / 255.0, 1.0);
 }"""
 
-        fun program(vertex: String, fragment: String): Int {
+        private fun program(vertex: String, fragment: String): Int {
             val program = GLES30.glCreateProgram()
             for ((type, source) in listOf(
                 GLES30.GL_VERTEX_SHADER to vertex,
@@ -409,7 +546,7 @@ void main() {
             return program
         }
 
-        fun checkGl(step: String) {
+        private fun checkGl(step: String) {
             val error = GLES30.glGetError()
             check(error == GLES30.GL_NO_ERROR) { "GL $step failed: 0x${Integer.toHexString(error)}" }
         }

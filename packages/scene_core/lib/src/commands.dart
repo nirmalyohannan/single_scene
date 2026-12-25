@@ -210,6 +210,23 @@ final _specs = <CommandSpec>[
     'sourceAuthor': _optional(ParamType.string, 'Original author or channel'),
   }, _mediaAdd),
 
+  CommandSpec._(
+    'lut_add',
+    'Add a .cube colour table to the project',
+    {
+      'path': const Param(ParamType.string, 'Path on the phone'),
+      'name': const Param(ParamType.string, 'Display name'),
+    },
+    (p, a, newId) {
+      return p.copyWith(
+        luts: [
+          ...p.luts,
+          LutItem(id: newId(), name: a.name('name'), path: a.name('path')),
+        ],
+      );
+    },
+  ),
+
   CommandSpec._('media_remove', 'Remove unused media. Keeps the file', {
     'mediaId': const Param(ParamType.string, 'Media id'),
   }, _mediaRemove),
@@ -478,6 +495,17 @@ final _specs = <CommandSpec>[
       'Two or more of [input, output] from 0 to 1, or none to remove it',
     ),
   }, _gradeSetCurve),
+
+  CommandSpec._('grade_set_lut', "Use one of the project's colour tables", {
+    'timelineId': _timelineId,
+    'clipId': _clipId,
+    'lutId': _optional(ParamType.string, 'Leave out to remove it'),
+    'strength': _optional(ParamType.number, '0 to 1. Default 1'),
+    'first': _optional(
+      ParamType.boolean,
+      'Before all other changes, for log footage. Default false: after them',
+    ),
+  }, _gradeSetLut),
 
   CommandSpec._('grade_copy', "Give other clips this clip's whole grade", {
     'timelineId': _timelineId,
@@ -1261,6 +1289,46 @@ Project _clipSet(Project p, _Args a, String Function() _) =>
       return [next];
     });
 
+/// The commands that turn any grade of a clip into [grade].
+List<CommandCall> gradeCalls(Grade grade, String timelineId, String clipId) {
+  CommandCall call(String name, [Map<String, Object?> args = const {}]) =>
+      CommandCall(name, {'timelineId': timelineId, 'clipId': clipId, ...args});
+  return [
+    call('grade_reset'),
+    call('grade_set', {
+      for (final MapEntry(:key, :value) in grade.props.entries) key.name: value,
+      'strength': grade.strength,
+    }),
+    if (grade.lut case final lut?)
+      call('grade_set_lut', {
+        'lutId': lut.lutId,
+        'strength': lut.strength,
+        'first': lut.first,
+      }),
+    for (final MapEntry(:key, :value) in grade.hsl.entries)
+      call('grade_set_hsl', {
+        'band': key.name,
+        'hue': value.hue,
+        'saturation': value.saturation,
+        'luminance': value.luminance,
+      }),
+    for (final MapEntry(:key, :value) in grade.wheels.entries)
+      call('grade_set_wheel', {
+        'wheel': key.name,
+        'red': value.red,
+        'green': value.green,
+        'blue': value.blue,
+      }),
+    for (final MapEntry(:key, :value) in grade.curves.entries)
+      call('grade_set_curve', {
+        'channel': key.name,
+        'points': [
+          for (final (x, y) in value) [x, y],
+        ],
+      }),
+  ];
+}
+
 Project _onGrade(Project p, _Args a, Grade Function(Grade) change) =>
     _onClip(p, a, (t, track, clip) {
       if (track.kind != TrackKind.video) {
@@ -1315,6 +1383,23 @@ Project _gradeSetCurve(Project p, _Args a, String Function() _) => _onGrade(
       ((point[0] as num).toDouble(), (point[1] as num).toDouble()),
   ]),
 );
+
+Project _gradeSetLut(Project p, _Args a, String Function() _) {
+  final id = a.opt<String>('lutId');
+  return _onGrade(
+    p,
+    a,
+    (grade) => grade.withLut(
+      id == null
+          ? null
+          : LutUse(
+              id,
+              strength: a.opt<num>('strength')?.toDouble() ?? 1,
+              first: a.flag('first'),
+            ),
+    ),
+  );
+}
 
 Project _gradeCopy(Project p, _Args a, String Function() _) =>
     _onTimeline(p, a, (t) {

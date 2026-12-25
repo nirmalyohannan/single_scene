@@ -2,8 +2,10 @@ package com.example.single_scene.engine
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.SurfaceTexture
 import android.media.MediaMetadataRetriever
 import android.opengl.GLES30
+import android.view.Surface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -16,6 +18,8 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.CancellationException
 import kotlin.math.PI
 import kotlin.math.abs
@@ -492,6 +496,104 @@ class SceneTest {
         for ((i, grade) in tones.withIndex()) {
             val levels = (0..255 step 15).map { Color.red(gradedColor(Color.rgb(it, it, it), grade)) }
             assertEquals("grade $i: $levels", levels.sorted(), levels)
+        }
+    }
+
+    @Test
+    fun givesPixelsForTheScopes() {
+        val scene = scene(listOf(SceneClip(quarters(), 0, 1_000_000, isImage = true)))
+        GlContext().use {
+            Compositor(320, 240).use { compositor ->
+                SceneRenderer(scene, compositor).use { renderer ->
+                    renderer.render(0)
+                    val full = compositor.pixels(320, 240)
+                    val small = compositor.pixels(80, 60)
+                    fun at(bytes: ByteArray, width: Int, x: Int, y: Int) = Color.rgb(
+                        bytes[(y * width + x) * 4].toInt() and 0xFF,
+                        bytes[(y * width + x) * 4 + 1].toInt() and 0xFF,
+                        bytes[(y * width + x) * 4 + 2].toInt() and 0xFF,
+                    )
+                    for ((x, y) in listOf(100 to 60, 220 to 60, 100 to 180, 220 to 180)) {
+                        val expected = rendered(scene) { it(x, y) }
+                        assertColor(expected, at(full, 320, x, y), "$x,$y")
+                        assertColor(expected, at(small, 80, x / 4, y / 4), "small $x,$y")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun cube(name: String, text: String) = File(files, name).apply { writeText(text) }.path
+
+    @Test
+    fun usesColourTables() {
+        fun table(size: Int, entry: (Float, Float, Float) -> String) = buildString {
+            append("\uFEFFTITLE \"Test\"\n# comment\nLUT_3D_SIZE $size\n")
+            for (b in 0 until size) for (g in 0 until size) for (r in 0 until size) {
+                val n = size - 1f
+                append(entry(r / n, g / n, b / n)).append("\r\n")
+            }
+        }
+        val color = Color.rgb(200, 90, 40)
+        val same = cube("same.cube", table(5) { r, g, b -> "$r $g $b" })
+        assertClose(color, gradedColor(color, Grade(lutPath = same)), "unchanged")
+        // Swaps red and blue, which also proves the order of the entries.
+        val swap = cube("swap.cube", table(3) { r, g, b -> "$b $g $r" })
+        assertClose(Color.rgb(40, 90, 200), gradedColor(color, Grade(lutPath = swap)), "swapped")
+        assertClose(
+            Color.rgb(120, 90, 120), gradedColor(color, Grade(lutPath = swap, lutStrength = 0.5f)), "half",
+        )
+        // The order matters: red is removed before or after the swap.
+        val noRed = floatArrayOf(-1f, 0f, 0f)
+        assertClose(
+            Color.rgb(40, 90, 0), gradedColor(color, Grade(lutPath = swap, offset = noRed)), "after",
+        )
+        assertClose(
+            Color.rgb(0, 90, 200),
+            gradedColor(color, Grade(lutPath = swap, lutFirst = true, offset = noRed)), "first",
+        )
+        val row = cube("row.cube", "LUT_1D_SIZE 3\n1 0 0\n0.5 0.5 0.5\n0 1 1\n")
+        assertClose(Color.rgb(55, 90, 40), gradedColor(color, Grade(lutPath = row)), "1D")
+        val wide = cube("wide.cube", "DOMAIN_MAX 2 2 2\nLUT_1D_SIZE 2\n0 0 0\n1 1 1\n")
+        assertClose(Color.rgb(100, 45, 20), gradedColor(color, Grade(lutPath = wide)), "range")
+    }
+
+    @Test
+    fun explainsBadColourTables() {
+        for ((text, part) in listOf(
+            "hello" to "not a .cube",
+            "" to "not a .cube",
+            "LUT_3D_SIZE 2\n0 0 0\n" to "1 of 8",
+            "LUT_1D_SIZE 2\n0 0 0\n0 x 0\n" to "Line 3",
+            "LUT_3D_SIZE 900\n" to "900",
+        )) {
+            val message = runCatching { Lut.parse(text.lineSequence()) }.exceptionOrNull()?.message
+            assertTrue("$text: $message", message?.contains(part) == true)
+        }
+    }
+
+    @Test
+    fun previewShowsItsFirstSceneAtOnce() {
+        val texture = SurfaceTexture(false).apply { setDefaultBufferSize(320, 240) }
+        val surface = Surface(texture)
+        val events = LinkedBlockingQueue<Any>()
+        val player = PreviewPlayer(
+            surface, 320, 240, onPosition = { time, _ -> events.add(time) }, onError = events::add,
+        )
+        try {
+            player.setScene(scene(listOf(SceneClip(image(), 0, 1_000_000, isImage = true))), 500_000)
+            assertEquals(500_000L, events.poll(5, TimeUnit.SECONDS))
+            val pixels = LinkedBlockingQueue<Any>()
+            player.scopePixels { pixels.add(it ?: "none") }
+            val map = pixels.poll(5, TimeUnit.SECONDS) as Map<*, *>
+            val bytes = map["bytes"] as ByteArray
+            assertEquals((map["width"] as Int) * (map["height"] as Int) * 4, bytes.size)
+            player.seek(100_000)
+            assertEquals(100_000L, events.poll(5, TimeUnit.SECONDS))
+        } finally {
+            player.close()
+            surface.release()
+            texture.release()
         }
     }
 }
