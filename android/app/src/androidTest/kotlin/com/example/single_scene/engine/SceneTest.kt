@@ -424,4 +424,74 @@ class SceneTest {
         for (i in 5 until 295) if (i !in 195..205) assertTrue("$i: ${peaks[i]}", peaks[i] in 30..33)
         assertEquals(0, Waveform.measure(clip("counter.mp4")).size)
     }
+
+    /** What [grade] makes of one colour. */
+    private fun gradedColor(color: Int, grade: Grade, x: Int = 160, y: Int = 120): Int {
+        val file = File(files, "plain.png")
+        val bitmap = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(color)
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val clip = SceneClip(file.path, 0, 1_000_000, isImage = true, grade = grade)
+        return rendered(scene(listOf(clip))) { it(x, y) }
+    }
+
+    private fun assertClose(expected: Int, actual: Int, what: String) = assertTrue(
+        "$what: expected ${Integer.toHexString(expected)}, got ${Integer.toHexString(actual)}",
+        abs(Color.red(expected) - Color.red(actual)) <= 1 &&
+            abs(Color.green(expected) - Color.green(actual)) <= 1 &&
+            abs(Color.blue(expected) - Color.blue(actual)) <= 1,
+    )
+
+    @Test
+    fun gradesColours() {
+        fun grey(level: Int) = Color.rgb(level, level, level)
+        val skin = Color.rgb(200, 150, 120)
+        val hsl = FloatArray(24)
+        val curves = FloatArray(768) { 1 - (it / 3) / 255f }
+
+        // A grade of only neutral values must not change anything.
+        for (color in listOf(skin, Color.BLACK, Color.WHITE, Color.BLUE, grey(7))) {
+            val neutral = Grade(hsl = hsl, curves = FloatArray(768) { (it / 3) / 255f })
+            assertClose(color, gradedColor(color, neutral), "neutral")
+        }
+        // One stop doubles the light: 100 * 2^(1 / 2.4) = 133.5.
+        assertClose(grey(133), gradedColor(grey(100), Grade(light = floatArrayOf(2f, 2f, 2f))), "exposure")
+        for (color in listOf(Color.BLACK, Color.WHITE)) {
+            val tones = Grade(brightness = 0.7f, contrast = 0.8f, highlights = -1f, shadows = 1f)
+            assertClose(color, gradedColor(color, tones), "ends stay")
+        }
+        assertClose(grey(255 - 60), gradedColor(grey(60), Grade(curves = curves)), "curve")
+        // 0.2126 * 200 + 0.7152 * 150 + 0.0722 * 120 = 158.5
+        assertClose(grey(158), gradedColor(skin, Grade(saturation = -1f)), "black and white")
+        val lift = Grade(lift = floatArrayOf(0.2f, 0f, 0f))
+        assertClose(Color.rgb(51, 0, 0), gradedColor(Color.BLACK, lift), "lift black")
+        assertClose(Color.WHITE, gradedColor(Color.WHITE, lift), "lift white")
+        val half = Grade(curves = curves, strength = 0.5f)
+        assertClose(grey(127), gradedColor(grey(60), half), "strength")
+
+        // Only blue: green stays, blue turns towards purple, grey stays.
+        hsl[5 * 3] = 1f
+        assertClose(Color.GREEN, gradedColor(Color.GREEN, Grade(hsl = hsl)), "other hue")
+        assertClose(grey(90), gradedColor(grey(90), Grade(hsl = hsl)), "grey")
+        val purple = gradedColor(Color.BLUE, Grade(hsl = hsl))
+        assertTrue("purple ${Integer.toHexString(purple)}", Color.red(purple) > 60 && Color.blue(purple) > 200)
+
+        val dark = gradedColor(grey(200), Grade(vignette = 1f), x = 1, y = 1)
+        assertTrue("corner", Color.red(dark) < 80)
+        assertClose(grey(200), gradedColor(grey(200), Grade(vignette = 1f)), "middle")
+    }
+
+    @Test
+    fun tonesNeverSwapDarkAndLight() {
+        val tones = listOf(-1f, 1f).flatMap { v ->
+            listOf(
+                Grade(highlights = v), Grade(shadows = v), Grade(whites = v),
+                Grade(blacks = v), Grade(contrast = v), Grade(brightness = v),
+            )
+        }
+        for ((i, grade) in tones.withIndex()) {
+            val levels = (0..255 step 15).map { Color.red(gradedColor(Color.rgb(it, it, it), grade)) }
+            assertEquals("grade $i: $levels", levels.sorted(), levels)
+        }
+    }
 }

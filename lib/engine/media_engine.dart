@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:scene_core/scene_core.dart';
@@ -175,6 +176,7 @@ Map<String, Object?> sceneOf(
       'fadeInUs': ticksToMicros(c.fadeIn),
       'fadeOutUs': ticksToMicros(c.fadeOut),
       'isImage': media.kind == MediaKind.image,
+      if (!c.grade.isNone && c.grade.strength > 0) 'grade': gradeOf(c.grade),
     };
   }
 
@@ -222,6 +224,72 @@ Map<String, Object?> sceneOf(
                 when media.hasAudio && c.freezeAt == null && !_silent(c))
               sound(track, i, media),
     ],
+  };
+}
+
+/// The numbers that the engine's shader needs.
+Map<String, Object?> gradeOf(Grade g) {
+  final warmth = g[GradeProp.temperature];
+  final tint = g[GradeProp.tint];
+  // Light of each colour, without changing the brightness of grey.
+  final balance = [
+    pow(2, 0.5 * warmth + 0.15 * tint),
+    pow(2, -0.3 * tint),
+    pow(2, -0.5 * warmth + 0.15 * tint),
+  ];
+  final grey = 0.2126 * balance[0] + 0.7152 * balance[1] + 0.0722 * balance[2];
+  final light = pow(2, g[GradeProp.exposure]) / grey;
+
+  List<double> wheel(Wheel w, double Function(double) convert) => [
+    for (final v in (g.wheels[w] ?? const Rgb()).values) convert(v),
+  ];
+
+  double curve(CurveChannel channel, double x) {
+    final points = g.curves[channel];
+    return points == null ? x : curveAt(points, x);
+  }
+
+  return {
+    'light': [for (final b in balance) (b * light).toDouble()],
+    for (final p in const [
+      GradeProp.brightness,
+      GradeProp.contrast,
+      GradeProp.highlights,
+      GradeProp.shadows,
+      GradeProp.whites,
+      GradeProp.blacks,
+      GradeProp.saturation,
+      GradeProp.vibrance,
+      GradeProp.fade,
+      GradeProp.sharpen,
+      GradeProp.vignette,
+    ])
+      p.name: g[p],
+    'lift': wheel(Wheel.lift, (v) => v * 0.25),
+    'gamma': wheel(Wheel.gamma, (v) => pow(2, -v).toDouble()),
+    'gain': wheel(Wheel.gain, (v) => pow(2, v).toDouble()),
+    'offset': wheel(Wheel.offset, (v) => v * 0.25),
+    if (g.hsl.isNotEmpty)
+      'hsl': [
+        for (final band in HueBand.values)
+          if (g.hsl[band] ?? const Hsl() case final v) ...[
+            v.hue,
+            v.saturation,
+            v.luminance,
+          ],
+      ],
+    // Red, green, blue for each of 256 input levels.
+    if (g.curves.isNotEmpty)
+      'curves': [
+        for (var i = 0; i < 256; i++)
+          for (final channel in const [
+            CurveChannel.red,
+            CurveChannel.green,
+            CurveChannel.blue,
+          ])
+            curve(channel, curve(CurveChannel.master, i / 255)),
+      ],
+    'strength': g.strength,
   };
 }
 

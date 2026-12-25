@@ -1,4 +1,5 @@
 import 'animation.dart';
+import 'grade.dart';
 import 'retime.dart';
 import 'time.dart';
 
@@ -91,6 +92,7 @@ class Clip {
     this.fadeIn = 0,
     this.fadeOut = 0,
     this.transition,
+    this.grade = Grade.none,
   });
 
   final String id;
@@ -124,6 +126,7 @@ class Clip {
 
   /// From the clip before. Has no effect if that clip does not touch this one.
   final Transition? transition;
+  final Grade grade;
 
   int get end => start + duration;
 
@@ -180,6 +183,7 @@ class Clip {
     int? fadeIn,
     int? fadeOut,
     Transition? Function()? transition,
+    Grade? grade,
   }) => Clip(
     id: id ?? this.id,
     mediaId: mediaId,
@@ -198,6 +202,7 @@ class Clip {
     fadeIn: fadeIn ?? this.fadeIn,
     fadeOut: fadeOut ?? this.fadeOut,
     transition: transition == null ? this.transition : transition(),
+    grade: grade ?? this.grade,
   );
 
   Map<String, Object?> toJson() => {
@@ -225,6 +230,7 @@ class Clip {
     if (fadeIn != 0) 'fadeIn': fadeIn,
     if (fadeOut != 0) 'fadeOut': fadeOut,
     if (transition != null) 'transition': transition!.toJson(),
+    if (!grade.isNone || grade.strength != 1) 'grade': grade.toJson(),
   };
 
   factory Clip.fromJson(Map<String, Object?> j) {
@@ -258,6 +264,9 @@ class Clip {
       transition: j['transition'] == null
           ? null
           : Transition.fromJson(j['transition'] as List),
+      grade: j['grade'] == null
+          ? Grade.none
+          : Grade.fromJson((j['grade'] as Map).cast<String, Object?>()),
     );
   }
 }
@@ -576,6 +585,7 @@ class Project {
         c.height < 0.01) {
       fail('is cropped too far');
     }
+    if (clip.grade.problem case final problem?) fail('grade: $problem');
     if ((clip.transition?.duration ?? 1) <= 0) fail('has an empty transition');
     if (clip.fadeIn < 0 || clip.fadeOut < 0) fail('has a negative fade');
     for (final (i, p) in clip.speedCurve.indexed) {

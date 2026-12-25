@@ -869,4 +869,76 @@ void main() {
     run('marker_delete', {'timelineId': timeline, 'markerId': id});
     expect(t().markers, hasLength(1));
   });
+
+  group('grading', () {
+    late String id;
+    setUp(() => id = add(length: 50));
+    void grade(String name, [Map<String, Object?> args = const {}]) =>
+        run(name, {'timelineId': timeline, 'clipId': id, ...args});
+
+    test('every part is stored, copied, saved and reset', () {
+      final other = add(length: 50);
+      grade('grade_set', {'exposure': 1, 'contrast': 0.2, 'strength': 0.5});
+      grade('grade_set', {'contrast': 0});
+      grade('grade_set_hsl', {'band': 'blue', 'saturation': -0.5});
+      grade('grade_set_hsl', {'band': 'blue', 'hue': 0.25});
+      grade('grade_set_wheel', {
+        'wheel': 'lift',
+        'red': 0.1,
+        'green': 0,
+        'blue': -0.1,
+      });
+      grade('grade_set_curve', {
+        'channel': 'master',
+        'points': [
+          [0, 0.1],
+          [1, 0.9],
+        ],
+      });
+      final g = clips().first.grade;
+      expect(g.props, {GradeProp.exposure: 1});
+      expect(g.hsl[HueBand.blue]!.saturation, -0.5);
+      expect(g.hsl[HueBand.blue]!.hue, 0.25);
+      grade('grade_copy');
+      expect(clips().last.grade, same(g));
+      final json = jsonDecode(jsonEncode(editor.project.toJson())) as Map;
+      expect(
+        Project.fromJson(json.cast<String, Object?>()).toJson(),
+        editor.project.toJson(),
+      );
+      grade('grade_reset');
+      expect(clips().first.grade.isNone, isTrue);
+      grade('grade_copy', {'toClipId': other});
+      expect(clips().last.grade.isNone, isTrue);
+    });
+
+    test('impossible values are explained', () {
+      expect(() => grade('grade_set', {'contrast': 2}), fails('contrast'));
+      expect(
+        () => grade('grade_set_curve', {
+          'channel': 'red',
+          'points': [
+            [0.5, 0],
+            [0.5, 1],
+          ],
+        }),
+        fails('left to right'),
+      );
+    });
+
+    test('curves pass through their points without overshooting', () {
+      const points = [(0.0, 0.0), (0.4, 0.1), (0.5, 0.9), (1.0, 1.0)];
+      for (final (x, y) in points) {
+        expect(curveAt(points, x), closeTo(y, 1e-9));
+      }
+      var last = 0.0;
+      for (var x = 0.0; x <= 1; x += 0.001) {
+        final y = curveAt(points, x);
+        expect(y, greaterThanOrEqualTo(last));
+        last = y;
+      }
+      const straight = [(0.0, 0.0), (0.3, 0.3), (1.0, 1.0)];
+      expect(curveAt(straight, 0.77), closeTo(0.77, 1e-9));
+    });
+  });
 }

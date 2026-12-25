@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'animation.dart';
+import 'grade.dart';
 import 'model.dart';
 import 'retime.dart';
 import 'time.dart';
@@ -421,6 +422,76 @@ final _specs = <CommandSpec>[
     },
     (p, a, _) => _betweenNeighbours(p, a, slide: true),
   ),
+
+  CommandSpec._('grade_set', "Change a clip's basic colour controls", {
+    'timelineId': _timelineId,
+    'clipId': _clipId,
+    for (final p in GradeProp.values)
+      p.name: _optional(
+        ParamType.number,
+        '${p.description}. ${p.min} to ${p.max}, 0 is unchanged',
+      ),
+    'strength': _optional(
+      ParamType.number,
+      'How much of the whole grade shows, 0 to 1',
+    ),
+  }, _gradeSet),
+
+  CommandSpec._('grade_set_hsl', 'Change only the colours near one hue', {
+    'timelineId': _timelineId,
+    'clipId': _clipId,
+    'band': Param(
+      ParamType.string,
+      'Which colours',
+      oneOf: [for (final b in HueBand.values) b.name],
+    ),
+    'hue': _optional(
+      ParamType.number,
+      '-1 to 1: towards the previous or next band',
+    ),
+    'saturation': _optional(ParamType.number, '-1 to 1'),
+    'luminance': _optional(ParamType.number, '-1 to 1'),
+  }, _gradeSetHsl),
+
+  CommandSpec._('grade_set_wheel', 'Set a colour wheel', {
+    'timelineId': _timelineId,
+    'clipId': _clipId,
+    'wheel': Param(
+      ParamType.string,
+      [for (final w in Wheel.values) '${w.name}: ${w.description}'].join('; '),
+      oneOf: [for (final w in Wheel.values) w.name],
+    ),
+    for (final channel in ['red', 'green', 'blue'])
+      channel: const Param(ParamType.number, '-1 to 1, 0 is unchanged'),
+  }, _gradeSetWheel),
+
+  CommandSpec._('grade_set_curve', 'Set a tone curve', {
+    'timelineId': _timelineId,
+    'clipId': _clipId,
+    'channel': Param(
+      ParamType.string,
+      'Master changes all three',
+      oneOf: [for (final c in CurveChannel.values) c.name],
+    ),
+    'points': const Param(
+      ParamType.pairs,
+      'Two or more of [input, output] from 0 to 1, or none to remove it',
+    ),
+  }, _gradeSetCurve),
+
+  CommandSpec._('grade_copy', "Give other clips this clip's whole grade", {
+    'timelineId': _timelineId,
+    'clipId': _clipId,
+    'toClipId': _optional(
+      ParamType.string,
+      'Leave out for every picture clip of the timeline',
+    ),
+  }, _gradeCopy),
+
+  CommandSpec._('grade_reset', 'Remove all colour changes from a clip', {
+    'timelineId': _timelineId,
+    'clipId': _clipId,
+  }, (p, a, _) => _onGrade(p, a, (_) => Grade.none)),
 
   CommandSpec._('marker_set', 'Add a marker, or change one', {
     'timelineId': _timelineId,
@@ -991,6 +1062,7 @@ Project _clipFreeze(Project p, _Args a, String Function() newId) => _onTimeline(
       flipX: clip.flipX,
       flipY: clip.flipY,
       blend: clip.blend,
+      grade: clip.grade,
       // Frozen on its first frame, the clip starts with the still.
       transition: at == clip.start ? clip.transition : null,
     );
@@ -1120,6 +1192,7 @@ Project _clipExtractAudio(Project p, _Args a, String Function() newId) =>
         flipX: false,
         flipY: false,
         blend: Blend.normal,
+        grade: Grade.none,
         transition: () => null,
       );
       final silenced = _replaceTrack(
@@ -1186,6 +1259,90 @@ Project _clipSet(Project p, _Args a, String Function() _) =>
         if (value != null) next = next.withProp(p, Animated(value));
       }
       return [next];
+    });
+
+Project _onGrade(Project p, _Args a, Grade Function(Grade) change) =>
+    _onClip(p, a, (t, track, clip) {
+      if (track.kind != TrackKind.video) {
+        throw const EditException('Sound has no colours');
+      }
+      return [clip.copyWith(grade: change(clip.grade))];
+    });
+
+Project _gradeSet(Project p, _Args a, String Function() _) =>
+    _onGrade(p, a, (grade) {
+      for (final prop in GradeProp.values) {
+        final value = a.opt<num>(prop.name);
+        if (value != null) grade = grade.withProp(prop, value.toDouble());
+      }
+      final strength = a.opt<num>('strength');
+      return strength == null ? grade : grade.withStrength(strength.toDouble());
+    });
+
+Project _gradeSetHsl(Project p, _Args a, String Function() _) =>
+    _onGrade(p, a, (grade) {
+      final band = HueBand.values.byName(a.str('band'));
+      final old = grade.hsl[band] ?? const Hsl();
+      double value(String key, double old) =>
+          a.opt<num>(key)?.toDouble() ?? old;
+      return grade.withHsl(
+        band,
+        Hsl(
+          value('hue', old.hue),
+          value('saturation', old.saturation),
+          value('luminance', old.luminance),
+        ),
+      );
+    });
+
+Project _gradeSetWheel(Project p, _Args a, String Function() _) {
+  double value(String key) => a.opt<num>(key)!.toDouble();
+  return _onGrade(
+    p,
+    a,
+    (grade) => grade.withWheel(
+      Wheel.values.byName(a.str('wheel')),
+      Rgb(value('red'), value('green'), value('blue')),
+    ),
+  );
+}
+
+Project _gradeSetCurve(Project p, _Args a, String Function() _) => _onGrade(
+  p,
+  a,
+  (grade) => grade.withCurve(CurveChannel.values.byName(a.str('channel')), [
+    for (final point in a.opt<List>('points')!.cast<List>())
+      ((point[0] as num).toDouble(), (point[1] as num).toDouble()),
+  ]),
+);
+
+Project _gradeCopy(Project p, _Args a, String Function() _) =>
+    _onTimeline(p, a, (t) {
+      final (_, source) = _findClip(t, a.str('clipId'));
+      final to = a.opt<String>('toClipId');
+      if (to != null) {
+        final (track, _) = _findClip(t, to);
+        _unlocked(track);
+        if (track.kind != TrackKind.video) {
+          throw const EditException('Sound has no colours');
+        }
+      }
+      return t.copyWith(
+        tracks: [
+          for (final track in t.tracks)
+            if (track.locked || track.kind != TrackKind.video)
+              track
+            else
+              track.copyWith(
+                clips: [
+                  for (final c in track.clips)
+                    to == null || c.id == to
+                        ? c.copyWith(grade: source.grade)
+                        : c,
+                ],
+              ),
+        ],
+      );
     });
 
 Project _transitionSet(Project p, _Args a, String Function() _) =>

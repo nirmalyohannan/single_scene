@@ -22,7 +22,7 @@ data class LayerLook(
     /** Only the frame to the right of this is drawn, from 0 to 1. */
     val from: Float = 0f,
     val gain: Float = 1f,
-    val saturation: Float = 1f,
+    val grade: Grade? = null,
 )
 
 /**
@@ -36,6 +36,9 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
     private val target = IntArray(1)
     private val quad = IntArray(1)
     private val vertices = IntArray(1)
+    private val curves = IntArray(1)
+    private val curveData =
+        ByteBuffer.allocateDirect(256 * 3 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
     init {
         GLES30.glGenTextures(1, image, 0)
@@ -51,6 +54,18 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         )
         val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
         check(status == GLES30.GL_FRAMEBUFFER_COMPLETE) { "Float images are not supported here" }
+
+        GLES30.glGenTextures(1, curves, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, curves[0])
+        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGB16F, 256, 1)
+        for ((name, value) in listOf(
+            GLES30.GL_TEXTURE_MIN_FILTER to GLES30.GL_LINEAR,
+            GLES30.GL_TEXTURE_MAG_FILTER to GLES30.GL_LINEAR,
+            GLES30.GL_TEXTURE_WRAP_S to GLES30.GL_CLAMP_TO_EDGE,
+            GLES30.GL_TEXTURE_WRAP_T to GLES30.GL_CLAMP_TO_EDGE,
+        )) {
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, name, value)
+        }
 
         GLES30.glGenVertexArrays(1, vertices, 0)
         GLES30.glBindVertexArray(vertices[0])
@@ -117,7 +132,8 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         )
         GLES30.glUniform1f(at("uOpacity"), look.opacity)
         GLES30.glUniform1f(at("uGain"), look.gain)
-        GLES30.glUniform1f(at("uSaturation"), look.saturation)
+        GLES30.glUniform1f(at("uFrameHeight"), height.toFloat())
+        setGrade(look.grade, ::at)
         GLES30.glBindVertexArray(vertices[0])
         if (look.from > 0) {
             val edge = Math.round(look.from * width)
@@ -127,6 +143,38 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
         GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
         checkGl("draw")
+    }
+
+    private fun setGrade(grade: Grade?, at: (String) -> Int) {
+        // The shader must find a texture here even when it does not read it.
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, curves[0])
+        GLES30.glUniform1i(at("uCurves"), 3)
+        GLES30.glUniform1f(at("uStrength"), grade?.strength ?: 0f)
+        if (grade == null) return
+        GLES30.glUniform3fv(at("uLight"), 1, grade.light, 0)
+        GLES30.glUniform1f(at("uBrightness"), grade.brightness)
+        GLES30.glUniform1f(at("uContrast"), grade.contrast)
+        GLES30.glUniform4f(
+            at("uTones"), grade.highlights, grade.shadows, grade.whites, grade.blacks,
+        )
+        GLES30.glUniform2f(at("uColorful"), grade.saturation, grade.vibrance)
+        GLES30.glUniform3f(at("uStyle"), grade.fade, grade.sharpen, grade.vignette)
+        GLES30.glUniform3fv(at("uLift"), 1, grade.lift, 0)
+        GLES30.glUniform3fv(at("uGamma"), 1, grade.gamma, 0)
+        GLES30.glUniform3fv(at("uWheelGain"), 1, grade.gain, 0)
+        GLES30.glUniform3fv(at("uOffset"), 1, grade.offset, 0)
+        GLES30.glUniform1i(at("uHasHsl"), if (grade.hsl != null) 1 else 0)
+        grade.hsl?.let { GLES30.glUniform3fv(at("uHsl"), 8, it, 0) }
+        GLES30.glUniform1i(at("uHasCurves"), if (grade.curves != null) 1 else 0)
+        grade.curves?.let {
+            curveData.clear()
+            curveData.put(it).flip()
+            GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
+            GLES30.glTexSubImage2D(
+                GLES30.GL_TEXTURE_2D, 0, 0, 0, 256, 1, GLES30.GL_RGB, GLES30.GL_FLOAT, curveData,
+            )
+        }
     }
 
     /** Copies the finished frame to the current window. */
@@ -146,6 +194,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
     override fun close() {
         GLES30.glDeleteFramebuffers(1, target, 0)
         GLES30.glDeleteTextures(1, image, 0)
+        GLES30.glDeleteTextures(1, curves, 0)
         GLES30.glDeleteBuffers(1, quad, 0)
         GLES30.glDeleteVertexArrays(1, vertices, 0)
         GLES30.glDeleteProgram(layerProgram)
@@ -189,7 +238,22 @@ uniform vec4 uCrop;
 uniform vec2 uPixel;
 uniform float uOpacity;
 uniform float uGain;
-uniform float uSaturation;
+uniform sampler2D uCurves;
+uniform float uStrength;
+uniform vec3 uLight;
+uniform float uBrightness;
+uniform float uContrast;
+uniform vec4 uTones;
+uniform vec2 uColorful;
+uniform vec3 uStyle;
+uniform vec3 uLift;
+uniform vec3 uGamma;
+uniform vec3 uWheelGain;
+uniform vec3 uOffset;
+uniform bool uHasHsl;
+uniform vec3 uHsl[8];
+uniform bool uHasCurves;
+uniform float uFrameHeight;
 in vec2 vTexture;
 in vec2 vCorner;
 out vec4 color;
@@ -203,6 +267,69 @@ vec4 read(vec2 at) {
   if (uIsRgb) return rgb;
   vec3 yuv = vec3(rgb.r, texture(uU, q).r, texture(uV, q).r);
   return vec4(uYuvToRgb * (yuv - uYuvOffset), 1.0);
+}
+
+float lumaOf(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+// Keeps values below 0, which wide colours can have.
+vec3 power(vec3 c, float e) { return sign(c) * pow(abs(c), vec3(e)); }
+
+vec3 bands(float hue) {
+  const float at[9] = float[9](0.0, 30.0, 60.0, 120.0, 180.0, 240.0, 280.0, 320.0, 360.0);
+  for (int i = 0; i < 8; i++) {
+    if (hue < at[i + 1]) {
+      return mix(uHsl[i], uHsl[(i + 1) % 8], (hue - at[i]) / (at[i + 1] - at[i]));
+    }
+  }
+  return uHsl[0];
+}
+
+vec3 hsl(vec3 c) {
+  float high = max(c.r, max(c.g, c.b));
+  float chroma = high - min(c.r, min(c.g, c.b));
+  if (chroma < 0.0001) return c;
+  float hue = high == c.r ? (c.g - c.b) / chroma
+      : high == c.g ? 2.0 + (c.b - c.r) / chroma
+      : 4.0 + (c.r - c.g) / chroma;
+  hue = mod(hue * 60.0, 360.0);
+  vec3 change = bands(hue);
+  float luma = lumaOf(c);
+  // The colour of the new hue, with the strength and brightness of the old one.
+  float h = mod(hue + change.x * 30.0, 360.0) / 60.0;
+  vec3 pure = clamp(abs(mod(h + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+  vec3 color = (pure - lumaOf(pure)) * chroma * (1.0 + change.y);
+  // Greys have no hue, so they must not change.
+  float weight = clamp(chroma * 2.0, 0.0, 1.0);
+  return luma + color + change.z * 0.3 * weight;
+}
+
+vec3 graded(vec3 c) {
+  c = power(power(c, 2.4) * uLight, 1.0 / 2.4);
+  c = power(c, exp2(-uBrightness));
+  c = uContrast > 0.0
+      ? mix(c, smoothstep(0.0, 1.0, c), uContrast)
+      : mix(c, 0.5 + (c - 0.5) * 0.4, -uContrast);
+  // Weights chosen so that darker input never becomes lighter than lighter input.
+  float y = clamp(lumaOf(c), 0.0, 1.0);
+  float d = 1.0 - y;
+  c *= 1.0 + uTones.x * (uTones.x > 0.0 ? 0.9 : 2.0) * d * y * y
+      + uTones.y * (uTones.y > 0.0 ? 2.0 : 0.9) * d * d * d
+      + uTones.z * 0.3 * y;
+  c += uTones.w * 0.15 * d * d;
+  c = c * uWheelGain + uLift * (1.0 - c) + uOffset;
+  c = vec3(power(c.rrr, uGamma.r).r, power(c.ggg, uGamma.g).g, power(c.bbb, uGamma.b).b);
+  if (uHasCurves) {
+    vec3 x = (clamp(c, 0.0, 1.0) * 255.0 + 0.5) / 256.0;
+    c = vec3(
+        texture(uCurves, vec2(x.r, 0.5)).r,
+        texture(uCurves, vec2(x.g, 0.5)).g,
+        texture(uCurves, vec2(x.b, 0.5)).b);
+  }
+  float chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+  float vivid = (1.0 + uColorful.x) * (1.0 + uColorful.y * clamp(1.0 - chroma, 0.0, 1.0));
+  c = mix(vec3(lumaOf(c)), c, vivid);
+  if (uHasHsl) c = hsl(c);
+  return c * (1.0 - 0.25 * uStyle.x) + 0.12 * uStyle.x;
 }
 
 void main() {
@@ -224,8 +351,21 @@ void main() {
   vec2 inside = min(vCorner, 1.0 - vCorner) / fwidth(vCorner) + 0.5;
   float cover = clamp(min(inside.x, inside.y), 0.0, 1.0) * uOpacity;
   vec3 c = sum.rgb * uGain;
-  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c = mix(vec3(luma), c, uSaturation);
+  if (uStrength > 0.0) {
+    vec3 g = c;
+    if (uStyle.y > 0.0) {
+      // The same part of the frame at every size, so the preview is right.
+      vec2 across = dx * uFrameHeight / 1080.0;
+      vec2 down = dy * uFrameHeight / 1080.0;
+      vec3 around = read(vTexture + across).rgb + read(vTexture - across).rgb
+          + read(vTexture + down).rgb + read(vTexture - down).rgb;
+      g += uStyle.y * 1.5 * lumaOf(c - around * 0.25);
+    }
+    g = graded(g);
+    float far = length(vCorner - 0.5) / 0.7071;
+    g *= 1.0 - uStyle.z * 0.8 * smoothstep(0.3, 1.0, far);
+    c = mix(c, g, uStrength);
+  }
   color = vec4(c, sum.a) * cover;
 }"""
         const val OUTPUT_VERTEX = """#version 300 es

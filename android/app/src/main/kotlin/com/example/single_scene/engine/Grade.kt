@@ -1,0 +1,58 @@
+package com.example.single_scene.engine
+
+/** Colour changes of a clip, as numbers for the shader. See gradeOf in media_engine.dart. */
+class Grade(
+    /** Factor for the light of each colour: exposure and white balance. */
+    val light: FloatArray = floatArrayOf(1f, 1f, 1f),
+    val brightness: Float = 0f,
+    val contrast: Float = 0f,
+    val highlights: Float = 0f,
+    val shadows: Float = 0f,
+    val whites: Float = 0f,
+    val blacks: Float = 0f,
+    val saturation: Float = 0f,
+    val vibrance: Float = 0f,
+    val fade: Float = 0f,
+    val sharpen: Float = 0f,
+    val vignette: Float = 0f,
+    val lift: FloatArray = floatArrayOf(0f, 0f, 0f),
+    val gamma: FloatArray = floatArrayOf(1f, 1f, 1f),
+    val gain: FloatArray = floatArrayOf(1f, 1f, 1f),
+    val offset: FloatArray = floatArrayOf(0f, 0f, 0f),
+    /** Hue, saturation and luminance for each of 8 hue bands, or null. */
+    val hsl: FloatArray? = null,
+    /** Red, green and blue for each of 256 input levels, or null. */
+    val curves: FloatArray? = null,
+    val strength: Float = 1f,
+) {
+    companion object {
+        fun from(map: Map<*, *>?): Grade? {
+            if (map == null) return null
+            fun one(key: String) = (map[key] as Number).toFloat()
+            fun many(key: String) = (map[key] as List<*>?)?.let { list ->
+                FloatArray(list.size) { (list[it] as Number).toFloat() }
+            }
+            return Grade(
+                light = many("light")!!,
+                brightness = one("brightness"),
+                contrast = one("contrast"),
+                highlights = one("highlights"),
+                shadows = one("shadows"),
+                whites = one("whites"),
+                blacks = one("blacks"),
+                saturation = one("saturation"),
+                vibrance = one("vibrance"),
+                fade = one("fade"),
+                sharpen = one("sharpen"),
+                vignette = one("vignette"),
+                lift = many("lift")!!,
+                gamma = many("gamma")!!,
+                gain = many("gain")!!,
+                offset = many("offset")!!,
+                hsl = many("hsl"),
+                curves = many("curves"),
+                strength = one("strength"),
+            )
+        }
+    }
+}

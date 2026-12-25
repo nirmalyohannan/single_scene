@@ -112,6 +112,7 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
             flipY = clip.flipY,
             opacity = opacity.toFloat(),
             blend = clip.blend,
+            grade = clip.grade,
         )
     }
 

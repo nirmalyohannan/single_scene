@@ -128,4 +128,23 @@ void main() {
     expect((video[1] as Map)['transitionHalfUs'], closeTo(2 * frame, 2));
     expect((video[2] as Map).containsKey('transition'), isFalse);
   });
+
+  test('a neutral grade sends neutral numbers', () {
+    final map = gradeOf(Grade.none);
+    expect(map['light'], everyElement(closeTo(1, 1e-9)));
+    expect(map['gamma'], [1, 1, 1]);
+    expect(map['gain'], [1, 1, 1]);
+    expect(map.containsKey('curves'), isFalse);
+  });
+
+  test('white balance keeps the brightness of grey', () {
+    final warm = gradeOf(
+      Grade.none
+          .withProp(GradeProp.temperature, 1)
+          .withProp(GradeProp.tint, -0.5),
+    );
+    final [r, g, b] = (warm['light']! as List).cast<double>();
+    expect(0.2126 * r + 0.7152 * g + 0.0722 * b, closeTo(1, 1e-9));
+    expect(r, greaterThan(b * 1.9));
+  });
 }

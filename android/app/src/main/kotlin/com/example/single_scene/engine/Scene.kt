@@ -69,6 +69,7 @@ data class SceneClip(
     val mediaDurationUs: Long = 0,
     /** Shows only this moment of the media. */
     val freezeUs: Long? = null,
+    val grade: Grade? = null,
 ) {
     fun contains(timeUs: Long) = timeUs >= startUs && timeUs < startUs + durationUs
 
@@ -116,6 +117,7 @@ data class SceneClip(
             reversed = map["reversed"] as Boolean,
             mediaDurationUs = map.long("mediaDurationUs"),
             freezeUs = (map["freezeUs"] as Number?)?.toLong(),
+            grade = Grade.from(map["grade"] as Map<*, *>?),
             )
         }
     }

@@ -4,6 +4,7 @@ library;
 export 'src/animation.dart';
 export 'src/commands.dart';
 export 'src/editor.dart';
+export 'src/grade.dart';
 export 'src/model.dart';
 export 'src/retime.dart';
 export 'src/time.dart';
