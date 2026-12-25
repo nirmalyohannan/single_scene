@@ -42,7 +42,7 @@ Phase 2, then every phase in order. The owner postponed everything that needs th
 
 ## Not verified
 
-- The app with the real `claude` or `agy`. The bridge was tested with both, and the app with a scripted AI.
+- The app with the real `agy`. The bridge was tested with it, and the app with the real `claude`.
 - Clips on other tracks following main-track edits, by hand in the app. The commands have tests.
 
 - Pinch and turn on the preview, and most sliders of the Adjust panel, by hand.
