@@ -20,6 +20,8 @@ android {
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 29
+        // Every phone we target is 64-bit ARM. This keeps the APK small.
+        ndk { abiFilters += "arm64-v8a" }
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
@@ -28,6 +30,13 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    packaging {
+        // yt-dlp's Python runtime must exist as files, not inside the APK.
+        jniLibs.useLegacyPackaging = true
+        // A zip file named like a library, so it has no symbols to strip.
+        jniLibs.keepDebugSymbols += "**/libpython.zip.so"
     }
 
     buildTypes {
@@ -50,6 +59,7 @@ flutter {
 }
 
 dependencies {
+    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

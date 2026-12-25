@@ -6,6 +6,7 @@
 - **Command:** `flutter test` (standard Flutter; not executed during initialization).
 - **Packages:** run `dart test` inside `packages/scene_core/` and `packages/scene_bridge/`.
 - **Export quality:** `tool/check_export.sh` needs a connected device and ffmpeg with libvmaf. It fails below VMAF 95.
+- **YouTube:** `YoutubeTest` in the Android tests needs internet access and reads about 10 KB of one video.
 - **Live AI check:** `dart run test/live_check.dart claude` (or `agy`) in `packages/scene_bridge/`. It uses the owner's account, so run it only when the bridge or providers change.
 - **Not present:** integration and golden tests, CI.
 

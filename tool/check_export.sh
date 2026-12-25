@@ -11,7 +11,7 @@ tool/make_test_media.sh
 (cd android && ./gradlew -q :app:assembleDebug :app:assembleDebugAndroidTest -Ptarget-platform=android-arm64)
 adb install -r -t build/app/outputs/apk/debug/app-debug.apk >/dev/null
 adb install -r -t build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk >/dev/null
-adb shell am instrument -w -r $app.test/androidx.test.runner.AndroidJUnitRunner >"$out/log.txt"
+adb shell am instrument -w -r -e class $app.engine.ExportTest $app.test/androidx.test.runner.AndroidJUnitRunner >"$out/log.txt"
 grep -E "exportMs|Exception|^OK|FAILURES" "$out/log.txt" || true
 grep -q "^OK" "$out/log.txt"
 adb exec-out run-as $app cat files/export.mp4 >"$out/export.mp4"
