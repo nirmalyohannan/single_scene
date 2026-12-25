@@ -41,10 +41,19 @@ android {
         jniLibs.keepDebugSymbols += "**/libpython.zip.so"
     }
 
+    // `-PtestDebug` runs the engine tests in a debug build instead.
+    testBuildType = if (project.hasProperty("testDebug")) "debug" else "profile"
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
+            signingConfig = signingConfigs.getByName("debug")
+        }
+        // Half the size of a debug build, which emulators have no room for. The
+        // checks in tool/ use it and need to read the app's files.
+        getByName("profile") {
+            isDebuggable = true
             signingConfig = signingConfigs.getByName("debug")
         }
     }

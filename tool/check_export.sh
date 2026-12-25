@@ -8,9 +8,9 @@ out=build/export_check
 media=android/app/src/androidTest/assets
 mkdir -p "$out"
 tool/make_test_media.sh
-(cd android && ./gradlew -q :app:assembleDebug :app:assembleDebugAndroidTest -Ptarget-platform=android-arm64)
-tool/install_debug.sh
-adb install -r -t build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk >/dev/null
+(cd android && ./gradlew -q :app:assembleProfile :app:assembleProfileAndroidTest -Ptarget-platform=android-arm64)
+tool/install.sh
+adb install -r -t build/app/outputs/apk/androidTest/profile/app-profile-androidTest.apk >/dev/null
 adb shell am instrument -w -r -e package $app.engine $app.test/androidx.test.runner.AndroidJUnitRunner >"$out/log.txt"
 grep -E "exportMs|Exception|^OK|FAILURES" "$out/log.txt" || true
 grep -q "^OK" "$out/log.txt"

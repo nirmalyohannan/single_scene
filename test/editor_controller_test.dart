@@ -69,6 +69,66 @@ void main() {
     expect(spans(c.mainTrack), main);
   });
 
+  test('speech becomes captions, and problems change nothing', () async {
+    Object answer = [
+      {'timeUs': 0, 'text': 'Hello'},
+      {'timeUs': 400000, 'text': 'there.'},
+      {'timeUs': 2000000, 'text': 'Bye'},
+    ];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('single_scene/engine'),
+          (call) async => switch (call.method) {
+            'speechLanguages' => ['en-US'],
+            'startSpeech' =>
+              answer is PlatformException ? throw answer : answer,
+            _ => null,
+          },
+        );
+    c.run([
+      const CommandCall('media_add', {
+        'kind': 'audio',
+        'path': '/s',
+        'name': 's',
+        'durationTicks': 6 * second,
+      }),
+    ]);
+    c.edit('clip_add', {
+      'trackId': c.timeline.tracks
+          .firstWhere((t) => t.kind == TrackKind.audio)
+          .id,
+      'mediaId': c.project.media.last.id,
+    });
+    await c.loadSpeechLanguages();
+    expect(c.speechLanguages, ['en-US']);
+    final before = c.project;
+    answer = PlatformException(code: 'cancelled');
+    final quiet = <String>[];
+    final messages = c.messages.listen(quiet.add);
+    await c.captionSpeech('en-US');
+    expect(c.project, same(before));
+    answer = PlatformException(code: 'failed', message: 'busy');
+    await c.captionSpeech('en-US');
+    await pumpEventQueue();
+    expect(quiet, ['Could not create captions: busy']);
+    await messages.cancel();
+    answer = [
+      {'timeUs': 0, 'text': 'Hello'},
+      {'timeUs': 400000, 'text': 'there.'},
+      {'timeUs': 2000000, 'text': 'Bye'},
+    ];
+    await c.captionSpeech('en-US');
+    expect(
+      [
+        for (final t in c.timeline.tracks)
+          for (final k in t.clips) ?k.text?.text,
+      ],
+      ['Hello there.', 'Bye'],
+    );
+    c.undo();
+    expect(c.project, same(before));
+  });
+
   test('captions get a layer of their own, with one undo', () {
     final before = c.project;
     c.addCaptions([

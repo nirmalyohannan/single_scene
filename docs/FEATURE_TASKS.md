@@ -94,7 +94,7 @@ Edits has only "Add version" in the project menu (S).
 ## 7. Text and graphics
 
 - [x] P4 Text: font, colour, alignment, animation, background, apply to track (S)
-- [ ] P4 Automatic captions (S), on-device; editable transcript (+)
+- [ ] P4 Automatic captions (S), on-device; editable transcript (+). Built with the phone's own speech model; tick after a real run on the Find X9
 - [x] P4 SRT and WebVTT import, SRT export (+)
 - [ ] P4 Stickers and doodles (S)
 - [ ] P4 Custom font import (W for the Mac app)

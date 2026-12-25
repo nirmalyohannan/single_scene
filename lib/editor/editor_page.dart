@@ -14,6 +14,7 @@ import 'editor_controller.dart';
 import 'export_sheet.dart';
 import 'format_sheet.dart';
 import 'preview_view.dart';
+import 'speech_sheet.dart';
 import 'text_panel.dart';
 import 'timeline_view.dart';
 
@@ -62,6 +63,7 @@ class _EditorPageState extends State<EditorPage> {
         ..showSnackBar(SnackBar(content: Text(text)));
     });
     unawaited(_c.resume());
+    unawaited(_c.loadSpeechLanguages());
   }
 
   @override
@@ -213,6 +215,15 @@ class _TimelineTabs extends StatelessWidget {
               ),
               child: const Text('Shape and frame rate'),
             ),
+            // Only on phones with a speech model of their own.
+            if (controller.speechLanguages.isNotEmpty)
+              PopupMenuItem(
+                value: () => showModalBottomSheet<void>(
+                  context: context,
+                  builder: (_) => SpeechSheet(controller: controller),
+                ),
+                child: const Text('Captions from speech'),
+              ),
             PopupMenuItem(
               value: controller.importSubtitles,
               child: const Text('Add captions from a file'),

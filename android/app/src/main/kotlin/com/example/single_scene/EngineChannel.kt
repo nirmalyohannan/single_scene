@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.media.MediaMetadataRetriever
+import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -41,6 +42,7 @@ class EngineChannel(
     private val exports = Executors.newSingleThreadExecutor()
     private val waveforms = Executors.newSingleThreadExecutor()
     private val voice = VoiceRecorder(context)
+    private val speech = SpeechToText(context)
     private var producer: TextureRegistry.SurfaceProducer? = null
     private var preview: PreviewPlayer? = null
 
@@ -69,6 +71,12 @@ class EngineChannel(
                 } else {
                     result.success(false)
                 }
+            }
+            "speechLanguages" -> speech.languages(result::success)
+            "startSpeech" -> startSpeech(call, result)
+            "cancelSpeech" -> {
+                speech.cancel()
+                result.success(null)
             }
             "stopVoice" -> result.success(voice.stop())
             "openPreview" -> result.success(
@@ -152,6 +160,25 @@ class EngineChannel(
             },
         )
         return target.id()
+    }
+
+    private fun startSpeech(call: MethodCall, result: MethodChannel.Result) {
+        val scene = Scene.fromMap(call.argument<Map<*, *>>("scene")!!)
+        val language = call.argument<String>("language")!!
+        // Android asks for this even though the microphone stays off.
+        MainActivity.askToRecord { allowed ->
+            if (!allowed || Build.VERSION.SDK_INT < 34) {
+                return@askToRecord result.error("failed", "Allow the microphone to use the speech model", null)
+            }
+            speech.start(scene, language, { send("speechProgress", it) }) { outcome ->
+                outcome.fold({ words ->
+                    result.success(words.map { mapOf("timeUs" to it.timeUs, "text" to it.text) })
+                }) {
+                    val code = if (it is CancellationException) "cancelled" else "failed"
+                    result.error(code, describe(it), null)
+                }
+            }
+        }
     }
 
     private fun closePreview() {

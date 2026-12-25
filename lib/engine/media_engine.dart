@@ -39,11 +39,13 @@ class MediaEngine {
   final _positions = StreamController<(int, bool)>.broadcast();
   final _errors = StreamController<String>.broadcast();
   final _progress = StreamController<double>.broadcast();
+  final _speech = StreamController<double>.broadcast();
 
   /// Position in ticks, and whether it is playing.
   Stream<(int, bool)> get positions => _positions.stream;
   Stream<String> get previewErrors => _errors.stream;
   Stream<double> get exportProgress => _progress.stream;
+  Stream<double> get speechProgress => _speech.stream;
 
   Future<void> _onCall(MethodCall call) async {
     switch (call.method) {
@@ -57,6 +59,8 @@ class MediaEngine {
         _errors.add(call.arguments as String);
       case 'exportProgress':
         _progress.add(call.arguments as double);
+      case 'speechProgress':
+        _speech.add(call.arguments as double);
     }
   }
 
@@ -166,6 +170,24 @@ class MediaEngine {
   /// "cancelled" after [cancelExport].
   Future<void> export(Map<String, Object?> scene, String name) =>
       _channel.invokeMethod('export', {'scene': scene, 'name': name});
+
+  /// Languages of the phone's own speech model. Empty if it has none.
+  Future<List<String>> speechLanguages() async =>
+      await _channel.invokeListMethod<String>('speechLanguages') ?? const [];
+
+  /// The words in the scene's sound, each with its start in ticks. Throws
+  /// [PlatformException] with the code "cancelled" after [cancelSpeech].
+  Future<List<(int, String)>> speech(
+    Map<String, Object?> scene,
+    String language,
+  ) async => [
+    for (final word in (await _channel.invokeListMethod<Map<Object?, Object?>>(
+      'startSpeech',
+      {'scene': scene, 'language': language},
+    ))!)
+      (microsToTicks(word['timeUs']! as int), word['text']! as String),
+  ];
+  Future<void> cancelSpeech() => _channel.invokeMethod('cancelSpeech');
 
   /// Saves a text file in Downloads.
   Future<void> saveText(String text, String fileName) =>

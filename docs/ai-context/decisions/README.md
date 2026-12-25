@@ -16,3 +16,4 @@ An ADR records one significant decision, its alternatives and consequences.
 | [0002](0002-share-one-dart-command-core.md) | Share one Dart command core | Accepted | 2026-12-25 |
 | [0003](0003-run-ai-through-a-mac-bridge.md) | Run AI through a Mac bridge | Accepted | 2026-12-25 |
 | [0004](0004-isolate-youtube-audio-import.md) | Isolate YouTube audio import | Accepted | 2026-12-25 |
+| [0005](0005-use-the-phones-speech-model.md) | Use the phone's own speech model for captions | Accepted | 2026-12-25 |

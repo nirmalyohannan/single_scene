@@ -55,6 +55,7 @@ class EditorController extends ChangeNotifier {
   var _original = false;
   var _savedLooks = <Look>[];
   var _importing = false;
+  var _speechLanguages = <String>[];
 
   /// Where the voice-over being recorded starts.
   int? _recordingFrom;
@@ -261,6 +262,54 @@ class EditorController extends ChangeNotifier {
     }
   }
 
+  /// Languages of the phone's own speech model. Empty hides the feature.
+  List<String> get speechLanguages => _speechLanguages;
+  Stream<double> get speechProgress => _engine.speechProgress;
+  Future<void> cancelSpeech() => _engine.cancelSpeech();
+
+  Future<void> loadSpeechLanguages() async {
+    try {
+      final found = await _engine.speechLanguages();
+      if (_disposed) return;
+      _speechLanguages = found;
+      notifyListeners();
+    } on PlatformException {
+      // Captions from speech are then not offered.
+    }
+  }
+
+  /// Adds captions for everything that is said on the timeline.
+  Future<void> captionSpeech(String language) async {
+    final spoken = timeline;
+    final scene = sceneOf(project, spoken);
+    if ((scene['audioClips']! as List).isEmpty) {
+      return _report('This timeline has no sound');
+    }
+    try {
+      if (_playing) await _engine.pause();
+      final words = await _engine.speech(scene, language);
+      if (_disposed || _timelineId != spoken.id) return;
+      if (words.isEmpty) return _report('No speech was found');
+      addCaptions(
+        captionsFromWords(
+          words,
+          spoken.duration,
+          spaced: !const {
+            'zh',
+            'cmn',
+            'yue',
+            'ja',
+            'th',
+          }.contains(language.split('-').first),
+        ),
+      );
+    } on PlatformException catch (e) {
+      if (e.code != 'cancelled') {
+        _report('Could not create captions: ${e.message}');
+      }
+    }
+  }
+
   /// Puts captions on a new layer, near the bottom, as one undo step.
   void addCaptions(List<Caption> captions) {
     final rate = timeline.frameRate;
@@ -270,7 +319,7 @@ class EditorController extends ChangeNotifier {
             when n > 0)
           (rate.nearestFrame(c.start), n, c.text),
     ];
-    if (spans.isEmpty) return _report('There are no captions in this file');
+    if (spans.isEmpty) return _report('There are no captions to add');
     final group = randomId();
     final layer = _newLayer(group);
     if (layer == null) return;
