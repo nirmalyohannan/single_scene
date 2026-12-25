@@ -24,11 +24,11 @@ Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator o
 - [x] P1 Undo and redo, saved with the project (S; persistence +)
 - [ ] P1 Snapping toggle, frame display toggle, guides toggle (S)
 - [ ] P1 Linked edits: visual or audio clips follow main-track changes (S)
-- [ ] P2 Multi-select (S)
+- [x] P2 Multi-select (S)
 - [ ] P2 Slip (S); ripple, roll and slide trims (+)
 - [x] P2 Freeze frame, reverse (S)
 - [x] P2 Speed: constant and curve (S)
-- [ ] P2 Named, coloured markers (+)
+- [x] P2 Named, coloured markers (+)
 - [ ] P7 Reorderable toolbar and tool search (S)
 
 ## 3. Multiple timelines (R)
@@ -38,7 +38,7 @@ Edits has only "Add version" in the project menu (S).
 - [x] P1 Many timelines per project, sharing one media pool
 - [ ] P1 Create empty, clone, rename, reorder, delete with undo
 - [ ] P1 Timeline tabs; each keeps its own playhead, zoom, aspect ratio and frame rate
-- [ ] P2 Copy and paste clips between timelines
+- [x] P2 Copy and paste clips between timelines
 - [ ] P2 Reframe a clone to another aspect ratio
 - [ ] P7 Nested timelines (compound clips), with cycle detection
 - [ ] P7 Compare two timelines

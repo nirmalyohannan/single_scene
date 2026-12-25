@@ -10,6 +10,7 @@ import 'package:scene_core/scene_core.dart';
 
 import '../data/project_store.dart';
 import '../engine/media_engine.dart';
+import 'placement.dart';
 import 'timeline_math.dart';
 
 /// Connects one open project to the engine, the storage and the screen.
@@ -36,6 +37,7 @@ class EditorController extends ChangeNotifier {
 
   String _timelineId;
   String? _selectedClipId;
+  Set<String>? _marked;
   (int, int)? _previewSize;
   Timer? _saveTimer;
   Future<void> _saving = Future.value();
@@ -182,6 +184,10 @@ class EditorController extends ChangeNotifier {
     }
     if (position.value > timeline.duration) position.value = timeline.duration;
     if (selected == null) _selectedClipId = null;
+    _marked?.retainAll({
+      for (final t in timeline.tracks)
+        for (final c in t.clips) c.id,
+    });
     _saveTimer?.cancel();
     _saveTimer = Timer(const Duration(milliseconds: 400), flush);
     notifyListeners();
@@ -192,6 +198,52 @@ class EditorController extends ChangeNotifier {
     _selectedClipId = clipId;
     notifyListeners();
   }
+
+  // Several clips at once
+
+  /// The marked clips, or null when only one clip can be selected.
+  Set<String>? get marked => _marked;
+
+  /// Starts with the selected clip, if there is one.
+  void startMarking() {
+    _marked = {?_selectedClipId};
+    _selectedClipId = null;
+    notifyListeners();
+  }
+
+  void stopMarking() {
+    _marked = null;
+    notifyListeners();
+  }
+
+  void toggleMarked(String clipId) {
+    final marked = _marked!;
+    if (!marked.remove(clipId)) marked.add(clipId);
+    notifyListeners();
+  }
+
+  /// Runs one command on every marked clip, as one undo step.
+  void editMarked(String name, [Map<String, Object?> args = const {}]) {
+    final calls = [
+      for (final track in timeline.tracks)
+        for (final clip in track.clips)
+          if (_marked!.contains(clip.id))
+            CommandCall(name, {
+              'timelineId': _timelineId,
+              'clipId': clip.id,
+              if (commandSpecs[name]!.params.containsKey('ripple'))
+                'ripple': ripples(track),
+              if (commandSpecs[name]!.params.containsKey('linked'))
+                'linked': _linked,
+              ...args,
+            }),
+    ];
+    if (calls.isNotEmpty) run(calls);
+  }
+
+  // Markers
+
+  void addMarker() => edit('marker_set', {'atFrame': _frame});
 
   /// Refreshes after a change that did not go through [run], as by the AI.
   void editedOutside() => _changed();
@@ -263,6 +315,38 @@ class EditorController extends ChangeNotifier {
     ], group: group);
   }
 
+  /// Sizes the selected clip so that it covers or fits inside the frame.
+  void fit({required bool cover}) {
+    final (_, clip) = selected!;
+    setProps({
+      ClipProp.scale: cover
+          ? coverScale(clip, project.mediaById(clip.mediaId), timeline)
+          : 1,
+      ClipProp.x: 0,
+      ClipProp.y: 0,
+    }, group: randomId());
+  }
+
+  /// The easing that starts at the playhead, or null without a keyframe here.
+  Easing? get easingHere =>
+      ClipProp.values.map((p) => keyframeHere(p)?.easing).nonNulls.firstOrNull;
+
+  void setEasing(Easing easing) {
+    final clip = selected!.$2;
+    run([
+      for (final prop in ClipProp.values)
+        if (keyframeHere(prop) case final key?)
+          CommandCall('keyframe_set', {
+            'timelineId': _timelineId,
+            'clipId': clip.id,
+            'property': prop.name,
+            'atFrame': _frame,
+            'value': key.value,
+            'easing': easing.name,
+          }),
+    ]);
+  }
+
   /// Holds the picture at the playhead for two seconds.
   void freeze() {
     final clip = selected?.$2;
@@ -320,6 +404,7 @@ class EditorController extends ChangeNotifier {
     return snapTo(ticks, [
       0,
       position.value,
+      for (final m in timeline.markers) m.at,
       for (final track in timeline.tracks)
         for (final c in track.clips)
           if (c.id != clipId) ...[c.start, c.end],

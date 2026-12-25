@@ -50,6 +50,17 @@ class Placement {
   }
 }
 
+/// The smallest size at which an unturned [clip] leaves no bars.
+double coverScale(Clip clip, MediaItem media, Timeline t) {
+  final fitted = Placement.of(
+    clip.withProp(ClipProp.scale, const Animated(1)),
+    media,
+    t,
+    clip.start,
+  ).size;
+  return 1 / min(fitted.width, fitted.height);
+}
+
 /// Rounds to [target] when close, so centring and straightening are easy.
 double stick(double value, double target, double reach) =>
     (value - target).abs() <= reach ? target : value;

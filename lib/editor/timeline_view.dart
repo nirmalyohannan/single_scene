@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:scene_core/scene_core.dart';
 
 import 'editor_controller.dart';
+import 'marker_dialog.dart';
 import 'timeline_math.dart';
 import 'transition_sheet.dart';
 import 'waveform_painter.dart';
@@ -132,6 +133,26 @@ class _TimelineViewState extends State<TimelineView>
                     ),
                   ],
                 ),
+                for (final marker in timeline.markers)
+                  if (x(marker.at) > -20 && x(marker.at) < middle * 2 + 20)
+                    Positioned(
+                      left: x(marker.at) - 14,
+                      top: 0,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => showMarkerDialog(context, _c, marker),
+                        child: SizedBox(
+                          width: 28,
+                          height: 24,
+                          child: Icon(
+                            Icons.bookmark,
+                            size: 18,
+                            color: markerColor(marker.color),
+                            semanticLabel: 'Marker ${marker.name}',
+                          ),
+                        ),
+                      ),
+                    ),
                 Positioned(
                   left: middle - 1,
                   top: 18,
@@ -414,9 +435,11 @@ class _ClipBoxState extends State<_ClipBox> {
           label: 'Clip ${media.name}',
           selected: selected,
           child: GestureDetector(
-            onTap: () => _c.select(_clip.id),
+            onTap: () => _c.marked == null
+                ? _c.select(_clip.id)
+                : _c.toggleMarked(_clip.id),
             onLongPressStart: (_) {
-              if (widget.track.locked) return;
+              if (widget.track.locked || _c.marked != null) return;
               unawaited(HapticFeedback.mediumImpact());
               _c.select(_clip.id);
               setState(() => _moving = true);
@@ -482,6 +505,18 @@ class _ClipBoxState extends State<_ClipBox> {
                           child: Icon(Icons.diamond, size: 12),
                         ),
                       ),
+                if (_c.marked?.contains(_clip.id) ?? false)
+                  IgnorePointer(
+                    child: Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: colors.primary.withValues(alpha: 0.35),
+                        border: Border.all(color: colors.primary, width: 2),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Icon(Icons.check, size: 20),
+                    ),
+                  ),
                 if (selected && !widget.track.locked) ...[
                   IgnorePointer(
                     child: DecoratedBox(

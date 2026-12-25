@@ -150,6 +150,16 @@ class ToolHost {
       'height': t.height,
       'frameRate': t.frameRate.toJson(),
       'durationFrames': frames(t.duration),
+      if (t.markers.isNotEmpty)
+        'markers': [
+          for (final m in t.markers)
+            {
+              'id': m.id,
+              'atFrame': frames(m.at),
+              'name': m.name,
+              'color': m.color.name,
+            },
+        ],
       'tracks': [
         for (final track in t.tracks)
           {

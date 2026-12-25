@@ -35,6 +35,8 @@ android {
         jniLibs.useLegacyPackaging = true
         // Every phone we target is 64-bit ARM. Flutter resets abiFilters, so exclude here.
         jniLibs.excludes += listOf("lib/armeabi-v7a/**", "lib/x86/**", "lib/x86_64/**")
+        // Flutter adds this to debug builds, and it takes 20 MB on the device.
+        jniLibs.excludes += "**/libVkLayer_khronos_validation.so"
         // A zip file named like a library, so it has no symbols to strip.
         jniLibs.keepDebugSymbols += "**/libpython.zip.so"
     }

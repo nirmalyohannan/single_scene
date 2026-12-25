@@ -230,4 +230,32 @@ void main() {
     expect(sounds(), hasLength(2));
     expect(spans(c.mainTrack), video);
   });
+
+  test('marked clips are deleted together, in one undo step', () {
+    final before = c.project;
+    final ids = [for (final k in c.mainTrack.clips) k.id];
+    c.select(ids[0]);
+    c.startMarking();
+    c.toggleMarked(ids[2]);
+    c.toggleMarked(ids[1]);
+    c.toggleMarked(ids[1]);
+    expect(c.marked, {ids[0], ids[2]});
+    c.editMarked('clip_delete');
+    expect(spans(c.mainTrack), [(0, 2)]);
+    expect(c.marked, isEmpty);
+    c.undo();
+    expect(c.project, same(before));
+  });
+
+  test('easing applies to every keyframe at the playhead', () {
+    c.select(c.mainTrack.clips.first.id);
+    expect(c.easingHere, isNull);
+    c.toggleKeyframe(ClipProp.x);
+    c.toggleKeyframe(ClipProp.scale);
+    c.setEasing(Easing.hold);
+    expect(c.easingHere, Easing.hold);
+    expect(c.keyframeHere(ClipProp.x)!.easing, Easing.hold);
+    c.undo();
+    expect(c.easingHere, Easing.linear);
+  });
 }

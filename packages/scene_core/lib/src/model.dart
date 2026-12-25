@@ -338,6 +338,45 @@ class Track {
 }
 
 /// One edit of the project's media. Tracks are ordered bottom to top.
+enum MarkerColor { red, orange, yellow, green, blue, purple }
+
+/// A named moment on a timeline.
+class Marker {
+  const Marker({
+    required this.id,
+    required this.at,
+    this.name = '',
+    this.color = MarkerColor.yellow,
+  });
+
+  final String id;
+  final int at;
+  final String name;
+  final MarkerColor color;
+
+  Marker copyWith({String? id, int? at, String? name, MarkerColor? color}) =>
+      Marker(
+        id: id ?? this.id,
+        at: at ?? this.at,
+        name: name ?? this.name,
+        color: color ?? this.color,
+      );
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'at': at,
+    'name': name,
+    'color': color.name,
+  };
+
+  factory Marker.fromJson(Map<String, Object?> j) => Marker(
+    id: j['id'] as String,
+    at: j['at'] as int,
+    name: j['name'] as String,
+    color: MarkerColor.values.byName(j['color'] as String),
+  );
+}
+
 class Timeline {
   Timeline({
     required this.id,
@@ -346,7 +385,11 @@ class Timeline {
     required this.height,
     required this.frameRate,
     List<Track> tracks = const [],
-  }) : tracks = List.unmodifiable(tracks);
+    List<Marker> markers = const [],
+  }) : tracks = List.unmodifiable(tracks),
+       markers = List.unmodifiable(
+         [...markers]..sort((a, b) => a.at.compareTo(b.at)),
+       );
 
   final String id;
   final String name;
@@ -354,6 +397,9 @@ class Timeline {
   final int height;
   final FrameRate frameRate;
   final List<Track> tracks;
+
+  /// In order of time.
+  final List<Marker> markers;
 
   int get duration =>
       tracks.fold(0, (end, track) => track.end > end ? track.end : end);
@@ -365,6 +411,7 @@ class Timeline {
     int? height,
     FrameRate? frameRate,
     List<Track>? tracks,
+    List<Marker>? markers,
   }) => Timeline(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -372,6 +419,7 @@ class Timeline {
     height: height ?? this.height,
     frameRate: frameRate ?? this.frameRate,
     tracks: tracks ?? this.tracks,
+    markers: markers ?? this.markers,
   );
 
   Map<String, Object?> toJson() => {
@@ -381,6 +429,7 @@ class Timeline {
     'height': height,
     'frameRate': frameRate.toJson(),
     'tracks': [for (final t in tracks) t.toJson()],
+    if (markers.isNotEmpty) 'markers': [for (final m in markers) m.toJson()],
   };
 
   factory Timeline.fromJson(Map<String, Object?> j) => Timeline(
@@ -390,6 +439,7 @@ class Timeline {
     height: j['height'] as int,
     frameRate: FrameRate.parse(j['frameRate'] as String),
     tracks: _list(j['tracks'], Track.fromJson),
+    markers: _list(j['markers'] ?? const [], Marker.fromJson),
   );
 }
 
@@ -474,6 +524,10 @@ class Project {
       }
       if (timeline.width.isOdd || timeline.height.isOdd) {
         throw const EditException('Timeline width and height must be even');
+      }
+      for (final marker in timeline.markers) {
+        unique(marker.id);
+        if (marker.at < 0) throw const EditException('Marker before the start');
       }
       for (final track in timeline.tracks) {
         unique(track.id);

@@ -809,4 +809,64 @@ void main() {
     run('clip_freeze', {'timelineId': timeline, 'clipId': id, 'atFrame': 0});
     expect(() => extract(clips().first.id), fails('no sound'));
   });
+
+  test('roll and slide keep the rest of the timeline in place', () {
+    add(length: 50);
+    final middle = add(length: 50, sourceIn: 20);
+    add(length: 50, sourceIn: 20);
+    void edit(String name, int frames) =>
+        run(name, {'timelineId': timeline, 'clipId': middle, 'frames': frames});
+    List<double> sources() => [
+      for (final c in clips()) c.sourceIn / fps.ticksPerFrame,
+    ];
+    edit('clip_roll', 10);
+    expect(spans(), [(0, 60), (60, 100), (100, 150)]);
+    expect(sources(), [0, 30, 20]);
+    edit('clip_slide', -15);
+    expect(spans(), [(0, 45), (45, 85), (85, 150)]);
+    expect(sources(), [0, 30, 5]);
+    // The next clip has only 5 frames of media left before its start.
+    final before = editor.project;
+    expect(() => edit('clip_slide', -6), throwsA(isA<EditException>()));
+    expect(() => edit('clip_roll', 40), throwsA(isA<EditException>()));
+    expect(editor.project, same(before));
+  });
+
+  test('markers can be changed, follow the footage and are cloned', () {
+    final first = add(length: 50);
+    add(length: 50);
+    Timeline t() => editor.project.timelineById(timeline);
+    final id = run('marker_set', {
+      'timelineId': timeline,
+      'atFrame': 70,
+      'name': 'Drop',
+    }).createdIds.single;
+    run('marker_set', {'timelineId': timeline, 'atFrame': 5, 'color': 'red'});
+    run('marker_set', {
+      'timelineId': timeline,
+      'markerId': id,
+      'color': 'blue',
+    });
+    expect(
+      [for (final m in t().markers) (m.name, m.color)],
+      [('', MarkerColor.red), ('Drop', MarkerColor.blue)],
+    );
+    run('clip_trim', {
+      'timelineId': timeline,
+      'clipId': first,
+      'endFrame': 20,
+      'ripple': true,
+      'linked': true,
+    });
+    expect([for (final m in t().markers) m.at / fps.ticksPerFrame], [5, 40]);
+    run('timeline_clone', {'timelineId': timeline});
+    expect(editor.project.timelines.last.markers, hasLength(2));
+    final json = jsonDecode(jsonEncode(editor.project.toJson())) as Map;
+    expect(
+      Project.fromJson(json.cast<String, Object?>()).toJson(),
+      editor.project.toJson(),
+    );
+    run('marker_delete', {'timelineId': timeline, 'markerId': id});
+    expect(t().markers, hasLength(1));
+  });
 }

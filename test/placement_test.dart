@@ -50,4 +50,18 @@ void main() {
     expect(stick(0.01, 0, 0.015), 0);
     expect(stick(0.02, 0, 0.015), 0.02);
   });
+
+  test('filling leaves no bars, also when cropped', () {
+    for (final crop in [const Crop(), const Crop(top: 0.6)]) {
+      final c = clip.copyWith(crop: crop);
+      final filled = c.withProp(
+        ClipProp.scale,
+        Animated(coverScale(c, square, timeline)),
+      );
+      final size = Placement.of(filled, square, timeline, 0).size;
+      expect([size.width, size.height], contains(closeTo(1, 1e-9)));
+      expect(size.width, greaterThan(1 - 1e-9));
+      expect(size.height, greaterThan(1 - 1e-9));
+    }
+  });
 }

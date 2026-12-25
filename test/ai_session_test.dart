@@ -168,6 +168,8 @@ void main() {
     expect(c.project.timelineById(original.id), same(original));
     expect(chat.messages.last.text, 'Done');
     expect(chat.messages.last.edits, 2);
+    // It ends only once the chat is saved.
+    await until(() => background.length > 1);
     expect(background, ['begin', 'end']);
 
     // A second request keeps using the same copy and conversation.

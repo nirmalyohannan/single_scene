@@ -304,6 +304,33 @@ class _Tools extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = controller;
     final selected = c.selected;
+    if (c.marked case final marked?) {
+      final any = marked.isNotEmpty;
+      return SizedBox(
+        height: 68,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          children: [
+            _Tool(Icons.close, '${marked.length} selected', c.stopMarking),
+            _Tool(
+              Icons.control_point_duplicate,
+              'Duplicate',
+              any ? () => c.editMarked('clip_duplicate') : null,
+            ),
+            _Tool(
+              Icons.volume_off_outlined,
+              'Silence',
+              any ? () => c.editMarked('clip_set', {'volume': 0}) : null,
+            ),
+            _Tool(
+              Icons.delete_outline,
+              'Delete',
+              any ? () => c.editMarked('clip_delete') : null,
+            ),
+          ],
+        ),
+      );
+    }
     final hasClips = c.timeline.duration > 0;
     return SizedBox(
       height: 68,
@@ -347,6 +374,10 @@ class _Tools extends StatelessWidget {
                 'ripple': c.ripples(track),
               }),
             ),
+          ],
+          if (hasClips) ...[
+            _Tool(Icons.checklist, 'Select', c.startMarking),
+            _Tool(Icons.bookmark_add_outlined, 'Marker', c.addMarker),
           ],
         ],
       ),

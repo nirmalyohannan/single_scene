@@ -400,6 +400,46 @@ final _specs = <CommandSpec>[
     ),
   ),
 
+  CommandSpec._(
+    'clip_roll',
+    'Move the cut between a clip and the one before it. Nothing else moves',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'frames': const Param(ParamType.integer, 'Negative is earlier'),
+    },
+    (p, a, _) => _betweenNeighbours(p, a, slide: false),
+  ),
+
+  CommandSpec._(
+    'clip_slide',
+    'Move a clip between its neighbours, which get longer and shorter',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'frames': const Param(ParamType.integer, 'Negative is earlier'),
+    },
+    (p, a, _) => _betweenNeighbours(p, a, slide: true),
+  ),
+
+  CommandSpec._('marker_set', 'Add a marker, or change one', {
+    'timelineId': _timelineId,
+    'markerId': _optional(ParamType.string, 'Leave out for a new marker'),
+    'atFrame': _optional(ParamType.integer, 'Timeline position'),
+    'name': _optional(ParamType.string, 'Text shown with it'),
+    'color': Param(
+      ParamType.string,
+      'Default yellow',
+      required: false,
+      oneOf: [for (final c in MarkerColor.values) c.name],
+    ),
+  }, _markerSet),
+
+  CommandSpec._('marker_delete', 'Delete a marker', {
+    'timelineId': _timelineId,
+    'markerId': const Param(ParamType.string, 'Which marker'),
+  }, _markerDelete),
+
   CommandSpec._('clip_move', 'Move a clip in time or to another track', {
     'timelineId': _timelineId,
     'clipId': _clipId,
@@ -627,6 +667,7 @@ Project _timelineClone(Project p, _Args a, String Function() newId) {
           clips: [for (final c in track.clips) c.copyWith(id: newId())],
         ),
     ],
+    markers: [for (final m in source.markers) m.copyWith(id: newId())],
   );
   final index = p.timelines.indexOf(source) + 1;
   return p.copyWith(timelines: [...p.timelines]..insert(index, copy));
@@ -980,6 +1021,87 @@ Project _clipFreeze(Project p, _Args a, String Function() newId) => _onTimeline(
   },
 );
 
+/// Changes a clip and the ones touching it, which stay where they end.
+Project _betweenNeighbours(Project p, _Args a, {required bool slide}) =>
+    _onTimeline(p, a, (t) {
+      final (track, clip) = _findClip(t, a.str('clipId'));
+      _unlocked(track);
+      final by = t.frameRate.toTicks(a.integer('frames'));
+      Clip? touching(bool Function(Clip) test) =>
+          track.clips.where(test).firstOrNull;
+      final before = touching((c) => c.end == clip.start);
+      final after = touching((c) => c.start == clip.end);
+      if (before == null || slide && after == null) {
+        throw EditException(
+          slide
+              ? 'Sliding needs a clip right before and right after'
+              : 'Rolling needs a clip right before this one',
+        );
+      }
+      Clip startLater(Clip c) => c.copyWith(
+        start: c.start + by,
+        duration: c.duration - by,
+        sourceIn: c.sourceAt(c.start + by),
+      );
+      return _replaceTrack(
+        t,
+        track.copyWith(
+          clips: [
+            for (final c in track.clips)
+              if (c == before)
+                c.copyWith(duration: c.duration + by)
+              else if (c == clip)
+                slide ? c.copyWith(start: c.start + by) : startLater(c)
+              else if (slide && c == after)
+                startLater(c)
+              else
+                c,
+          ],
+        ),
+      );
+    });
+
+Project _markerSet(Project p, _Args a, String Function() newId) =>
+    _onTimeline(p, a, (t) {
+      final id = a.opt<String>('markerId');
+      final frame = a.opt<int>('atFrame');
+      if (id == null && frame == null) {
+        throw const EditException('A new marker needs a position');
+      }
+      final old = id == null
+          ? Marker(id: newId(), at: 0)
+          : t.markers.firstWhere(
+              (m) => m.id == id,
+              orElse: () => throw EditException('No marker with id "$id"'),
+            );
+      final color = a.opt<String>('color');
+      return t.copyWith(
+        markers: [
+          for (final m in t.markers)
+            if (m.id != id) m,
+          old.copyWith(
+            at: frame == null ? null : t.frameRate.toTicks(frame),
+            name: a.opt<String>('name'),
+            color: color == null ? null : MarkerColor.values.byName(color),
+          ),
+        ],
+      );
+    });
+
+Project _markerDelete(Project p, _Args a, String Function() _) =>
+    _onTimeline(p, a, (t) {
+      final id = a.str('markerId');
+      if (!t.markers.any((m) => m.id == id)) {
+        throw EditException('No marker with id "$id"');
+      }
+      return t.copyWith(
+        markers: [
+          for (final m in t.markers)
+            if (m.id != id) m,
+        ],
+      );
+    });
+
 Project _clipExtractAudio(Project p, _Args a, String Function() newId) =>
     _onTimeline(p, a, (t) {
       final (track, clip) = _findClip(t, a.str('clipId'));
@@ -1234,6 +1356,10 @@ Timeline _followMain(Timeline before, Timeline after) {
   }
 
   return after.copyWith(
+    markers: [
+      for (final m in after.markers)
+        m.copyWith(at: rate.toTicks(rate.nearestFrame(max(0, follow(m.at))))),
+    ],
     tracks: [
       for (final track in after.tracks)
         if (track.id == now.id || track.locked)

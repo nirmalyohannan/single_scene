@@ -83,6 +83,20 @@ class _TransitionSheetState extends State<TransitionSheet> {
               Text('${_seconds.toStringAsFixed(1)} s'),
             ],
           ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Text('Move the cut'),
+              for (final frames in [-10, -1, 1, 10])
+                TextButton(
+                  onPressed: () => widget.controller.edit('clip_roll', {
+                    'clipId': widget.clip.id,
+                    'frames': frames,
+                  }, group: _group),
+                  child: Text(frames > 0 ? '+$frames' : '$frames'),
+                ),
+            ],
+          ),
         ],
       ),
     ),

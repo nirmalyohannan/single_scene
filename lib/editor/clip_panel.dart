@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Easing;
 import 'package:scene_core/scene_core.dart';
 
 import 'editor_controller.dart';
@@ -49,9 +49,37 @@ class _ClipPanelState extends State<ClipPanel> {
               max: 180,
             ),
             _prop(clip, ClipProp.opacity, 'Opacity', _percent),
+            if (_c.easingHere case final easing?)
+              Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  const Text('From this keyframe'),
+                  for (final e in Easing.values)
+                    ChoiceChip(
+                      label: Text(switch (e) {
+                        Easing.linear => 'Even',
+                        Easing.hold => 'Hold',
+                        Easing.easeInOut => 'Smooth',
+                        Easing.easeIn => 'Speed up',
+                        Easing.easeOut => 'Slow down',
+                      }),
+                      selected: easing == e,
+                      onSelected: (_) => _c.setEasing(e),
+                    ),
+                ],
+              ),
             Wrap(
               spacing: 8,
               children: [
+                ActionChip(
+                  label: const Text('Fit'),
+                  onPressed: () => _c.fit(cover: false),
+                ),
+                ActionChip(
+                  label: const Text('Fill'),
+                  onPressed: () => _c.fit(cover: true),
+                ),
                 FilterChip(
                   label: const Text('Mirror'),
                   selected: clip.flipX,
@@ -91,6 +119,21 @@ class _ClipPanelState extends State<ClipPanel> {
                 'ripple': _c.ripples(track),
               }, _group),
             ),
+            // Shows another part of the media without moving the clip.
+            if (media.duration > clip.sourceDuration)
+              _slider(
+                'Slip',
+                clip.sourceIn / ticksPerSecond,
+                0,
+                (media.duration - clip.sourceDuration) / ticksPerSecond,
+                (v) => '${v.toStringAsFixed(1)} s',
+                (v) => _c.edit('clip_slip', {
+                  'clipId': clip.id,
+                  'sourceInFrame': _c.timeline.frameRate.floorFrame(
+                    (v * ticksPerSecond).round(),
+                  ),
+                }, group: _group),
+              ),
             Wrap(
               spacing: 8,
               children: [
