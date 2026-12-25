@@ -107,4 +107,25 @@ void main() {
     await again.flush();
     again.dispose();
   });
+
+  test('a drag is one undo step, and moving values get keyframes', () {
+    final before = c.project;
+    c.select(c.mainTrack.clips.first.id);
+    for (final x in [0.1, 0.2, 0.3]) {
+      c.setProps({ClipProp.x: x}, group: 'drag');
+    }
+    expect(c.selected!.$2.prop(ClipProp.x).fixed, 0.3);
+    c.undo();
+    expect(c.project, same(before));
+
+    c.toggleKeyframe(ClipProp.x);
+    c.position.value = second ~/ 2;
+    c.setProps({ClipProp.x: 1});
+    final clip = c.selected!.$2;
+    expect(clip.prop(ClipProp.x).keys, hasLength(2));
+    expect(clip.valueAt(ClipProp.x, second ~/ 4), closeTo(0.5, 0.02));
+    expect(c.keyframeHere(ClipProp.x), isNotNull);
+    c.toggleKeyframe(ClipProp.x);
+    expect(c.selected!.$2.prop(ClipProp.x).keys, hasLength(1));
+  });
 }

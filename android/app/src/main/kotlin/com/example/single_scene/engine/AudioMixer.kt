@@ -31,11 +31,20 @@ class AudioMixer(private val scene: Scene) : AutoCloseable {
             val reader = open.getOrPut(clip) { AudioReader(clip.path, clip.sourceInUs) }
             val from = maxOf(first, clipStart)
             val to = minOf(first + frames, clipEnd)
+            val fadeIn = clip.fadeInUs * RATE / Scene.US
+            val fadeOut = clip.fadeOutUs * RATE / Scene.US
+            var volume = 0f
             for (sample in from until to) {
                 val position = clip.sourceInUs / 1e6 + (sample - clipStart) * clip.speed / RATE
+                // Often enough to be smooth, but not for every sample.
+                if (sample == from || clip.volume.moves && sample % 16 == 0L) {
+                    volume = clip.volume.at((position * 1e6).toLong()).toFloat()
+                }
                 // A very short fade at each cut prevents clicks.
                 val edge = minOf(sample - clipStart, clipEnd - 1 - sample)
-                val gain = clip.volume * minOf(1f, (edge + 1f) / FADE_SAMPLES)
+                var gain = volume * minOf(1f, (edge + 1f) / FADE_SAMPLES)
+                if (sample - clipStart < fadeIn) gain *= (sample - clipStart).toFloat() / fadeIn
+                if (clipEnd - sample < fadeOut) gain *= (clipEnd - sample).toFloat() / fadeOut
                 val at = ((sample - first) * 2).toInt()
                 out[at] += reader.sample(position, 0, clip.speed) * gain
                 out[at + 1] += reader.sample(position, 1, clip.speed) * gain

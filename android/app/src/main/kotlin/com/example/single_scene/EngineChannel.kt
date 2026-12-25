@@ -55,7 +55,10 @@ class EngineChannel(
                 openPreview(call.argument<Int>("width")!!, call.argument<Int>("height")!!),
             )
             "setScene" -> {
-                preview?.setScene(Scene.fromMap(call.arguments as Map<*, *>))
+                preview?.setScene(
+                    Scene.fromMap(call.argument<Map<*, *>>("scene")!!),
+                    call.argument<Number>("timeUs")!!.toLong(),
+                )
                 result.success(null)
             }
             "seek" -> {

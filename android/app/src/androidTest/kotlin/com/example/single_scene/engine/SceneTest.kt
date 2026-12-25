@@ -170,7 +170,7 @@ class SceneTest {
             return samples
         }
         val normal = tone(mix(SceneClip(tone, 0, 2_000_000), 4_800), 1000.0)
-        val half = tone(mix(SceneClip(tone, 0, 2_000_000, volume = 0.5f), 4_800), 1000.0)
+        val half = tone(mix(SceneClip(tone, 0, 2_000_000, volume = Animated(0.5)), 4_800), 1000.0)
         assertEquals(0.5, half / normal, 0.01)
         // The clip is stored at 44.1 kHz; double speed must raise 1 kHz to 2 kHz.
         val fast = mix(SceneClip(tone, 0, 1_000_000, speed = 2.0), 4_800)
@@ -202,5 +202,128 @@ class SceneTest {
             Exporter.export(huge, File(files, "huge.mp4").path)
         }
         assertTrue("${error.message}", error.message!!.contains("20000 × 20000"))
+    }
+
+    /** A 64 by 64 image with red, green, blue and white quarters. */
+    private fun quarters(): String {
+        val colors = listOf(Color.RED, Color.GREEN, Color.BLUE, Color.WHITE)
+        val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        for (y in 0 until 64) for (x in 0 until 64) {
+            bitmap.setPixel(x, y, colors[x / 32 + y / 32 * 2])
+        }
+        val file = File(files, "quarters.png")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return file.path
+    }
+
+    @Test
+    fun placesTurnsCropsAndMirrors() {
+        val image = SceneClip(quarters(), 0, 1_000_000, isImage = true)
+        fun check(clip: SceneClip, vararg points: Triple<Int, Int, Int>) =
+            rendered(scene(listOf(clip))) { pixel ->
+                for ((x, y, color) in points) assertColor(color, pixel(x, y), "$x,$y")
+            }
+        // Fitted: 240 by 240, from x = 40.
+        check(image, Triple(60, 20, Color.RED), Triple(260, 220, Color.WHITE))
+        // Half size, moved a quarter of the frame right and up.
+        val small = image.copy(
+            scale = Animated(0.5), x = Animated(0.25), y = Animated(-0.25),
+        )
+        check(
+            small,
+            Triple(200, 10, Color.RED), Triple(290, 110, Color.WHITE),
+            Triple(160, 60, Color.BLACK), Triple(240, 130, Color.BLACK),
+        )
+        // A quarter turn clockwise brings the lower left corner to the top left.
+        check(
+            image.copy(rotation = Animated(90.0)),
+            Triple(60, 20, Color.BLUE), Triple(260, 20, Color.RED),
+            Triple(260, 220, Color.GREEN),
+        )
+        check(image.copy(flipX = true), Triple(60, 20, Color.GREEN), Triple(60, 220, Color.WHITE))
+        check(image.copy(flipY = true), Triple(60, 20, Color.BLUE), Triple(260, 220, Color.GREEN))
+        // Only the green quarter, filling the frame's height.
+        val green = image.copy(crop = Crop(left = 0.5f, bottom = 0.5f))
+        check(green, Triple(50, 10, Color.GREEN), Triple(270, 230, Color.GREEN))
+    }
+
+    @Test
+    fun turnsStoredSidewaysVideoTheRightWay() {
+        // Cropping happens on the upright picture: its top half is red.
+        val clip = SceneClip(clip("rotated.mp4"), 0, 200_000, crop = Crop(bottom = 0.6f))
+        rendered(scene(listOf(clip))) { pixel ->
+            assertColor(Color.RED, pixel(160, 50), "top")
+            assertColor(Color.RED, pixel(160, 190), "bottom")
+        }
+    }
+
+    @Test
+    fun blendsLayers() {
+        val base = SceneClip(image(), 0, 1_000_000, isImage = true)
+        val top = SceneClip(quarters(), 0, 1_000_000, isImage = true, opacity = Animated(0.5))
+        // Over rgb(20, 200, 90), looking at the red quarter.
+        for ((blend, expected) in listOf(
+            "normal" to Color.rgb(138, 100, 45),
+            "add" to Color.rgb(148, 200, 90),
+            "screen" to Color.rgb(138, 200, 90),
+            "multiply" to Color.rgb(20, 100, 45),
+        )) {
+            val layers = Scene(
+                240, 240, 30, 1, listOf(listOf(base), listOf(top.copy(blend = blend))), emptyList(),
+            )
+            rendered(layers) { assertColor(expected, it(20, 20), blend) }
+        }
+    }
+
+    @Test
+    fun followsKeyframesInSourceTime() {
+        // At double speed, source time 1 s is reached after half a second.
+        val clip = SceneClip(
+            image(), 0, 2_000_000, speed = 2.0, isImage = true,
+            opacity = Animated(Triple(0L, 0.0, "linear"), Triple(2_000_000L, 1.0, "linear")),
+        )
+        rendered(scene(listOf(clip)), 500_000) {
+            assertColor(Color.rgb(10, 100, 45), it(160, 120), "halfway")
+        }
+        rendered(scene(listOf(clip)), 1_500_000) {
+            assertColor(Color.rgb(20, 200, 90), it(160, 120), "after")
+        }
+        assertEquals(0.5, Animated(Triple(0L, 0.0, "easeInOut"), Triple(10L, 1.0, "hold")).at(5), 1e-9)
+        assertEquals(0.0, Animated(Triple(0L, 0.0, "hold"), Triple(10L, 1.0, "hold")).at(9), 1e-9)
+    }
+
+    @Test
+    fun shrinkingFineDetailGivesItsAverage() {
+        // One-pixel stripes, shown 10 times smaller, must become even grey.
+        val bitmap = Bitmap.createBitmap(1200, 1200, Bitmap.Config.ARGB_8888)
+        for (x in 0 until 1200) for (y in 0 until 1200) {
+            bitmap.setPixel(x, y, if (x % 2 == 0) Color.WHITE else Color.BLACK)
+        }
+        val file = File(files, "stripes.png")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val clip = SceneClip(file.path, 0, 1_000_000, isImage = true, scale = Animated(0.47))
+        rendered(scene(listOf(clip))) { pixel ->
+            for (x in 130..190 step 7) assertColor(Color.rgb(128, 128, 128), pixel(x, 120), "x $x")
+        }
+    }
+
+    @Test
+    fun fadesAndAnimatesVolume() {
+        val tone = clip("tone.mp4")
+        val samples = FloatArray(9_600)
+        /** Level of a tenth of a second around [middle]. */
+        fun level(clip: SceneClip, middle: Long): Double {
+            AudioMixer(scene(emptyList(), listOf(clip))).use { it.mix(middle - 2_400, samples) }
+            return tone(samples, 1000.0)
+        }
+        val plain = SceneClip(tone, 0, 2_000_000)
+        val full = level(plain, 48_000)
+        val faded = plain.copy(fadeInUs = 2_000_000)
+        assertEquals(0.5, level(faded, 48_000) / full, 0.02)
+        val moving = plain.copy(
+            volume = Animated(Triple(0L, 0.0, "linear"), Triple(1_000_000L, 1.0, "linear")),
+        )
+        assertEquals(0.25, level(moving, 12_000) / full, 0.02)
+        assertEquals(1.0, level(moving, 60_000) / full, 0.02)
     }
 }

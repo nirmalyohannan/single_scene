@@ -1,3 +1,4 @@
+import 'animation.dart';
 import 'commands.dart';
 import 'editor.dart';
 import 'model.dart';
@@ -19,7 +20,8 @@ class ToolHost {
     _tool(
       'get_project',
       'Read the media pool, timelines, tracks and clips. Positions are in '
-          'frames of each timeline. Call this before editing.',
+          'frames of each timeline. Clip properties not listed have their '
+          'normal value. Call this before editing.',
       {},
     ),
     for (final spec in commandSpecs.values)
@@ -165,7 +167,28 @@ class ToolHost {
                   'endFrame': frames(c.end),
                   'sourceInFrame': frames(c.sourceIn),
                   'speedPercent': c.speedPercent,
-                  'volume': c.volume,
+                  for (final MapEntry(key: p, :value) in c.props.entries)
+                    p.name: value.moves
+                        ? [
+                            for (final k in value.keys)
+                              {
+                                'atFrame': frames(
+                                  c.start +
+                                      (k.at - c.sourceIn) *
+                                          100 ~/
+                                          c.speedPercent,
+                                ),
+                                'value': k.value,
+                                'easing': k.easing.name,
+                              },
+                          ]
+                        : value.fixed,
+                  if (!c.crop.isNone) 'crop': c.crop.toJson(),
+                  if (c.flipX) 'flipX': true,
+                  if (c.flipY) 'flipY': true,
+                  if (c.blend != Blend.normal) 'blend': c.blend.name,
+                  if (c.fadeIn != 0) 'fadeInFrames': frames(c.fadeIn),
+                  if (c.fadeOut != 0) 'fadeOutFrames': frames(c.fadeOut),
                 },
             ],
           },

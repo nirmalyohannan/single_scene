@@ -208,11 +208,7 @@ void main() {
     test('copy keeps every setting and can make room', () {
       final id = add(length: 10, sourceIn: 5);
       add(length: 20);
-      run('clip_set_volume', {
-        'timelineId': timeline,
-        'clipId': id,
-        'volume': 0.5,
-      });
+      run('clip_set', {'timelineId': timeline, 'clipId': id, 'volume': 0.5});
       final track = editor.project.timelineById(timeline).tracks.first.id;
       final args = {
         'timelineId': timeline,
@@ -223,7 +219,7 @@ void main() {
       expect(() => run('clip_copy', args), throwsA(isA<EditException>()));
       run('clip_copy', {...args, 'insert': true});
       expect(spans(), [(0, 10), (10, 20), (20, 40)]);
-      expect(clips()[1].volume, 0.5);
+      expect(clips()[1].prop(ClipProp.volume).fixed, 0.5);
       expect(clips()[1].sourceIn, clips()[0].sourceIn);
     });
 
@@ -504,5 +500,135 @@ void main() {
     final changed = Editor(editor.project);
     expect(changed.restoreHistory(history), isFalse);
     expect(changed.canUndo, isFalse);
+  });
+
+  group('properties and keyframes', () {
+    late String id;
+    void set(String property, int frame, double value, [String? easing]) =>
+        run('keyframe_set', {
+          'timelineId': timeline,
+          'clipId': id,
+          'property': property,
+          'atFrame': frame,
+          'value': value,
+          'easing': ?easing,
+        });
+    double at(ClipProp p, int frame) {
+      final ticks = fps.toTicks(frame);
+      final clip = clips().lastWhere((c) => c.start <= ticks);
+      return clip.valueAt(p, ticks);
+    }
+
+    setUp(() {
+      id = add(length: 100, sourceIn: 20);
+      set('x', 20, 0);
+      set('x', 60, 1);
+    });
+
+    test('move between keyframes and hold outside them', () {
+      expect(
+        [
+          for (final f in [0, 20, 40, 60, 90]) at(ClipProp.x, f),
+        ],
+        [0, 0, 0.5, 1, 1],
+      );
+      set('x', 20, 0, 'hold');
+      expect(at(ClipProp.x, 59), 0);
+      expect(clips().single.prop(ClipProp.x).keys, hasLength(2));
+    });
+
+    test('stay on the footage through split, trim, speed and saving', () {
+      run('clip_split', {'timelineId': timeline, 'clipId': id, 'atFrame': 40});
+      expect(at(ClipProp.x, 39), closeTo(19 / 40, 1e-9));
+      expect(at(ClipProp.x, 50), 0.75);
+      run('clip_trim', {
+        'timelineId': timeline,
+        'clipId': id,
+        'startFrame': 10,
+        'ripple': true,
+      });
+      expect(at(ClipProp.x, 20), 0.25);
+      expect(at(ClipProp.x, 40), 0.75);
+      run('clip_set_speed', {
+        'timelineId': timeline,
+        'clipId': clips().last.id,
+        'percent': 200,
+        'ripple': true,
+      });
+      expect(at(ClipProp.x, 35), 0.75);
+      final json = jsonDecode(jsonEncode(editor.project.toJson())) as Map;
+      final saved = Project.fromJson(json.cast<String, Object?>());
+      expect(saved.toJson(), editor.project.toJson());
+    });
+
+    test('images keep keyframes when extended to the left', () {
+      final image = run('media_add', {
+        'kind': 'image',
+        'path': '/i',
+        'name': 'i',
+      }).createdIds.single;
+      id = run('clip_add', {
+        'timelineId': timeline,
+        'trackId': video,
+        'mediaId': image,
+        'startFrame': 200,
+        'durationFrames': 50,
+      }).createdIds.single;
+      set('opacity', 220, 0.5);
+      set('opacity', 230, 1);
+      run('clip_trim', {
+        'timelineId': timeline,
+        'clipId': id,
+        'startFrame': 150,
+      });
+      expect(at(ClipProp.opacity, 225), 0.75);
+    });
+
+    test('deleting the last keyframe leaves its value', () {
+      for (final frame in [20, 60]) {
+        run('keyframe_delete', {
+          'timelineId': timeline,
+          'clipId': id,
+          'property': 'x',
+          'atFrame': frame,
+        });
+      }
+      expect(clips().single.prop(ClipProp.x).fixed, 1);
+      expect(clips().single.prop(ClipProp.x).moves, isFalse);
+    });
+
+    test('impossible values are refused', () {
+      void clipSet(Map<String, Object?> args) =>
+          run('clip_set', {'timelineId': timeline, 'clipId': id, ...args});
+      expect(() => clipSet({'opacity': 1.5}), fails('opacity'));
+      expect(
+        () => clipSet({'cropLeft': 0.6, 'cropRight': 0.5}),
+        fails('cropped'),
+      );
+      expect(() => set('x', 500, 0), fails('outside'));
+      clipSet({'x': 0});
+      expect(clips().single.props, isEmpty);
+    });
+
+    test('a split keeps each sound fade on its own side', () {
+      run('clip_set', {
+        'timelineId': timeline,
+        'clipId': id,
+        'fadeInFrames': 5,
+        'fadeOutFrames': 6,
+      });
+      run('clip_split', {'timelineId': timeline, 'clipId': id, 'atFrame': 40});
+      expect(clips().map((c) => (c.fadeIn, c.fadeOut)), [
+        (fps.toTicks(5), 0),
+        (0, fps.toTicks(6)),
+      ]);
+    });
+
+    test('projects from before keyframes keep their volume', () {
+      final json = clips().single.toJson()
+        ..remove('props')
+        ..['volume'] = 0.25;
+      expect(Clip.fromJson(json).prop(ClipProp.volume).fixed, 0.25);
+    });
   });
 }

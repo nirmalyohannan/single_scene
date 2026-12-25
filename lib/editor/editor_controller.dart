@@ -116,8 +116,7 @@ class EditorController extends ChangeNotifier {
       textureId = id;
       notifyListeners();
     }
-    await _engine.setScene(sceneOf(project, timeline));
-    if (!_playing) await _engine.seek(position.value);
+    await _engine.setScene(sceneOf(project, timeline), position.value);
   }
 
   void seek(int ticks) {
@@ -143,13 +142,15 @@ class EditorController extends ChangeNotifier {
   }
 
   /// Runs a command on the open timeline.
-  EditResult? edit(String name, [Map<String, Object?> args = const {}]) => run([
-    CommandCall(name, {
-      'timelineId': _timelineId,
-      if (commandSpecs[name]!.params.containsKey('linked')) 'linked': _linked,
-      ...args,
-    }),
-  ]);
+  EditResult? edit(String name, Map<String, Object?> args, {String? group}) =>
+      run([
+        CommandCall(name, {
+          'timelineId': _timelineId,
+          if (commandSpecs[name]!.params.containsKey('linked'))
+            'linked': _linked,
+          ...args,
+        }),
+      ], group: group);
 
   void undo() {
     if (editor.undo()) _changed();
@@ -195,7 +196,7 @@ class EditorController extends ChangeNotifier {
 
   void addTimeline({required bool clone}) {
     final result = clone
-        ? edit('timeline_clone')
+        ? edit('timeline_clone', const {})
         : run([
             CommandCall('timeline_create', {
               'name': 'Timeline ${project.timelines.length + 1}',
@@ -210,6 +211,55 @@ class EditorController extends ChangeNotifier {
       result.createdIds.first,
       position: clone ? position.value : null,
     );
+  }
+
+  // Clip settings
+
+  int get _frame => timeline.frameRate.nearestFrame(position.value);
+
+  /// The selected clip's keyframe at the playhead.
+  Keyframe? keyframeHere(ClipProp prop) {
+    final clip = selected?.$2;
+    return clip == null
+        ? null
+        : keyframeAt(clip, prop, position.value, timeline.frameRate);
+  }
+
+  /// Changes the selected clip. A value that moves gets a keyframe here.
+  void setProps(Map<ClipProp, double> values, {String? group}) {
+    final clip = selected?.$2;
+    if (clip == null) return;
+    run([
+      for (final MapEntry(key: prop, :value) in values.entries)
+        if (clip.prop(prop).moves)
+          CommandCall('keyframe_set', {
+            'timelineId': _timelineId,
+            'clipId': clip.id,
+            'property': prop.name,
+            'atFrame': _frame,
+            'value': value,
+          })
+        else
+          CommandCall('clip_set', {
+            'timelineId': _timelineId,
+            'clipId': clip.id,
+            prop.name: value,
+          }),
+    ], group: group);
+  }
+
+  void toggleKeyframe(ClipProp prop) {
+    final clip = selected?.$2;
+    if (clip == null) return;
+    final args = {'clipId': clip.id, 'property': prop.name, 'atFrame': _frame};
+    if (keyframeHere(prop) != null) {
+      edit('keyframe_delete', args);
+    } else {
+      edit('keyframe_set', {
+        ...args,
+        'value': clip.valueAt(prop, position.value),
+      });
+    }
   }
 
   /// Cuts the selected clip, or the main clip, at the playhead.

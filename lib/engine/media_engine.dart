@@ -84,8 +84,13 @@ class MediaEngine {
       .invokeMethod<int>('openPreview', {'width': width, 'height': height}))!;
 
   Future<void> closePreview() => _channel.invokeMethod('closePreview');
-  Future<void> setScene(Map<String, Object?> scene) =>
-      _channel.invokeMethod('setScene', scene);
+
+  /// Shows [scene] at [ticks], or goes on playing it.
+  Future<void> setScene(Map<String, Object?> scene, int ticks) =>
+      _channel.invokeMethod('setScene', {
+        'scene': scene,
+        'timeUs': ticksToMicros(ticks),
+      });
   Future<void> seek(int ticks) =>
       _channel.invokeMethod('seek', {'timeUs': ticksToMicros(ticks)});
   Future<void> play() => _channel.invokeMethod('play');
@@ -131,12 +136,27 @@ Map<String, Object?> sceneOf(
   Map<String, Object?> clip(Clip c, MediaItem media) {
     final start = ticksToMicros(c.start);
     return {
+      'id': c.id,
       'path': media.path,
       'startUs': start,
       'durationUs': ticksToMicros(c.end) - start,
       'sourceInUs': ticksToMicros(c.sourceIn),
       'speed': c.speedPercent / 100,
-      'volume': c.volume,
+      'props': {
+        for (final MapEntry(:key, :value) in c.props.entries)
+          key.name: value.moves
+              ? [
+                  for (final k in value.keys)
+                    [ticksToMicros(k.at), k.value, k.easing.name],
+                ]
+              : value.fixed,
+      },
+      'crop': c.crop.toJson(),
+      'flipX': c.flipX,
+      'flipY': c.flipY,
+      'blend': c.blend.name,
+      'fadeInUs': ticksToMicros(c.fadeIn),
+      'fadeOutUs': ticksToMicros(c.fadeOut),
       'isImage': media.kind == MediaKind.image,
     };
   }
@@ -156,10 +176,15 @@ Map<String, Object?> sceneOf(
         if (!track.muted)
           for (final c in track.clips)
             if (project.mediaById(c.mediaId) case final media
-                when media.hasAudio && c.volume > 0)
+                when media.hasAudio && !_silent(c))
               clip(c, media),
     ],
   };
+}
+
+bool _silent(Clip c) {
+  final volume = c.prop(ClipProp.volume);
+  return !volume.moves && volume.fixed == 0;
 }
 
 /// Scales so the shorter side is [shortSide], keeping both sides even.

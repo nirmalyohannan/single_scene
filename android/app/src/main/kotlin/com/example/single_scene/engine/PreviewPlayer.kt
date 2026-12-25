@@ -30,6 +30,7 @@ class PreviewPlayer(
     private var positionUs = 0L
 
     @Volatile private var wantedUs = 0L
+    @Volatile private var wantedScene: Pair<Scene, Long>? = null
 
     init {
         run {
@@ -44,16 +45,26 @@ class PreviewPlayer(
         handler.post { runCatching(block).onFailure(onError) }
     }
 
-    /** Shows [next] at the current position, and keeps playing if it was. */
-    fun setScene(next: Scene) = run {
-        val wasPlaying = sound != null
-        stopSound()
-        renderer?.close()
-        val sized = next.copy(width = width, height = height)
-        scene = sized
-        renderer = SceneRenderer(sized, compositor)
-        show(positionUs)
-        if (wasPlaying) startPlaying()
+    /**
+     * Shows [next] at [timeUs], or goes on playing it from where it was. While
+     * dragging, only the newest scene is drawn.
+     */
+    fun setScene(next: Scene, timeUs: Long) {
+        wantedScene = next.copy(width = width, height = height) to timeUs
+        handler.removeCallbacks(sceneTask)
+        handler.post(sceneTask)
+    }
+
+    private val sceneTask = Runnable {
+        runCatching {
+            val (next, timeUs) = wantedScene!!
+            val wasPlaying = sound != null
+            stopSound()
+            scene = next
+            renderer?.update(next) ?: run { renderer = SceneRenderer(next, compositor) }
+            show(if (wasPlaying) positionUs else timeUs)
+            if (wasPlaying) startPlaying()
+        }.onFailure(onError)
     }
 
     /** While dragging, only the newest position is drawn. */

@@ -1,0 +1,114 @@
+/// A number on a clip that can change over time.
+enum ClipProp {
+  x(0, -4, 4, 'Horizontal position. 0 is centred, 1 is one frame width right'),
+  y(0, -4, 4, 'Vertical position. 0 is centred, 1 is one frame height down'),
+  scale(1, 0.01, 20, 'Size. 1 fits the frame'),
+  rotation(0, -3600, 3600, 'Clockwise turn in degrees'),
+  opacity(1, 0, 1, '0 is invisible, 1 is solid'),
+  volume(1, 0, 4, '0 is silent, 1 is original');
+
+  const ClipProp(this.initial, this.min, this.max, this.description);
+  final double initial;
+  final double min;
+  final double max;
+  final String description;
+}
+
+/// How a value moves from one keyframe to the next.
+enum Easing {
+  linear,
+  hold,
+  easeInOut,
+  easeIn,
+  easeOut;
+
+  /// The engine has the same formulas in Animated.kt.
+  double apply(double t) => switch (this) {
+    linear => t,
+    hold => 0,
+    easeInOut => t * t * (3 - 2 * t),
+    easeIn => t * t,
+    easeOut => t * (2 - t),
+  };
+}
+
+class Keyframe {
+  const Keyframe(this.at, this.value, [this.easing = Easing.linear]);
+
+  /// Position in the media, in ticks. Trims, splits and speed changes
+  /// therefore leave a keyframe on the same moment of the footage.
+  final int at;
+  final double value;
+
+  /// Used from this keyframe to the next.
+  final Easing easing;
+}
+
+/// A fixed value, or one that follows keyframes.
+class Animated {
+  const Animated(this.fixed) : keys = const [];
+
+  Animated.keyed(List<Keyframe> keys)
+    : keys = List.unmodifiable([...keys]..sort((a, b) => a.at.compareTo(b.at))),
+      fixed = 0;
+
+  final double fixed;
+
+  /// Empty if the value does not change.
+  final List<Keyframe> keys;
+
+  bool get moves => keys.isNotEmpty;
+
+  double valueAt(int source) {
+    if (keys.isEmpty) return fixed;
+    if (source <= keys.first.at) return keys.first.value;
+    for (var i = 1; i < keys.length; i++) {
+      final b = keys[i];
+      if (source >= b.at) continue;
+      final a = keys[i - 1];
+      final t = a.easing.apply((source - a.at) / (b.at - a.at));
+      return a.value + (b.value - a.value) * t;
+    }
+    return keys.last.value;
+  }
+
+  Object toJson() => keys.isEmpty
+      ? fixed
+      : [
+          for (final k in keys) [k.at, k.value, k.easing.name],
+        ];
+
+  factory Animated.fromJson(Object? json) => json is num
+      ? Animated(json.toDouble())
+      : Animated.keyed([
+          for (final k in (json as List).cast<List>())
+            Keyframe(
+              k[0] as int,
+              (k[1] as num).toDouble(),
+              Easing.values.byName(k[2] as String),
+            ),
+        ]);
+}
+
+enum Blend { normal, add, screen, multiply }
+
+/// Parts cut off a picture, each from 0 to 1 of its size.
+class Crop {
+  const Crop({this.left = 0, this.top = 0, this.right = 0, this.bottom = 0});
+  final double left;
+  final double top;
+  final double right;
+  final double bottom;
+
+  static const none = Crop();
+  bool get isNone => left == 0 && top == 0 && right == 0 && bottom == 0;
+  double get width => 1 - left - right;
+  double get height => 1 - top - bottom;
+
+  List<double> toJson() => [left, top, right, bottom];
+
+  factory Crop.fromJson(List<Object?> j) {
+    double at(int i) => (j[i] as num).toDouble();
+    return Crop(left: at(0), top: at(1), right: at(2), bottom: at(3));
+  }
+}

@@ -418,6 +418,21 @@ class _ClipBoxState extends State<_ClipBox> {
                           ),
                   ),
                 ),
+                if (selected)
+                  for (final at in {
+                    for (final value in _clip.props.values)
+                      for (final k in value.keys)
+                        _clip.start +
+                            (k.at - _clip.sourceIn) * 100 ~/ _clip.speedPercent,
+                  })
+                    if (at >= _newStart && at <= _newEnd)
+                      Positioned(
+                        left: (at - _newStart) / widget.ticksPerPixel - 6,
+                        bottom: 2,
+                        child: const IgnorePointer(
+                          child: Icon(Icons.diamond, size: 12),
+                        ),
+                      ),
                 if (selected && !widget.track.locked) ...[
                   IgnorePointer(
                     child: DecoratedBox(

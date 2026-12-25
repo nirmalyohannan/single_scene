@@ -43,23 +43,66 @@ data class SceneClip(
     val durationUs: Long,
     val sourceInUs: Long = 0,
     val speed: Double = 1.0,
-    val volume: Float = 1f,
     val isImage: Boolean = false,
+    /** Stays the same while a clip is edited, so its decoder can be kept. */
+    val id: String = "$path@$startUs",
+    val x: Animated = Animated(0.0),
+    val y: Animated = Animated(0.0),
+    val scale: Animated = Animated(1.0),
+    val rotation: Animated = Animated(0.0),
+    val opacity: Animated = Animated(1.0),
+    val volume: Animated = Animated(1.0),
+    val crop: Crop = Crop(),
+    val flipX: Boolean = false,
+    val flipY: Boolean = false,
+    val blend: String = "normal",
+    val fadeInUs: Long = 0,
+    val fadeOutUs: Long = 0,
 ) {
     fun contains(timeUs: Long) = timeUs >= startUs && timeUs < startUs + durationUs
 
     fun sourceTimeUs(timeUs: Long) = sourceInUs + ((timeUs - startUs) * speed).toLong()
 
     companion object {
-        fun fromMap(map: Map<*, *>) = SceneClip(
+        fun fromMap(map: Map<*, *>): SceneClip {
+            val props = map["props"] as Map<*, *>
+            return SceneClip(
             path = map["path"] as String,
             startUs = map.long("startUs"),
             durationUs = map.long("durationUs"),
             sourceInUs = map.long("sourceInUs"),
             speed = (map["speed"] as Number).toDouble(),
-            volume = (map["volume"] as Number).toFloat(),
             isImage = map["isImage"] as Boolean,
-        )
+            id = map["id"] as String,
+            x = Animated.from(props["x"], 0.0),
+            y = Animated.from(props["y"], 0.0),
+            scale = Animated.from(props["scale"], 1.0),
+            rotation = Animated.from(props["rotation"], 0.0),
+            opacity = Animated.from(props["opacity"], 1.0),
+            volume = Animated.from(props["volume"], 1.0),
+            crop = Crop.from(map["crop"] as List<*>),
+            flipX = map["flipX"] as Boolean,
+            flipY = map["flipY"] as Boolean,
+            blend = map["blend"] as String,
+            fadeInUs = map.long("fadeInUs"),
+            fadeOutUs = map.long("fadeOutUs"),
+            )
+        }
+    }
+}
+
+/** Parts cut off the upright picture, each from 0 to 1 of its size. */
+data class Crop(
+    val left: Float = 0f,
+    val top: Float = 0f,
+    val right: Float = 0f,
+    val bottom: Float = 0f,
+) {
+    companion object {
+        fun from(list: List<*>): Crop {
+            val (left, top, right, bottom) = list.map { (it as Number).toFloat() }
+            return Crop(left, top, right, bottom)
+        }
     }
 }
 

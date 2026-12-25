@@ -8,9 +8,11 @@ import '../ai/chat_page.dart';
 import '../data/project_store.dart';
 import '../engine/media_engine.dart';
 import '../widgets/name_dialog.dart';
+import 'clip_panel.dart';
 import 'editor_controller.dart';
 import 'export_sheet.dart';
 import 'format_sheet.dart';
+import 'preview_view.dart';
 import 'timeline_view.dart';
 
 class EditorPage extends StatefulWidget {
@@ -35,6 +37,7 @@ class _EditorPageState extends State<EditorPage> {
   late final EditorController _c;
   late final AppLifecycleListener _lifecycle;
   var _exporting = false;
+  var _adjusting = false;
   late final StreamSubscription<String> _messages;
 
   @override
@@ -116,10 +119,22 @@ class _EditorPageState extends State<EditorPage> {
       body: Column(
         children: [
           _TimelineTabs(controller: _c),
-          Expanded(flex: 5, child: _Preview(controller: _c)),
+          Expanded(flex: 5, child: PreviewView(controller: _c)),
           _Transport(controller: _c),
-          Expanded(flex: 4, child: TimelineView(controller: _c)),
-          SafeArea(top: false, child: _Tools(controller: _c)),
+          Expanded(
+            flex: 4,
+            child: _adjusting && _c.selected != null
+                ? ClipPanel(controller: _c)
+                : TimelineView(controller: _c),
+          ),
+          SafeArea(
+            top: false,
+            child: _Tools(
+              controller: _c,
+              adjusting: _adjusting,
+              onAdjust: () => setState(() => _adjusting = !_adjusting),
+            ),
+          ),
         ],
       ),
     ),
@@ -205,7 +220,7 @@ class _TimelineTabs extends StatelessWidget {
               ),
             PopupMenuItem(
               enabled: controller.project.timelines.length > 1,
-              value: () => controller.edit('timeline_delete'),
+              value: () => controller.edit('timeline_delete', const {}),
               child: const Text('Delete this timeline'),
             ),
           ],
@@ -213,39 +228,6 @@ class _TimelineTabs extends StatelessWidget {
       ],
     ),
   );
-}
-
-class _Preview extends StatelessWidget {
-  const _Preview({required this.controller});
-  final EditorController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final texture = controller.textureId;
-    final timeline = controller.timeline;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Center(
-        child: AspectRatio(
-          aspectRatio: timeline.width / timeline.height,
-          child: ColoredBox(
-            color: Colors.black,
-            child: timeline.duration == 0
-                ? Center(
-                    child: TextButton.icon(
-                      onPressed: controller.importMedia,
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add media'),
-                    ),
-                  )
-                : texture == null
-                ? null
-                : Texture(textureId: texture),
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _Transport extends StatelessWidget {
@@ -309,49 +291,14 @@ class _Transport extends StatelessWidget {
 }
 
 class _Tools extends StatelessWidget {
-  const _Tools({required this.controller});
+  const _Tools({
+    required this.controller,
+    required this.adjusting,
+    required this.onAdjust,
+  });
   final EditorController controller;
-
-  Future<void> _adjust(
-    BuildContext context, {
-    required String title,
-    required double value,
-    required double min,
-    required double max,
-    required int divisions,
-    required String Function(double) label,
-    required void Function(double) onDone,
-  }) async {
-    var current = value;
-    final result = await showModalBottomSheet<double>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setState) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('$title: ${label(current)}'),
-                Slider(
-                  value: current.clamp(min, max),
-                  min: min,
-                  max: max,
-                  divisions: divisions,
-                  onChanged: (v) => setState(() => current = v),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(context, current),
-                  child: const Text('Apply'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    if (result != null && result != value) onDone(result);
-  }
+  final bool adjusting;
+  final VoidCallback onAdjust;
 
   @override
   Widget build(BuildContext context) {
@@ -376,43 +323,11 @@ class _Tools extends StatelessWidget {
           _Tool(Icons.content_cut, 'Split', hasClips ? c.split : null),
           if (c.canPaste) _Tool(Icons.content_paste, 'Paste', c.paste),
           if (selected case (final track, final clip)) ...[
-            if (c.project.mediaById(clip.mediaId).kind != MediaKind.image)
-              _Tool(
-                Icons.speed,
-                'Speed',
-                () => _adjust(
-                  context,
-                  title: 'Speed',
-                  value: clip.speedPercent / 100,
-                  min: 0.1,
-                  max: 4,
-                  divisions: 39,
-                  label: (v) => '${v.toStringAsFixed(1)}×',
-                  onDone: (v) => c.edit('clip_set_speed', {
-                    'clipId': clip.id,
-                    'percent': (v * 100).round(),
-                    'ripple': c.ripples(track),
-                  }),
-                ),
-              ),
-            if (c.project.mediaById(clip.mediaId).hasAudio)
-              _Tool(
-                Icons.volume_up_outlined,
-                'Volume',
-                () => _adjust(
-                  context,
-                  title: 'Volume',
-                  value: clip.volume,
-                  min: 0,
-                  max: 2,
-                  divisions: 40,
-                  label: (v) => '${(v * 100).round()}%',
-                  onDone: (v) => c.edit('clip_set_volume', {
-                    'clipId': clip.id,
-                    'volume': v,
-                  }),
-                ),
-              ),
+            _Tool(
+              adjusting ? Icons.view_timeline_outlined : Icons.tune,
+              adjusting ? 'Timeline' : 'Adjust',
+              onAdjust,
+            ),
             if (c.ripples(track))
               _Tool(Icons.layers_outlined, 'Overlay', c.moveToOverlay),
             _Tool(Icons.copy_outlined, 'Copy', c.copy),

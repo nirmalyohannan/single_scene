@@ -1,3 +1,4 @@
+import 'animation.dart';
 import 'time.dart';
 
 enum MediaKind { video, image, audio }
@@ -78,16 +79,35 @@ class Clip {
     required this.duration,
     this.sourceIn = 0,
     this.speedPercent = 100,
-    this.volume = 1.0,
+    this.props = const {},
+    this.crop = Crop.none,
+    this.flipX = false,
+    this.flipY = false,
+    this.blend = Blend.normal,
+    this.fadeIn = 0,
+    this.fadeOut = 0,
   });
 
   final String id;
   final String mediaId;
   final int start;
   final int duration;
+
+  /// Where the clip starts in its media. For images this only places
+  /// keyframes, and can be negative.
   final int sourceIn;
   final int speedPercent;
-  final double volume;
+
+  /// Only values that differ from their initial one.
+  final Map<ClipProp, Animated> props;
+  final Crop crop;
+  final bool flipX;
+  final bool flipY;
+  final Blend blend;
+
+  /// Length of the sound's fades.
+  final int fadeIn;
+  final int fadeOut;
 
   int get end => start + duration;
 
@@ -95,13 +115,35 @@ class Clip {
   int get sourceDuration => duration * speedPercent ~/ 100;
   int get sourceOut => sourceIn + sourceDuration;
 
+  Animated prop(ClipProp p) => props[p] ?? Animated(p.initial);
+
+  /// The moment of the media shown at a timeline position.
+  int sourceAt(int ticks) => sourceIn + (ticks - start) * speedPercent ~/ 100;
+
+  /// The value at a timeline position.
+  double valueAt(ClipProp p, int ticks) => prop(p).valueAt(sourceAt(ticks));
+
+  Clip withProp(ClipProp p, Animated value) => copyWith(
+    props: {
+      for (final e in props.entries)
+        if (e.key != p) e.key: e.value,
+      if (value.moves || value.fixed != p.initial) p: value,
+    },
+  );
+
   Clip copyWith({
     String? id,
     int? start,
     int? duration,
     int? sourceIn,
     int? speedPercent,
-    double? volume,
+    Map<ClipProp, Animated>? props,
+    Crop? crop,
+    bool? flipX,
+    bool? flipY,
+    Blend? blend,
+    int? fadeIn,
+    int? fadeOut,
   }) => Clip(
     id: id ?? this.id,
     mediaId: mediaId,
@@ -109,7 +151,13 @@ class Clip {
     duration: duration ?? this.duration,
     sourceIn: sourceIn ?? this.sourceIn,
     speedPercent: speedPercent ?? this.speedPercent,
-    volume: volume ?? this.volume,
+    props: props ?? this.props,
+    crop: crop ?? this.crop,
+    flipX: flipX ?? this.flipX,
+    flipY: flipY ?? this.flipY,
+    blend: blend ?? this.blend,
+    fadeIn: fadeIn ?? this.fadeIn,
+    fadeOut: fadeOut ?? this.fadeOut,
   );
 
   Map<String, Object?> toJson() => {
@@ -119,18 +167,43 @@ class Clip {
     'duration': duration,
     'sourceIn': sourceIn,
     'speedPercent': speedPercent,
-    'volume': volume,
+    if (props.isNotEmpty)
+      'props': {
+        for (final p in ClipProp.values)
+          if (props[p] case final value?) p.name: value.toJson(),
+      },
+    if (!crop.isNone) 'crop': crop.toJson(),
+    if (flipX) 'flipX': true,
+    if (flipY) 'flipY': true,
+    if (blend != Blend.normal) 'blend': blend.name,
+    if (fadeIn != 0) 'fadeIn': fadeIn,
+    if (fadeOut != 0) 'fadeOut': fadeOut,
   };
 
-  factory Clip.fromJson(Map<String, Object?> j) => Clip(
-    id: j['id'] as String,
-    mediaId: j['mediaId'] as String,
-    start: j['start'] as int,
-    duration: j['duration'] as int,
-    sourceIn: j['sourceIn'] as int,
-    speedPercent: j['speedPercent'] as int,
-    volume: (j['volume'] as num).toDouble(),
-  );
+  factory Clip.fromJson(Map<String, Object?> j) {
+    final props = {
+      for (final e in ((j['props'] ?? const {}) as Map).entries)
+        ClipProp.values.byName(e.key as String): Animated.fromJson(e.value),
+    };
+    // Projects made before keyframes keep the volume in its own field.
+    final volume = (j['volume'] as num?)?.toDouble() ?? 1;
+    if (volume != 1) props[ClipProp.volume] = Animated(volume);
+    return Clip(
+      id: j['id'] as String,
+      mediaId: j['mediaId'] as String,
+      start: j['start'] as int,
+      duration: j['duration'] as int,
+      sourceIn: j['sourceIn'] as int,
+      speedPercent: j['speedPercent'] as int,
+      props: props,
+      crop: j['crop'] == null ? Crop.none : Crop.fromJson(j['crop'] as List),
+      flipX: j['flipX'] as bool? ?? false,
+      flipY: j['flipY'] as bool? ?? false,
+      blend: Blend.values.byName(j['blend'] as String? ?? 'normal'),
+      fadeIn: j['fadeIn'] as int? ?? 0,
+      fadeOut: j['fadeOut'] as int? ?? 0,
+    );
+  }
 }
 
 class Track {
@@ -348,13 +421,34 @@ class Project {
     if (media == null) fail('uses media that is not in the project');
     if (clip.start < 0) fail('starts before the timeline');
     if (clip.duration <= 0) fail('has no length');
-    if (clip.sourceIn < 0) fail('starts before its media');
+    if (clip.sourceIn < 0 && media.kind != MediaKind.image) {
+      fail('starts before its media');
+    }
     if (clip.speedPercent < 10 || clip.speedPercent > 10000) {
       fail('speed must be between 10 and 10000 percent');
     }
-    if (!(clip.volume >= 0 && clip.volume <= 4)) {
-      fail('volume must be between 0 and 4');
+    for (final MapEntry(key: p, :value) in clip.props.entries) {
+      for (final v in [
+        if (!value.moves) value.fixed,
+        for (final k in value.keys) k.value,
+      ]) {
+        if (!(v >= p.min && v <= p.max)) {
+          fail('${p.name} must be between ${p.min} and ${p.max}');
+        }
+      }
+      for (var i = 1; i < value.keys.length; i++) {
+        if (value.keys[i].at == value.keys[i - 1].at) {
+          fail('has two ${p.name} keyframes at the same time');
+        }
+      }
     }
+    final c = clip.crop;
+    if ([c.left, c.top, c.right, c.bottom].any((v) => !(v >= 0 && v < 1)) ||
+        c.width < 0.01 ||
+        c.height < 0.01) {
+      fail('is cropped too far');
+    }
+    if (clip.fadeIn < 0 || clip.fadeOut < 0) fail('has a negative fade');
     if (media.kind != MediaKind.image && clip.sourceOut > media.duration) {
       fail('runs past the end of its media');
     }

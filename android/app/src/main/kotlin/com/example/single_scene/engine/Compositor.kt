@@ -3,6 +3,8 @@ package com.example.single_scene.engine
 import android.opengl.GLES30
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** Where and how a picture is drawn. Position and size are 0 to 1 of the frame. */
 data class LayerLook(
@@ -10,7 +12,13 @@ data class LayerLook(
     val top: Float = 0f,
     val width: Float = 1f,
     val height: Float = 1f,
+    /** Clockwise around the middle, in degrees. */
+    val rotation: Float = 0f,
+    val crop: Crop = Crop(),
+    val flipX: Boolean = false,
+    val flipY: Boolean = false,
     val opacity: Float = 1f,
+    val blend: String = "normal",
     val gain: Float = 1f,
     val saturation: Float = 1f,
 )
@@ -62,11 +70,19 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glClearColor(0f, 0f, 0f, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         GLES30.glEnable(GLES30.GL_BLEND)
-        GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
     }
 
     /** Draws on top of what is already there. */
     fun draw(picture: Picture, look: LayerLook) {
+        // The colours are already multiplied by opacity. The frame stays solid.
+        val (from, to) = when (look.blend) {
+            "normal" -> GLES30.GL_ONE to GLES30.GL_ONE_MINUS_SRC_ALPHA
+            "add" -> GLES30.GL_ONE to GLES30.GL_ONE
+            "screen" -> GLES30.GL_ONE to GLES30.GL_ONE_MINUS_SRC_COLOR
+            "multiply" -> GLES30.GL_DST_COLOR to GLES30.GL_ONE_MINUS_SRC_ALPHA
+            else -> error("Unknown blend ${look.blend}")
+        }
+        GLES30.glBlendFuncSeparate(from, to, GLES30.GL_ZERO, GLES30.GL_ONE)
         GLES30.glUseProgram(layerProgram)
         fun at(name: String) = GLES30.glGetUniformLocation(layerProgram, name)
         for ((i, name) in arrayOf("uY", "uU", "uV").withIndex()) {
@@ -84,6 +100,19 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glUniform1i(at("uIsRgb"), if (picture.isRgb) 1 else 0)
         GLES30.glUniform1i(at("uTurns"), picture.rotation / 90)
         GLES30.glUniform4f(at("uRect"), look.left, look.top, look.width, look.height)
+        val angle = Math.toRadians(look.rotation.toDouble())
+        GLES30.glUniform2f(at("uTurn"), cos(angle).toFloat(), sin(angle).toFloat())
+        GLES30.glUniform1f(at("uAspect"), width.toFloat() / height)
+        // Start and direction of each axis, after cropping and mirroring.
+        val across = 1 - look.crop.left - look.crop.right
+        val down = 1 - look.crop.top - look.crop.bottom
+        GLES30.glUniform4f(
+            at("uPart"),
+            if (look.flipX) 1 - look.crop.right else look.crop.left,
+            if (look.flipY) 1 - look.crop.bottom else look.crop.top,
+            if (look.flipX) -across else across,
+            if (look.flipY) -down else down,
+        )
         GLES30.glUniform1f(at("uOpacity"), look.opacity)
         GLES30.glUniform1f(at("uGain"), look.gain)
         GLES30.glUniform1f(at("uSaturation"), look.saturation)
@@ -121,14 +150,23 @@ layout(location = 0) in vec2 aCorner;
 uniform vec4 uRect;
 uniform vec4 uCrop;
 uniform int uTurns;
+uniform vec4 uPart;
+uniform vec2 uTurn;
+uniform float uAspect;
 out vec2 vTexture;
+out vec2 vCorner;
 void main() {
-  vec2 p = uRect.xy + aCorner * uRect.zw;
+  // Turn in pixels, or the picture would be skewed in a frame that is not square.
+  vec2 d = (aCorner - 0.5) * uRect.zw * vec2(uAspect, 1.0);
+  d = vec2(d.x * uTurn.x - d.y * uTurn.y, d.x * uTurn.y + d.y * uTurn.x);
+  vec2 p = uRect.xy + uRect.zw * 0.5 + d / vec2(uAspect, 1.0);
   gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
-  vec2 t = aCorner;
-  if (uTurns == 1) t = vec2(aCorner.y, 1.0 - aCorner.x);
-  if (uTurns == 2) t = 1.0 - aCorner;
-  if (uTurns == 3) t = vec2(1.0 - aCorner.y, aCorner.x);
+  vCorner = aCorner;
+  vec2 u = uPart.xy + aCorner * uPart.zw;
+  vec2 t = u;
+  if (uTurns == 1) t = vec2(u.y, 1.0 - u.x);
+  if (uTurns == 2) t = 1.0 - u;
+  if (uTurns == 3) t = vec2(1.0 - u.y, u.x);
   vTexture = uCrop.xy + t * uCrop.zw;
 }"""
         const val LAYER_FRAGMENT = """#version 300 es
@@ -145,19 +183,42 @@ uniform float uOpacity;
 uniform float uGain;
 uniform float uSaturation;
 in vec2 vTexture;
+in vec2 vCorner;
 out vec4 color;
-void main() {
+
+vec4 read(vec2 at) {
   // Never blend in the padding outside the visible picture.
-  vec2 p = clamp(vTexture, uCrop.xy + uPixel * 0.5, uCrop.xy + uCrop.zw - uPixel * 0.5);
+  vec2 p = clamp(at, uCrop.xy + uPixel * 0.5, uCrop.xy + uCrop.zw - uPixel * 0.5);
   // 4:2:0 chroma sits on the left luma sample, half a pixel from the middle.
   vec2 q = min(p + vec2(uPixel.x * 0.5, 0.0), uCrop.xy + uCrop.zw - uPixel);
   vec4 rgb = texture(uY, p);
-  float alpha = uIsRgb ? rgb.a : 1.0;
-  vec3 yuv = vec3(texture(uY, p).r, texture(uU, q).r, texture(uV, q).r);
-  vec3 c = (uIsRgb ? rgb.rgb : uYuvToRgb * (yuv - uYuvOffset)) * uGain;
+  if (uIsRgb) return rgb;
+  vec3 yuv = vec3(rgb.r, texture(uU, q).r, texture(uV, q).r);
+  return vec4(uYuvToRgb * (yuv - uYuvOffset), 1.0);
+}
+
+void main() {
+  // One sample reads 2 by 2 pixels. When shrinking further, average more
+  // samples, or fine detail would flicker.
+  vec2 dx = dFdx(vTexture);
+  vec2 dy = dFdy(vTexture);
+  float shrink = max(length(dx / uPixel), length(dy / uPixel));
+  int n = clamp(int(ceil(shrink * 0.5 - 0.01)), 1, 8);
+  vec4 sum = vec4(0.0);
+  for (int i = 0; i < n; i++) {
+    for (int j = 0; j < n; j++) {
+      vec2 o = (vec2(i, j) + 0.5) / float(n) - 0.5;
+      sum += read(vTexture + o.x * dx + o.y * dy);
+    }
+  }
+  sum /= float(n * n);
+  // Smooth edges: the part of this pixel that the picture covers.
+  vec2 inside = min(vCorner, 1.0 - vCorner) / fwidth(vCorner) + 0.5;
+  float cover = clamp(min(inside.x, inside.y), 0.0, 1.0) * uOpacity;
+  vec3 c = sum.rgb * uGain;
   float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(vec3(luma), c, uSaturation);
-  color = vec4(c * uOpacity, alpha * uOpacity);
+  color = vec4(c, sum.a) * cover;
 }"""
         const val OUTPUT_VERTEX = """#version 300 es
 layout(location = 0) in vec2 aCorner;

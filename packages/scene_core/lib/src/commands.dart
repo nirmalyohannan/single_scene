@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'animation.dart';
 import 'model.dart';
 import 'time.dart';
 
@@ -134,6 +135,12 @@ const _ripple = Param(
   ParamType.boolean,
   'Shift later clips on the same track to keep their spacing',
   required: false,
+);
+
+final _property = Param(
+  ParamType.string,
+  'Property to animate',
+  oneOf: [for (final p in ClipProp.values) p.name],
 );
 
 const _linked = Param(
@@ -426,25 +433,54 @@ final _specs = <CommandSpec>[
     'linked': _linked,
   }, _clipSetSpeed),
 
+  CommandSpec._('clip_set', 'Change how a clip looks or sounds', {
+    'timelineId': _timelineId,
+    'clipId': _clipId,
+    for (final p in ClipProp.values)
+      p.name: _optional(
+        ParamType.number,
+        '${p.description}. ${p.min} to ${p.max}. Replaces its keyframes',
+      ),
+    for (final side in ['Left', 'Top', 'Right', 'Bottom'])
+      'crop$side': _optional(
+        ParamType.number,
+        'Part cut off this side, 0 to 1. The rest is fitted to the frame',
+      ),
+    'flipX': _optional(ParamType.boolean, 'Mirror left and right'),
+    'flipY': _optional(ParamType.boolean, 'Mirror top and bottom'),
+    'blend': _optional(
+      ParamType.string,
+      'How it mixes with the layers below',
+      oneOf: [for (final b in Blend.values) b.name],
+    ),
+    'fadeInFrames': _optional(ParamType.integer, 'Fade-in of the sound'),
+    'fadeOutFrames': _optional(ParamType.integer, 'Fade-out of the sound'),
+  }, _clipSet),
+
   CommandSpec._(
-    'clip_set_volume',
-    'Change the volume of a clip',
+    'keyframe_set',
+    'Give a property a value at one moment. It moves between keyframes',
     {
       'timelineId': _timelineId,
       'clipId': _clipId,
-      'volume': const Param(
-        ParamType.number,
-        '0 is silent, 1 is original, max 4',
+      'property': _property,
+      'atFrame': const Param(ParamType.integer, 'Timeline position'),
+      'value': const Param(ParamType.number, 'Value, as in clip_set'),
+      'easing': _optional(
+        ParamType.string,
+        'Movement to the next keyframe. Default linear',
+        oneOf: [for (final e in Easing.values) e.name],
       ),
     },
-    (p, a, _) => _onClip(
-      p,
-      a,
-      (t, track, clip) => [
-        clip.copyWith(volume: a.opt<num>('volume')!.toDouble()),
-      ],
-    ),
+    _keyframeSet,
   ),
+
+  CommandSpec._('keyframe_delete', 'Delete the keyframe at a moment', {
+    'timelineId': _timelineId,
+    'clipId': _clipId,
+    'property': _property,
+    'atFrame': const Param(ParamType.integer, 'Timeline position'),
+  }, _keyframeDelete),
 ];
 
 Project _mediaAdd(Project p, _Args a, String Function() newId) {
@@ -575,7 +611,7 @@ Project _clipSplit(Project p, _Args a, String Function() newId) =>
       if (at <= clip.start || at >= clip.end) {
         throw const EditException('The cut must be inside the clip');
       }
-      final left = clip.copyWith(duration: at - clip.start);
+      final left = clip.copyWith(duration: at - clip.start, fadeOut: 0);
       return [
         left,
         clip.copyWith(
@@ -583,6 +619,7 @@ Project _clipSplit(Project p, _Args a, String Function() newId) =>
           start: at,
           duration: clip.end - at,
           sourceIn: left.sourceOut,
+          fadeIn: 0,
         ),
       ];
     });
@@ -596,14 +633,13 @@ Project _clipTrim(Project p, _Args a, String Function() _) =>
       }
       final newStart = start == null ? clip.start : t.frameRate.toTicks(start);
       final newEnd = end == null ? clip.end : t.frameRate.toTicks(end);
-      final isImage = p.mediaById(clip.mediaId).kind == MediaKind.image;
       final shift = (newStart - clip.start) * clip.speedPercent ~/ 100;
       return [
         clip.copyWith(
           // A rippled start trim keeps the clip in place and closes the gap.
           start: a.flag('ripple') ? clip.start : newStart,
           duration: newEnd - newStart,
-          sourceIn: isImage ? 0 : clip.sourceIn + shift,
+          sourceIn: clip.sourceIn + shift,
         ),
       ];
     });
@@ -716,6 +752,99 @@ Project _clipSetSpeed(Project p, _Args a, String Function() _) => _onClip(
     ];
   },
 );
+
+Project _clipSet(Project p, _Args a, String Function() _) =>
+    _onClip(p, a, (t, track, clip) {
+      double? number(String key) => a.opt<num>(key)?.toDouble();
+      int? ticks(String key) {
+        final frames = a.opt<int>(key);
+        return frames == null ? null : t.frameRate.toTicks(frames);
+      }
+
+      var next = clip.copyWith(
+        crop: Crop(
+          left: number('cropLeft') ?? clip.crop.left,
+          top: number('cropTop') ?? clip.crop.top,
+          right: number('cropRight') ?? clip.crop.right,
+          bottom: number('cropBottom') ?? clip.crop.bottom,
+        ),
+        flipX: a.opt('flipX'),
+        flipY: a.opt('flipY'),
+        blend: switch (a.opt<String>('blend')) {
+          null => null,
+          final name => Blend.values.byName(name),
+        },
+        fadeIn: ticks('fadeInFrames'),
+        fadeOut: ticks('fadeOutFrames'),
+      );
+      for (final p in ClipProp.values) {
+        final value = number(p.name);
+        if (value != null) next = next.withProp(p, Animated(value));
+      }
+      return [next];
+    });
+
+/// The keyframe of [clip] on the frame at [at], if there is one.
+Keyframe? keyframeAt(Clip clip, ClipProp prop, int at, FrameRate rate) {
+  final source = clip.sourceAt(at);
+  final half = rate.ticksPerFrame * clip.speedPercent ~/ 200;
+  return clip
+      .prop(prop)
+      .keys
+      .where((k) => (k.at - source).abs() <= half)
+      .firstOrNull;
+}
+
+Project _keyframeSet(Project p, _Args a, String Function() _) =>
+    _onClip(p, a, (t, track, clip) {
+      final prop = ClipProp.values.byName(a.str('property'));
+      final at = _insideClip(t, clip, a.integer('atFrame'));
+      final old = keyframeAt(clip, prop, at, t.frameRate);
+      final easing = a.opt<String>('easing');
+      return [
+        clip.withProp(
+          prop,
+          Animated.keyed([
+            for (final k in clip.prop(prop).keys)
+              if (k != old) k,
+            Keyframe(
+              old?.at ?? clip.sourceAt(at),
+              a.opt<num>('value')!.toDouble(),
+              easing == null
+                  ? old?.easing ?? Easing.linear
+                  : Easing.values.byName(easing),
+            ),
+          ]),
+        ),
+      ];
+    });
+
+Project _keyframeDelete(Project p, _Args a, String Function() _) =>
+    _onClip(p, a, (t, track, clip) {
+      final prop = ClipProp.values.byName(a.str('property'));
+      final at = _insideClip(t, clip, a.integer('atFrame'));
+      final old = keyframeAt(clip, prop, at, t.frameRate);
+      if (old == null) throw const EditException('No keyframe there');
+      final rest = [
+        for (final k in clip.prop(prop).keys)
+          if (k != old) k,
+      ];
+      return [
+        clip.withProp(
+          prop,
+          // The last keyframe leaves its value behind.
+          rest.isEmpty ? Animated(old.value) : Animated.keyed(rest),
+        ),
+      ];
+    });
+
+int _insideClip(Timeline t, Clip clip, int frame) {
+  final at = t.frameRate.toTicks(frame);
+  if (at < clip.start || at > clip.end) {
+    throw const EditException('That moment is outside the clip');
+  }
+  return at;
+}
 
 Project _onTimeline(Project p, _Args a, Timeline Function(Timeline) change) {
   final target = p.timelineById(a.str('timelineId'));
