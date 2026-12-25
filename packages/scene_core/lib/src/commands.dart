@@ -23,6 +23,7 @@ enum ParamType {
 
   /// A list of [number, number].
   pairs,
+  numbers,
 }
 
 class Param {
@@ -57,6 +58,9 @@ class CommandSpec {
               'maxItems': 2,
               'items': {'type': 'number'},
             },
+          } else if (value.type == ParamType.numbers) ...{
+            'type': 'array',
+            'items': {'type': 'number'},
           } else
             'type': value.type.name,
           'description': value.description,
@@ -122,6 +126,8 @@ class _Args {
                     v.length == 2 &&
                     v.every((n) => n is num && n.isFinite),
               ),
+        ParamType.numbers =>
+          value is List && value.every((n) => n is num && n.isFinite),
       };
       if (!ok || (param.oneOf != null && !param.oneOf!.contains(value))) {
         throw EditException('${_spec.name}: invalid "$key"');
@@ -228,6 +234,28 @@ final _specs = <CommandSpec>[
           ...p.luts,
           LutItem(id: newId(), name: a.name('name'), path: a.name('path')),
         ],
+      );
+    },
+  ),
+
+  CommandSpec._(
+    'media_set_beats',
+    "Remember where the music's beats are",
+    {
+      'mediaId': const Param(ParamType.string, 'Media id'),
+      'seconds': const Param(ParamType.numbers, 'Moments of the media'),
+    },
+    (p, a, _) {
+      final media = p.mediaById(a.str('mediaId'));
+      if (!media.hasAudio) throw const EditException('It has no sound');
+      final beats = {
+        for (final s in a.opt<List<Object?>>('seconds')!)
+          if (((s! as num) * ticksPerSecond).round() case final at
+              when at >= 0 && at < media.duration)
+            at,
+      }.toList()..sort();
+      return p.copyWith(
+        media: [for (final m in p.media) m == media ? m.withBeats(beats) : m],
       );
     },
   ),
@@ -394,6 +422,20 @@ final _specs = <CommandSpec>[
     'clipId': _clipId,
     'atFrame': const Param(ParamType.integer, 'Timeline position of the cut'),
   }, _clipSplit),
+
+  CommandSpec._('clip_cut_out', 'Remove parts from inside a clip', {
+    'timelineId': _timelineId,
+    'clipId': _clipId,
+    'parts': const Param(
+      ParamType.pairs,
+      'The parts to remove, as [start frame, end frame] on the timeline',
+    ),
+    'ripple': _optional(
+      ParamType.boolean,
+      'Close the gaps, also for later clips on the same track',
+    ),
+    'linked': _linked,
+  }, _clipCutOut),
 
   CommandSpec._('clip_trim', 'Move the start or end of a clip', {
     'timelineId': _timelineId,
@@ -936,23 +978,59 @@ Project _clipSplit(Project p, _Args a, String Function() newId) =>
       if (at <= clip.start || at >= clip.end) {
         throw const EditException('The cut must be inside the clip');
       }
-      // The words must not leave and appear again at the cut.
-      final left = clip.copyWith(
-        duration: at - clip.start,
-        fadeOut: 0,
-        text: clip.text?.withMotion(motionOut: TextMotion.none),
-      );
       return [
-        left,
-        clip.copyWith(
-          id: newId(),
-          start: at,
-          duration: clip.end - at,
-          sourceIn: left.sourceOut,
-          fadeIn: 0,
-          text: clip.text?.withMotion(motionIn: TextMotion.none),
-          transition: () => null,
-        ),
+        _piece(clip, clip.start, at),
+        _piece(clip, at, clip.end, id: newId()),
+      ];
+    });
+
+/// The part of [clip] between two moments, in place.
+Clip _piece(Clip clip, int from, int to, {String? id}) {
+  final first = from == clip.start;
+  final last = to == clip.end;
+  return clip.copyWith(
+    id: id,
+    start: from,
+    duration: to - from,
+    sourceIn: clip.sourceAt(from),
+    fadeIn: first ? null : 0,
+    fadeOut: last ? null : 0,
+    // The words must not leave and appear again at a cut.
+    text: clip.text?.withMotion(
+      motionIn: first ? null : TextMotion.none,
+      motionOut: last ? null : TextMotion.none,
+    ),
+    transition: first ? null : () => null,
+  );
+}
+
+Project _clipCutOut(Project p, _Args a, String Function() newId) =>
+    _onClip(p, a, (t, track, clip) {
+      final parts = [
+        for (final part in a.opt<List<Object?>>('parts')!.cast<List>())
+          (
+            t.frameRate.toTicks((part[0] as num).round()),
+            t.frameRate.toTicks((part[1] as num).round()),
+          ),
+      ]..sort((a, b) => a.$1.compareTo(b.$1));
+      final kept = <(int, int)>[];
+      var from = clip.start;
+      for (final (start, end) in parts) {
+        if (start > from) kept.add((from, min(start, clip.end)));
+        from = max(from, end);
+        if (from >= clip.end) break;
+      }
+      if (from < clip.end) kept.add((from, clip.end));
+      if (kept.isEmpty) throw const EditException('Nothing would be left');
+      var at = clip.start;
+      return [
+        for (final (i, (start, end)) in kept.indexed)
+          if (_piece(clip, start, end, id: i == 0 ? null : newId())
+              case final piece)
+            if (a.flag('ripple'))
+              piece.copyWith(start: (at += end - start) - (end - start))
+            else
+              piece,
       ];
     });
 
@@ -1814,6 +1892,7 @@ Timeline _followMain(Timeline before, Timeline after) {
   final now = main(after);
   if (old == null || now == null || old.id != now.id) return after;
   final rate = after.frameRate;
+  final oldIds = {for (final c in old.clips) c.id};
 
   int follow(int at) {
     if (at >= old.end) return at + now.end - old.end;
@@ -1826,7 +1905,19 @@ Timeline _followMain(Timeline before, Timeline after) {
         final moved = now.clips.where((c) => c.id == next?.id).firstOrNull;
         return min(at, moved?.start ?? now.end);
       }
-      final offset = kept.ticksAt(clip.sourceAt(at)) - kept.start;
+      final source = clip.sourceAt(at);
+      if (source >= kept.sourceOut) {
+        // Parts may have been cut out: go to this moment in a later piece, or
+        // to the first piece after it.
+        for (final piece in now.clips) {
+          if (piece.start < kept.end || oldIds.contains(piece.id)) continue;
+          if (piece.mediaId != clip.mediaId) continue;
+          if (source < piece.sourceOut) {
+            return max(piece.start, piece.ticksAt(source));
+          }
+        }
+      }
+      final offset = kept.ticksAt(source) - kept.start;
       return kept.start + offset.clamp(0, kept.duration - rate.ticksPerFrame);
     }
     return at; // Over a gap.

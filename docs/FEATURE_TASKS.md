@@ -76,10 +76,10 @@ Edits has only "Add version" in the project menu (S).
 - [x] P2 Import audio from files (S)
 - [x] P2 Voice-over recording (S)
 - [x] P2 Waveforms (W)
-- [ ] P4 Beat markers and snap to beat (W)
+- [x] P4 Beat markers and snap to beat (W)
 - [ ] P4 Audio FX (S); noise reduction, ducking, loudness normalisation (+)
 - [ ] P4 Sound FX library with licensed assets (S)
-- [ ] P4 Cut silences (S)
+- [x] P4 Cut silences (S)
 
 ### YouTube audio search (R)
 

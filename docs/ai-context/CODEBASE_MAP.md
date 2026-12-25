@@ -29,6 +29,9 @@
 | `.cube` tables | `android/app/src/main/kotlin/com/example/single_scene/engine/Lut.kt` | `Lut` |
 | Touch on the preview, its outline | `lib/editor/preview_view.dart`, `lib/editor/placement.dart` | `PreviewView`, `Placement` |
 | Clip settings, transitions | `lib/editor/clip_panel.dart`, `lib/editor/transition_sheet.dart` | `ClipPanel`, `TransitionSheet` |
+| Beats | `android/app/src/main/kotlin/com/example/single_scene/engine/Onsets.kt`, `lib/editor/beats.dart` | `Onsets`, `findBeats()`, `Clip.beats()` |
+| Cut silences | `lib/editor/silence.dart`, `lib/editor/silence_sheet.dart` | `findSilences()`, `SilenceSheet`, command `clip_cut_out` |
+| Decoding a whole sound file | `android/app/src/main/kotlin/com/example/single_scene/engine/SoundFile.kt` | `readSound()` |
 | Snapping, trim limits, drop position | `lib/editor/timeline_math.dart` | `snapTo()`, `trimLimits()`, `dropIndex()` |
 | Shape and frame rate | `lib/editor/format_sheet.dart` | `FormatSheet` |
 | Export screen | `lib/editor/export_sheet.dart` | `ExportSheet` |

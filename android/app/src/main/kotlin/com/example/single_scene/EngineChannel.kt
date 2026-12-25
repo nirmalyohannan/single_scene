@@ -16,6 +16,7 @@ import android.util.Log
 import com.example.single_scene.engine.EncoderChoice
 import com.example.single_scene.engine.Exporter
 import com.example.single_scene.engine.Lut
+import com.example.single_scene.engine.Onsets
 import com.example.single_scene.engine.PreviewPlayer
 import com.example.single_scene.engine.Scene
 import com.example.single_scene.engine.TextLayout
@@ -65,6 +66,7 @@ class EngineChannel(
                 )
             }
             "waveform" -> background(waveforms, result) { Waveform.of(call.argument<String>("path")!!) }
+            "onsets" -> background(waveforms, result) { Onsets.measure(call.argument<String>("path")!!) }
             "startVoice" -> MainActivity.askToRecord { allowed ->
                 if (allowed) {
                     runCatching { voice.start() }.fold(

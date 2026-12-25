@@ -52,6 +52,7 @@ class MediaItem {
     this.hasAudio = false,
     this.sourceUrl,
     this.sourceAuthor,
+    this.beats = const [],
   });
 
   final String id;
@@ -69,6 +70,12 @@ class MediaItem {
   final String? sourceUrl;
   final String? sourceAuthor;
 
+  /// Moments of the music's beat, in order. Empty until they are looked for.
+  final List<int> beats;
+
+  MediaItem withBeats(List<int> beats) =>
+      MediaItem.fromJson({...toJson(), 'beats': beats});
+
   Map<String, Object?> toJson() => {
     'id': id,
     'kind': kind.name,
@@ -80,6 +87,7 @@ class MediaItem {
     'hasAudio': hasAudio,
     if (sourceUrl != null) 'sourceUrl': sourceUrl,
     if (sourceAuthor != null) 'sourceAuthor': sourceAuthor,
+    if (beats.isNotEmpty) 'beats': beats,
   };
 
   factory MediaItem.fromJson(Map<String, Object?> j) => MediaItem(
@@ -93,6 +101,7 @@ class MediaItem {
     hasAudio: j['hasAudio'] as bool,
     sourceUrl: j['sourceUrl'] as String?,
     sourceAuthor: j['sourceAuthor'] as String?,
+    beats: List.unmodifiable((j['beats'] as List? ?? const []).cast<int>()),
   );
 }
 
@@ -185,6 +194,17 @@ class Clip {
   int mediaAt(int ticks, MediaItem media) =>
       freezeAt ??
       (reversed ? media.duration - sourceAt(ticks) : sourceAt(ticks));
+
+  /// Where the media's beats fall on the timeline, in order.
+  List<int> beats(MediaItem media) {
+    if (freezeAt != null) return const [];
+    return [
+      for (final beat in reversed ? media.beats.reversed : media.beats)
+        if (ticksAt(reversed ? media.duration - beat : beat) case final at
+            when at >= start && at < end)
+          at,
+    ];
+  }
 
   /// Whether the clip can be any length.
   bool isStill(MediaItem media) =>

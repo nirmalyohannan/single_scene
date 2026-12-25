@@ -9,7 +9,7 @@ class SettingSlider extends StatelessWidget {
     required this.min,
     required this.max,
     required this.format,
-    required this.onStart,
+    this.onStart,
     required this.onChanged,
     this.onReset,
     this.trailing,
@@ -22,7 +22,7 @@ class SettingSlider extends StatelessWidget {
   final String Function(double) format;
 
   /// Called before a drag, so that all of it can become one undo step.
-  final VoidCallback onStart;
+  final VoidCallback? onStart;
   final ValueChanged<double> onChanged;
   final VoidCallback? onReset;
   final Widget? trailing;
@@ -42,7 +42,7 @@ class SettingSlider extends StatelessWidget {
             value: value.clamp(min, max),
             min: min,
             max: max,
-            onChangeStart: (_) => onStart(),
+            onChangeStart: (_) => onStart?.call(),
             onChanged: onChanged,
           ),
         ),

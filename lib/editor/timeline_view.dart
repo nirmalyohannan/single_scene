@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
@@ -492,6 +493,16 @@ class _ClipBoxState extends State<_ClipBox> {
                           ),
                   ),
                 ),
+                if (_clip.beats(media) case final beats when beats.isNotEmpty)
+                  IgnorePointer(
+                    child: CustomPaint(
+                      painter: _Beats([
+                        for (final b in beats)
+                          if (b >= _newStart && b < _newEnd)
+                            (b - _newStart) / widget.ticksPerPixel,
+                      ]),
+                    ),
+                  ),
                 if (selected)
                   for (final at in {
                     for (final value in _clip.props.values)
@@ -574,6 +585,31 @@ class _ClipBoxState extends State<_ClipBox> {
           ),
         ),
       );
+}
+
+class _Beats extends CustomPainter {
+  const _Beats(this.at);
+
+  /// Pixels from the start of the clip.
+  final List<double> at;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Zoomed out, only some fit.
+    final apart = at.length < 2 ? 100.0 : (at.last - at.first) / at.length;
+    final step = max(1, (7 / max(apart, 0.01)).ceil());
+    final dot = Paint()..color = const Color(0xFFFFD54F);
+    final edge = Paint()..color = Colors.black87;
+    for (var i = 0; i < at.length; i += step) {
+      final center = Offset(at[i], size.height - 5);
+      canvas
+        ..drawCircle(center, 3, edge)
+        ..drawCircle(center, 2.2, dot);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Beats old) => !listEquals(at, old.at);
 }
 
 class _Filmstrip extends StatelessWidget {

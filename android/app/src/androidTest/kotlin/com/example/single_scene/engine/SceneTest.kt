@@ -425,6 +425,41 @@ class SceneTest {
         }
     }
 
+    /** A mono sound file whose samples come from [level], given in seconds. */
+    private fun sound(name: String, seconds: Double, rate: Int = 44_100, level: (Double) -> Double): String {
+        val count = (seconds * rate).toInt()
+        val bytes = ByteBuffer.allocate(44 + count * 2).order(ByteOrder.LITTLE_ENDIAN)
+        bytes.put("RIFF".toByteArray()).putInt(36 + count * 2).put("WAVEfmt ".toByteArray())
+        bytes.putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
+        bytes.put("data".toByteArray()).putInt(count * 2)
+        for (i in 0 until count) {
+            bytes.putShort((level(i / rate.toDouble()) * 32767).roundToInt().coerceIn(-32768, 32767).toShort())
+        }
+        return File(files, name).apply { writeBytes(bytes.array()) }.path
+    }
+
+    @Test
+    fun noticesNewSoundsUnderOthers() {
+        // A drum twice a second from 0.25 s on, under a steady note.
+        val path = sound("drums.wav", 6.0) { t ->
+            val since = (t - 0.25).mod(0.5)
+            val drum = if (t < 0.25) 0.0 else 0.6 * exp(-since * 25) * sin(2 * PI * 70 * since)
+            drum + 0.2 * sin(2 * PI * 440 * t)
+        }
+        val onsets = Onsets.measure(path)
+        assertEquals(600f, onsets.size.toFloat(), 2f)
+        assertTrue("start: ${onsets[0]}", onsets[0] > 0)
+        val loudest = onsets.drop(2).max()
+        for (beat in 1..10) {
+            val at = 25 + beat * 50
+            val near = (at - 1..at + 3).maxOf { onsets[it] }
+            assertTrue("beat $beat: $near of $loudest", near > 0.6f * loudest)
+            val between = (at + 15..at + 40).maxOf { onsets[it] }
+            assertTrue("after beat $beat: $between of $loudest", between < 0.15f * loudest)
+        }
+        assertEquals(0, Onsets.measure(clip("counter.mp4")).size)
+    }
+
     @Test
     fun measuresTheWaveform() {
         val peaks = Waveform.measure(clip("tone.mp4")).map { it.toInt() and 0xFF }

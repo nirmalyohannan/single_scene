@@ -14,6 +14,7 @@ import '../engine/media_engine.dart';
 import '../grading/auto_grade.dart';
 import '../grading/looks.dart';
 import '../grading/scopes.dart';
+import 'beats.dart';
 import 'placement.dart';
 import 'timeline_math.dart';
 
@@ -58,6 +59,7 @@ class EditorController extends ChangeNotifier {
   var _original = false;
   var _savedLooks = <Look>[];
   var _importing = false;
+  var _listening = false;
   var _speechLanguages = <String>[];
 
   /// Where the voice-over being recorded starts.
@@ -78,6 +80,9 @@ class EditorController extends ChangeNotifier {
   Timeline get timeline => project.timelineById(_timelineId);
   bool get playing => _playing;
   bool get importing => _importing;
+
+  /// Whether the beat is being looked for.
+  bool get listening => _listening;
   Track get mainTrack =>
       timeline.tracks.firstWhere((t) => t.kind == TrackKind.video);
 
@@ -544,6 +549,19 @@ class EditorController extends ChangeNotifier {
     }
   }
 
+  /// Removes parts of a clip, as frames from its start.
+  void cutOut(Clip clip, List<(int, int)> parts) {
+    final first = timeline.frameRate.nearestFrame(clip.start);
+    edit('clip_cut_out', {
+      'clipId': clip.id,
+      'parts': [
+        for (final (from, to) in parts) [first + from, first + to],
+      ],
+      // Pauses are cut to tighten the clip, so it closes up on any track.
+      'ripple': true,
+    });
+  }
+
   // Several clips at once
 
   /// The marked clips, or null when only one clip can be selected.
@@ -752,7 +770,11 @@ class EditorController extends ChangeNotifier {
       for (final m in timeline.markers) m.at,
       for (final track in timeline.tracks)
         for (final c in track.clips)
-          if (c.id != clipId) ...[c.start, c.end],
+          if (c.id != clipId) ...[
+            c.start,
+            c.end,
+            ...c.beats(project.mediaById(c.mediaId)),
+          ],
     ], reach);
   }
 
@@ -997,6 +1019,48 @@ class EditorController extends ChangeNotifier {
     }
     return _waveforms[media.id];
   }
+
+  /// Marks the beat of the selected clip's music, so other clips snap to it.
+  Future<void> markBeats() async {
+    final media = _selectedSound;
+    if (media == null || _listening) return;
+    _listening = true;
+    notifyListeners();
+    try {
+      final onsets = await _engine.onsets(media.path);
+      final beats = await compute(findBeats, onsets);
+      if (_disposed) return;
+      if (beats.isEmpty) return _report('No steady beat was found');
+      _setBeats(media, beats);
+    } on PlatformException catch (e) {
+      _report('Could not read the sound: ${e.message}');
+    } finally {
+      _listening = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  void clearBeats() {
+    final media = _selectedSound;
+    if (media != null) _setBeats(media, const []);
+  }
+
+  void _setBeats(MediaItem media, List<double> seconds) => run([
+    CommandCall('media_set_beats', {'mediaId': media.id, 'seconds': seconds}),
+  ]);
+
+  /// The selected clip's media, if it can be heard.
+  MediaItem? get _selectedSound {
+    final clip = selected?.$2;
+    if (clip == null || clip.freezeAt != null) return null;
+    final media = project.mediaById(clip.mediaId);
+    return media.hasAudio ? media : null;
+  }
+
+  /// Whether the selected clip has sound.
+  bool get selectedSounds => _selectedSound != null;
+
+  bool get selectedHasBeats => _selectedSound?.beats.isNotEmpty ?? false;
 
   Future<Uint8List?> thumbnail(MediaItem media, int ticks) {
     final second = ticks ~/ ticksPerSecond;

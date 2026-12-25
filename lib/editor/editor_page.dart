@@ -14,6 +14,7 @@ import 'editor_controller.dart';
 import 'export_sheet.dart';
 import 'format_sheet.dart';
 import 'preview_view.dart';
+import 'silence_sheet.dart';
 import 'speech_sheet.dart';
 import 'text_panel.dart';
 import 'timeline_view.dart';
@@ -391,6 +392,24 @@ class _Tools extends StatelessWidget {
               ),
             if (c.ripples(track))
               _Tool(Icons.layers_outlined, 'Overlay', c.moveToOverlay),
+            if (c.selectedSounds) ...[
+              if (c.selectedHasBeats)
+                _Tool(Icons.music_off_outlined, 'Clear beats', c.clearBeats)
+              else
+                _Tool(
+                  Icons.graphic_eq,
+                  c.listening ? 'Listening…' : 'Beats',
+                  c.listening ? null : c.markBeats,
+                ),
+              _Tool(
+                Icons.voice_over_off_outlined,
+                'Cut silences',
+                () => showModalBottomSheet<void>(
+                  context: context,
+                  builder: (_) => SilenceSheet(controller: c, clip: clip),
+                ),
+              ),
+            ],
             _Tool(Icons.copy_outlined, 'Copy', c.copy),
             _Tool(
               Icons.control_point_duplicate,

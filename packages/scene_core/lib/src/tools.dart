@@ -14,7 +14,7 @@ class ToolHost {
   final Set<String> readOnlyTimelines;
 
   /// Adding files needs access to the phone's storage, so only the app does it.
-  static const _appOnly = {'media_add', 'lut_add'};
+  static const _appOnly = {'media_add', 'lut_add', 'media_set_beats'};
 
   static final List<Map<String, Object?>> tools = [
     _tool(
@@ -141,11 +141,11 @@ class ToolHost {
             'hasAudio': m.hasAudio,
           },
       ],
-      'timelines': [for (final t in p.timelines) _describeTimeline(t)],
+      'timelines': [for (final t in p.timelines) _describeTimeline(p, t)],
     };
   }
 
-  static Map<String, Object?> _describeTimeline(Timeline t) {
+  static Map<String, Object?> _describeTimeline(Project project, Timeline t) {
     int frames(int ticks) => t.frameRate.nearestFrame(ticks);
     return {
       'id': t.id,
@@ -204,6 +204,9 @@ class ToolHost {
                               },
                           ]
                         : value.fixed,
+                  if (c.beats(project.mediaById(c.mediaId)) case final beats
+                      when beats.isNotEmpty)
+                    'beatFrames': [for (final b in beats) frames(b)],
                   if (!c.crop.isNone) 'crop': c.crop.toJson(),
                   if (c.flipX) 'flipX': true,
                   if (c.flipY) 'flipY': true,

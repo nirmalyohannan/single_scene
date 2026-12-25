@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:scene_core/scene_core.dart';
@@ -89,6 +90,11 @@ class MediaEngine {
   /// The loudest sample, 0 to 255, in each hundredth of a second.
   Future<Uint8List?> waveform(String path) =>
       _channel.invokeMethod('waveform', {'path': path});
+
+  /// How strongly new sounds start in each hundredth of a second.
+  Future<List<double>> onsets(String path) async =>
+      await _channel.invokeMethod<Float32List>('onsets', {'path': path}) ??
+      Float32List(0);
 
   /// Returns false if the user does not allow the microphone.
   Future<bool> startVoice() async =>

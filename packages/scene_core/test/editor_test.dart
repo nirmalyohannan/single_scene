@@ -299,6 +299,22 @@ void main() {
         expect(sounds(), [(10, 15), (30, 70), (70, 80), (80, 85)]);
       });
 
+      test('stay with their moment when parts are cut out', () {
+        sound(60, 5); // 30 frames into the second clip.
+        sound(80, 5);
+        edit('clip_cut_out', {
+          'clipId': main[1],
+          'parts': [
+            [40, 55],
+            [75, 83],
+          ],
+          'ripple': true,
+        });
+        expect(spans(), [(0, 30), (30, 40), (40, 60), (60, 67), (67, 157)]);
+        // The one over a removed part goes to what comes next.
+        expect(sounds(), [(10, 15), (45, 50), (60, 65), (77, 82)]);
+      });
+
       test('stay when the track is locked or the edit is not linked', () {
         run('clip_delete', {
           'timelineId': timeline,
@@ -315,6 +331,73 @@ void main() {
         edit('clip_delete', {'clipId': main[1], 'ripple': true});
         expect(sounds().last, (100, 105));
       });
+    });
+
+    test('cutting out parts keeps the rest of the footage', () {
+      final id = add(length: 100, sourceIn: 20);
+      add(length: 10);
+      void cut(List<List<int>> parts, {bool ripple = true}) =>
+          run('clip_cut_out', {
+            'timelineId': timeline,
+            'clipId': id,
+            'parts': parts,
+            'ripple': ripple,
+          });
+      List<int> sources() => [
+        for (final c in clips()) fps.floorFrame(c.sourceIn),
+      ];
+      // Unordered, overlapping and past both ends.
+      cut([
+        [50, 60],
+        [90, 300],
+        [-5, 10],
+        [55, 70],
+      ]);
+      expect(spans(), [(0, 40), (40, 60), (60, 70)]);
+      expect(sources(), [30, 90, 0]);
+      expect(clips().first.id, id);
+      editor.undo();
+      cut([
+        [50, 60],
+      ], ripple: false);
+      expect(spans(), [(0, 50), (60, 100), (100, 110)]);
+      expect(
+        () => cut([
+          [0, 60],
+          [50, 100],
+        ]),
+        fails('Nothing would be left'),
+      );
+    });
+
+    test('beats follow offset, speed and direction', () {
+      run('media_set_beats', {
+        'mediaId': media,
+        'seconds': [3, 1, 2, 99, -1],
+      });
+      final id = add(sourceIn: 15, length: 75);
+      List<int> beats() => [
+        for (final b in clips().first.beats(editor.project.mediaById(media)))
+          fps.nearestFrame(b),
+      ];
+      expect(beats(), [15, 45]);
+      run('clip_set_speed', {
+        'timelineId': timeline,
+        'clipId': id,
+        'percent': 50,
+      });
+      expect(beats(), [30, 90]);
+      run('clip_reverse', {
+        'timelineId': timeline,
+        'clipId': id,
+        'reversed': true,
+      });
+      // Now it begins with the end of its footage, which is on a beat.
+      expect(beats(), [0, 60, 120]);
+      final saved = Project.fromJson(
+        (jsonDecode(jsonEncode(editor.project.toJson())) as Map).cast(),
+      );
+      expect(saved.media.single.beats, hasLength(3));
     });
 
     test('locked tracks reject edits', () {
