@@ -62,10 +62,30 @@ data class SceneClip(
     val transition: String? = null,
     /** The transition lasts this long on each side of the cut. */
     val transitionHalfUs: Long = 0,
+    /** Replaces [speed] if set. */
+    val retime: Retime? = null,
+    /** The footage clock then counts from the end of the media. */
+    val reversed: Boolean = false,
+    val mediaDurationUs: Long = 0,
+    /** Shows only this moment of the media. */
+    val freezeUs: Long? = null,
 ) {
     fun contains(timeUs: Long) = timeUs >= startUs && timeUs < startUs + durationUs
 
-    fun sourceTimeUs(timeUs: Long) = sourceInUs + ((timeUs - startUs) * speed).toLong()
+    /** The footage clock [offsetUs] after the clip's start. Keyframes use it. */
+    fun clockUs(offsetUs: Double): Double =
+        retime?.advance(sourceInUs.toDouble(), offsetUs) ?: (sourceInUs + offsetUs * speed)
+
+    fun sourceTimeUs(timeUs: Long) = clockUs((timeUs - startUs).toDouble()).toLong()
+
+    /** The media time whose frame is shown at [clockUs]. */
+    fun pictureTimeUs(clockUs: Long): Long = maxOf(
+        0,
+        // Backwards, a frame is shown from its end, so look just before it.
+        freezeUs ?: if (reversed) mediaDurationUs - clockUs - 2_000 else clockUs,
+    )
+
+    fun speedAt(clockUs: Double) = retime?.speedAt(clockUs) ?: speed
 
     companion object {
         fun fromMap(map: Map<*, *>): SceneClip {
@@ -92,6 +112,10 @@ data class SceneClip(
             fadeOutUs = map.long("fadeOutUs"),
             transition = map["transition"] as String?,
             transitionHalfUs = (map["transitionHalfUs"] as Number?)?.toLong() ?: 0,
+            retime = Retime.from(map["speedCurve"] as List<*>),
+            reversed = map["reversed"] as Boolean,
+            mediaDurationUs = map.long("mediaDurationUs"),
+            freezeUs = (map["freezeUs"] as Number?)?.toLong(),
             )
         }
     }

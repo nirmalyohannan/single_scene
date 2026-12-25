@@ -19,6 +19,9 @@ tags="-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv"
 [ -f tone.mp4 ] || ffmpeg -v error -f lavfi -i "color=gray:s=320x240:r=30:d=3" \
   -f lavfi -i "aevalsrc='0.125*sin(2*PI*t*if(lt(t,2),1000,400))':s=44100:d=3" \
   -c:v libx264 -crf 12 -pix_fmt yuv420p -c:a aac -b:a 192k tone.mp4
+# Frame N has luma 20 + 3 * N, with B-frames and a keyframe each second.
+[ -f counter.mp4 ] || ffmpeg -v error -f lavfi -i "color=gray:s=320x240:r=30:d=2,format=yuv420p,geq=lum='20+3*N':cb=128:cr=128" \
+  -c:v libx264 -crf 1 -g 30 -bf 2 -pix_fmt yuv420p -color_range tv counter.mp4
 # The same red stored with three matrices. Only the matrix is stated in the file.
 red() {
   [ -f "red_$1.mp4" ] || ffmpeg -v error -f lavfi -i "color=0xC81E1E:s=$2:r=30:d=0.5,format=gbrp" \

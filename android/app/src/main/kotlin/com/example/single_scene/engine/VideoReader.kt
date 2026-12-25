@@ -16,7 +16,7 @@ import java.nio.ByteBuffer
  */
 class VideoReader(path: String) : Picture, AutoCloseable {
     /** Y, U and V. */
-    override val textures = IntArray(3)
+    override val textures get() = current.ids
 
     /** Column-major matrix from stored YUV to RGB, and the value to subtract first. */
     override var yuvToRgb = FloatArray(9)
@@ -39,7 +39,6 @@ class VideoReader(path: String) : Picture, AutoCloseable {
     private val codec: MediaCodec
     private val trackFormat: MediaFormat
     private val info = MediaCodec.BufferInfo()
-    private val planeSizes = Array(3) { intArrayOf(0, 0) }
     private var copy: ByteBuffer = ByteBuffer.allocateDirect(0)
 
     private var inputDone = false
@@ -48,7 +47,19 @@ class VideoReader(path: String) : Picture, AutoCloseable {
     /** Decoded but later than the last requested time. */
     private var nextBuffer = NONE
     private var nextTimeUs = 0L
-    private var shownTimeUs = Long.MIN_VALUE
+
+    /** Frames in textures, in order and without gaps. Only backwards keeps several. */
+    private val kept = ArrayDeque<Frame>()
+    private val spare = ArrayDeque<Frame>()
+    private var current: Frame
+
+    /** The time that [kept] covers. */
+    private var keptFromUs = 0L
+    private var keptUntilUs = 0L
+
+    /** Time between frames, to know which ones are worth keeping. */
+    private var gapUs: Long
+    private val backwardsCapacity: Int
 
     init {
         extractor.setDataSource(path)
@@ -59,18 +70,12 @@ class VideoReader(path: String) : Picture, AutoCloseable {
         trackFormat = extractor.getTrackFormat(track)
         rotation = trackFormat.getInteger(MediaFormat.KEY_ROTATION, 0)
 
-        GLES30.glGenTextures(3, textures, 0)
-        for (id in textures) {
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
-            for ((name, value) in listOf(
-                GLES30.GL_TEXTURE_WRAP_S to GLES30.GL_CLAMP_TO_EDGE,
-                GLES30.GL_TEXTURE_WRAP_T to GLES30.GL_CLAMP_TO_EDGE,
-                GLES30.GL_TEXTURE_MIN_FILTER to GLES30.GL_LINEAR,
-                GLES30.GL_TEXTURE_MAG_FILTER to GLES30.GL_LINEAR,
-            )) {
-                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, name, value)
-            }
-        }
+        gapUs = 1_000_000L / trackFormat.getInteger(MediaFormat.KEY_FRAME_RATE, 30).coerceAtLeast(1)
+        val bytes = trackFormat.getInteger(MediaFormat.KEY_WIDTH) *
+            trackFormat.getInteger(MediaFormat.KEY_HEIGHT) * 3L / 2
+        backwardsCapacity = (BACKWARDS_BYTES / bytes).coerceIn(4, 16).toInt()
+        current = Frame()
+        spare.add(current)
 
         codec = MediaCodec.createDecoderByType(trackFormat.getString(MediaFormat.KEY_MIME)!!)
         trackFormat.setInteger(
@@ -81,32 +86,87 @@ class VideoReader(path: String) : Picture, AutoCloseable {
         codec.start()
     }
 
+    /** One picture in textures. */
+    private class Frame {
+        val ids = IntArray(3)
+        val sizes = Array(3) { intArrayOf(0, 0) }
+        var timeUs = 0L
+
+        init {
+            GLES30.glGenTextures(3, ids, 0)
+            for (id in ids) {
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id)
+                for ((name, value) in listOf(
+                    GLES30.GL_TEXTURE_WRAP_S to GLES30.GL_CLAMP_TO_EDGE,
+                    GLES30.GL_TEXTURE_WRAP_T to GLES30.GL_CLAMP_TO_EDGE,
+                    GLES30.GL_TEXTURE_MIN_FILTER to GLES30.GL_LINEAR,
+                    GLES30.GL_TEXTURE_MAG_FILTER to GLES30.GL_LINEAR,
+                )) {
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, name, value)
+                }
+            }
+        }
+    }
+
     /**
      * Puts the frame shown at [timeUs] into the textures. Past the end, the
-     * last frame stays. Going forward is cheap; going back seeks.
+     * last frame stays. Going forward is cheap; going back seeks, unless
+     * [backwards] says to expect more of it and keep a run of frames.
      */
-    fun seekTo(timeUs: Long) {
-        if (timeUs < shownTimeUs) restartAt(timeUs)
+    fun seekTo(timeUs: Long, backwards: Boolean = false) {
         // Container timestamps are rounded, so allow a small difference.
         val limit = timeUs + TOLERANCE_US
+        if (kept.isNotEmpty() && limit < keptFromUs) restartAt(timeUs)
+        if (kept.isEmpty() || limit >= keptUntilUs) {
+            decodeUntil(limit, if (backwards) backwardsCapacity else 1)
+        }
+        current = kept.lastOrNull { it.timeUs <= limit } ?: kept.firstOrNull() ?: current
+    }
+
+    private fun decodeUntil(limit: Long, capacity: Int) {
         var chosen = NONE
         var chosenTimeUs = 0L
         while (true) {
             if (nextBuffer == NONE && !decodeNext()) break
-            if (nextTimeUs > limit && (chosen != NONE || shownTimeUs != Long.MIN_VALUE)) break
-            if (chosen != NONE) codec.releaseOutputBuffer(chosen, false)
+            if (nextTimeUs > limit && (chosen != NONE || kept.isNotEmpty())) break
+            if (chosen != NONE) {
+                if (nextTimeUs > chosenTimeUs) gapUs = nextTimeUs - chosenTimeUs
+                if (capacity > 1 && chosenTimeUs > limit - capacity * gapUs) {
+                    keep(chosen, chosenTimeUs, capacity)
+                } else {
+                    codec.releaseOutputBuffer(chosen, false)
+                    // This frame is skipped, so older ones no longer connect.
+                    forgetKept()
+                }
+            }
             chosen = nextBuffer
             chosenTimeUs = nextTimeUs
             nextBuffer = NONE
         }
-        if (chosen == NONE) return
-        val image = checkNotNull(codec.getOutputImage(chosen)) { "The decoder gave no picture" }
-        image.use { upload(it, codec.getOutputFormat(chosen)) }
-        codec.releaseOutputBuffer(chosen, false)
-        shownTimeUs = chosenTimeUs
+        if (chosen != NONE) keep(chosen, chosenTimeUs, capacity)
+        if (kept.isEmpty()) return
+        // Before the first frame there is nothing better to show.
+        keptFromUs = if (kept.first().timeUs > limit) Long.MIN_VALUE else kept.first().timeUs
+        keptUntilUs = if (nextBuffer == NONE) Long.MAX_VALUE else nextTimeUs
     }
 
-    private fun upload(image: Image, format: MediaFormat) {
+    /** Uploads a decoded frame, replacing the oldest if there are [capacity]. */
+    private fun keep(buffer: Int, timeUs: Long, capacity: Int) {
+        while (kept.size >= capacity) spare.addLast(kept.removeFirst())
+        val frame = spare.removeLastOrNull() ?: Frame()
+        val image = checkNotNull(codec.getOutputImage(buffer)) { "The decoder gave no picture" }
+        image.use { upload(it, codec.getOutputFormat(buffer), frame) }
+        codec.releaseOutputBuffer(buffer, false)
+        frame.timeUs = timeUs
+        kept.addLast(frame)
+    }
+
+    private fun forgetKept() {
+        spare.addAll(kept)
+        kept.clear()
+    }
+
+    private fun upload(image: Image, format: MediaFormat, frame: Frame) {
         // 10-bit video needs 16-bit planes, which come with HDR support.
         check(image.planes[0].pixelStride == 1) { "10-bit video is not supported yet" }
         codedWidth = image.width
@@ -136,10 +196,10 @@ class VideoReader(path: String) : Picture, AutoCloseable {
             copy.put(plane.buffer.duplicate().apply { limit(minOf(limit(), position() + size)) })
             copy.clear()
 
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures[i])
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, frame.ids[i])
             GLES30.glPixelStorei(GLES30.GL_UNPACK_ROW_LENGTH, plane.rowStride / plane.pixelStride)
-            if (planeSizes[i][0] != width || planeSizes[i][1] != height) {
-                planeSizes[i] = intArrayOf(width, height)
+            if (frame.sizes[i][0] != width || frame.sizes[i][1] != height) {
+                frame.sizes[i] = intArrayOf(width, height)
                 GLES30.glTexImage2D(
                     GLES30.GL_TEXTURE_2D, 0, internal, width, height, 0, external,
                     GLES30.GL_UNSIGNED_BYTE, copy,
@@ -194,7 +254,7 @@ class VideoReader(path: String) : Picture, AutoCloseable {
         codec.flush()
         extractor.seekTo(timeUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
         nextBuffer = NONE
-        shownTimeUs = Long.MIN_VALUE
+        forgetKept()
         inputDone = false
         outputDone = false
     }
@@ -236,12 +296,13 @@ class VideoReader(path: String) : Picture, AutoCloseable {
         codec.stop()
         codec.release()
         extractor.release()
-        GLES30.glDeleteTextures(3, textures, 0)
+        for (frame in kept + spare) GLES30.glDeleteTextures(3, frame.ids, 0)
     }
 
     private companion object {
         const val NONE = -1
         const val TOLERANCE_US = 1_000L
+        const val BACKWARDS_BYTES = 96_000_000L
         const val STALL_NS = 10_000_000_000L
     }
 }

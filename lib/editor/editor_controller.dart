@@ -142,6 +142,13 @@ class EditorController extends ChangeNotifier {
   }
 
   /// Runs a command on the open timeline.
+  /// Like [edit], but replaces what [group] did so far. For values that each
+  /// change rounds, so that a long drag does not add up the rounding.
+  void editAgain(String name, Map<String, Object?> args, String group) {
+    final undone = editor.undoGroup(group);
+    if (edit(name, args, group: group) == null && undone) _changed();
+  }
+
   EditResult? edit(String name, Map<String, Object?> args, {String? group}) =>
       run([
         CommandCall(name, {
@@ -246,6 +253,13 @@ class EditorController extends ChangeNotifier {
             prop.name: value,
           }),
     ], group: group);
+  }
+
+  /// Holds the picture at the playhead for two seconds.
+  void freeze() {
+    final clip = selected?.$2;
+    if (clip == null) return;
+    edit('clip_freeze', {'clipId': clip.id, 'atFrame': _frame});
   }
 
   void toggleKeyframe(ClipProp prop) {

@@ -142,6 +142,12 @@ Map<String, Object?> sceneOf(
       'durationUs': ticksToMicros(c.end) - start,
       'sourceInUs': ticksToMicros(c.sourceIn),
       'speed': c.speedPercent / 100,
+      'speedCurve': [
+        for (final p in c.speedCurve) [ticksToMicros(p.at), p.speed],
+      ],
+      'reversed': c.reversed,
+      'mediaDurationUs': ticksToMicros(media.duration),
+      if (c.freezeAt case final at?) 'freezeUs': ticksToMicros(at),
       'props': {
         for (final MapEntry(:key, :value) in c.props.entries)
           key.name: value.moves
@@ -170,7 +176,7 @@ Map<String, Object?> sceneOf(
       c.copyWith(
         start: c.start - before,
         duration: c.duration + before + after,
-        sourceIn: c.sourceIn - before * c.speedPercent ~/ 100,
+        sourceIn: c.sourceAt(c.start - before),
         fadeIn: before > 0 ? before * 2 : null,
         fadeOut: after > 0 ? after * 2 : null,
       ),
@@ -202,7 +208,7 @@ Map<String, Object?> sceneOf(
         if (!track.muted)
           for (final (i, c) in track.clips.indexed)
             if (project.mediaById(c.mediaId) case final media
-                when media.hasAudio && !_silent(c))
+                when media.hasAudio && c.freezeAt == null && !_silent(c))
               sound(track, i, media),
     ],
   };

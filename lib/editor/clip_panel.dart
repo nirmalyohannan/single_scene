@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:scene_core/scene_core.dart';
 
 import 'editor_controller.dart';
+import 'speed_sheet.dart';
 
 /// Every setting of the selected clip, shown below the preview.
 class ClipPanel extends StatefulWidget {
@@ -15,6 +16,7 @@ class ClipPanel extends StatefulWidget {
 class _ClipPanelState extends State<ClipPanel> {
   /// One drag of a slider is one undo step.
   var _group = randomId();
+  var _tab = 'Picture';
 
   EditorController get _c => widget.controller;
 
@@ -32,10 +34,9 @@ class _ClipPanelState extends State<ClipPanel> {
       final media = _c.project.mediaById(clip.mediaId);
       final picture = track.kind == TrackKind.video;
       final seconds = clip.duration / ticksPerSecond;
-      return ListView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 8, 16),
-        children: [
-          if (picture) ...[
+      final tabs = <String, List<Widget>>{
+        if (picture)
+          'Picture': [
             _prop(clip, ClipProp.scale, 'Size', _percent, max: 4, min: 0.05),
             _prop(clip, ClipProp.x, 'Left, right', _percent, min: -1, max: 1),
             _prop(clip, ClipProp.y, 'Up, down', _percent, min: -1, max: 1),
@@ -48,30 +49,6 @@ class _ClipPanelState extends State<ClipPanel> {
               max: 180,
             ),
             _prop(clip, ClipProp.opacity, 'Opacity', _percent),
-          ],
-          if (media.hasAudio) ...[
-            _prop(clip, ClipProp.volume, 'Volume', _percent, max: 2),
-            _fade(clip, 'Fade in', clip.fadeIn, 'fadeInFrames', seconds),
-            _fade(clip, 'Fade out', clip.fadeOut, 'fadeOutFrames', seconds),
-          ],
-          if (media.kind != MediaKind.image)
-            _slider(
-              'Speed',
-              clip.speedPercent / 100,
-              0.1,
-              4,
-              (v) => '${v.toStringAsFixed(2)}×',
-              (v) => _c.edit('clip_set_speed', {
-                'clipId': clip.id,
-                'percent': (v * 100).round(),
-                'ripple': _c.ripples(track),
-              }, group: _group),
-            ),
-          if (picture) ...[
-            _crop(clip, 'Crop left', clip.crop.left, 'cropLeft'),
-            _crop(clip, 'Crop right', clip.crop.right, 'cropRight'),
-            _crop(clip, 'Crop top', clip.crop.top, 'cropTop'),
-            _crop(clip, 'Crop bottom', clip.crop.bottom, 'cropBottom'),
             Wrap(
               spacing: 8,
               children: [
@@ -99,6 +76,92 @@ class _ClipPanelState extends State<ClipPanel> {
               ],
             ),
           ],
+        if (!clip.isStill(media))
+          'Speed': [
+            _slider(
+              'Speed',
+              // With a curve, the average.
+              clip.sourceDuration / clip.duration,
+              0.1,
+              4,
+              (v) => '${v.toStringAsFixed(2)}×',
+              (v) => _c.editAgain('clip_set_speed', {
+                'clipId': clip.id,
+                'percent': (v * 100).round(),
+                'ripple': _c.ripples(track),
+              }, _group),
+            ),
+            Wrap(
+              spacing: 8,
+              children: [
+                ActionChip(
+                  avatar: const Icon(Icons.show_chart, size: 18),
+                  label: const Text('Speed curve'),
+                  onPressed: () => showModalBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    builder: (_) => SpeedSheet(
+                      controller: _c,
+                      clip: clip,
+                      ripple: _c.ripples(track),
+                    ),
+                  ),
+                ),
+                FilterChip(
+                  label: const Text('Reverse'),
+                  selected: clip.reversed,
+                  onSelected: (v) => _c.edit('clip_reverse', {
+                    'clipId': clip.id,
+                    'reversed': v,
+                  }),
+                ),
+                if (picture)
+                  ActionChip(
+                    avatar: const Icon(Icons.ac_unit, size: 18),
+                    label: const Text('Freeze here'),
+                    onPressed:
+                        _c.position.value >= clip.start &&
+                            _c.position.value < clip.end
+                        ? _c.freeze
+                        : null,
+                  ),
+              ],
+            ),
+          ],
+        if (media.hasAudio && clip.freezeAt == null)
+          'Sound': [
+            _prop(clip, ClipProp.volume, 'Volume', _percent, max: 2),
+            _fade(clip, 'Fade in', clip.fadeIn, 'fadeInFrames', seconds),
+            _fade(clip, 'Fade out', clip.fadeOut, 'fadeOutFrames', seconds),
+          ],
+        if (picture)
+          'Crop': [
+            _crop(clip, 'Crop left', clip.crop.left, 'cropLeft'),
+            _crop(clip, 'Crop right', clip.crop.right, 'cropRight'),
+            _crop(clip, 'Crop top', clip.crop.top, 'cropTop'),
+            _crop(clip, 'Crop bottom', clip.crop.bottom, 'cropBottom'),
+          ],
+      };
+      final tab = tabs.containsKey(_tab) ? _tab : tabs.keys.first;
+      return Column(
+        children: [
+          SegmentedButton<String>(
+            showSelectedIcon: false,
+            style: const ButtonStyle(visualDensity: VisualDensity.compact),
+            segments: [
+              for (final name in tabs.keys)
+                ButtonSegment(value: name, label: Text(name)),
+            ],
+            selected: {tab},
+            onSelectionChanged: (v) => setState(() => _tab = v.single),
+          ),
+          Expanded(
+            child: ListView(
+              key: ValueKey(tab),
+              padding: const EdgeInsets.fromLTRB(16, 4, 8, 16),
+              children: tabs[tab]!,
+            ),
+          ),
         ],
       );
     },

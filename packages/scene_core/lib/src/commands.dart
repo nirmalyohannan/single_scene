@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'animation.dart';
 import 'model.dart';
+import 'retime.dart';
 import 'time.dart';
 
 /// A request to run one command, as sent by the UI or an AI tool.
@@ -11,7 +12,15 @@ class CommandCall {
   final Map<String, Object?> args;
 }
 
-enum ParamType { string, integer, number, boolean }
+enum ParamType {
+  string,
+  integer,
+  number,
+  boolean,
+
+  /// A list of [number, number].
+  pairs,
+}
 
 class Param {
   const Param(this.type, this.description, {this.required = true, this.oneOf});
@@ -37,7 +46,16 @@ class CommandSpec {
     'properties': {
       for (final MapEntry(:key, :value) in params.entries)
         key: {
-          'type': value.type.name,
+          if (value.type == ParamType.pairs) ...{
+            'type': 'array',
+            'items': {
+              'type': 'array',
+              'minItems': 2,
+              'maxItems': 2,
+              'items': {'type': 'number'},
+            },
+          } else
+            'type': value.type.name,
           'description': value.description,
           if (value.oneOf != null) 'enum': value.oneOf,
         },
@@ -93,6 +111,14 @@ class _Args {
         ParamType.integer => value is int,
         ParamType.number => value is num && value.isFinite,
         ParamType.boolean => value is bool,
+        ParamType.pairs =>
+          value is List &&
+              value.every(
+                (v) =>
+                    v is List &&
+                    v.length == 2 &&
+                    v.every((n) => n is num && n.isFinite),
+              ),
       };
       if (!ok || (param.oneOf != null && !param.oneOf!.contains(value))) {
         throw EditException('${_spec.name}: invalid "$key"');
@@ -433,6 +459,45 @@ final _specs = <CommandSpec>[
     'linked': _linked,
   }, _clipSetSpeed),
 
+  CommandSpec._(
+    'clip_set_speed_curve',
+    'Vary the speed within a clip. It keeps its footage and changes length',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'points': const Param(
+        ParamType.pairs,
+        'Two or more of [position, speed]: position from 0 to 100 percent of '
+        'the clip\'s footage, speed in percent. It changes evenly in between',
+      ),
+      'ripple': _ripple,
+      'linked': _linked,
+    },
+    _clipSpeedCurve,
+  ),
+
+  CommandSpec._('clip_reverse', 'Play a clip backwards, or forwards again', {
+    'timelineId': _timelineId,
+    'clipId': _clipId,
+    'reversed': const Param(ParamType.boolean, 'True for backwards'),
+  }, _clipReverse),
+
+  CommandSpec._(
+    'clip_freeze',
+    'Hold the picture at a moment, then go on. Later clips shift',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'atFrame': const Param(ParamType.integer, 'Timeline position'),
+      'durationFrames': _optional(
+        ParamType.integer,
+        'How long to hold. Default 2 seconds',
+      ),
+      'linked': _linked,
+    },
+    _clipFreeze,
+  ),
+
   CommandSpec._('clip_set', 'Change how a clip looks or sounds', {
     'timelineId': _timelineId,
     'clipId': _clipId,
@@ -594,7 +659,7 @@ Clip _snapToGrid(Clip clip, FrameRate rate, MediaItem media) {
     start: rate.toTicks(first),
     duration: rate.toTicks(end - first),
   );
-  if (media.kind != MediaKind.image) {
+  if (!clip.isStill(media)) {
     while (last > first + 1 && at(last).sourceOut > media.duration) {
       last--;
     }
@@ -653,13 +718,12 @@ Project _clipTrim(Project p, _Args a, String Function() _) =>
       }
       final newStart = start == null ? clip.start : t.frameRate.toTicks(start);
       final newEnd = end == null ? clip.end : t.frameRate.toTicks(end);
-      final shift = (newStart - clip.start) * clip.speedPercent ~/ 100;
       return [
         clip.copyWith(
           // A rippled start trim keeps the clip in place and closes the gap.
           start: a.flag('ripple') ? clip.start : newStart,
           duration: newEnd - newStart,
-          sourceIn: clip.sourceIn + shift,
+          sourceIn: clip.sourceAt(newStart),
         ),
       ];
     });
@@ -760,16 +824,152 @@ Project _clipSetSpeed(Project p, _Args a, String Function() _) => _onClip(
     if (percent < 10 || percent > 10000) {
       throw const EditException('Speed must be between 10 and 10000 percent');
     }
-    if (p.mediaById(clip.mediaId).kind == MediaKind.image) {
-      throw const EditException('A still image has no speed');
-    }
+    _needsMotion(p, clip);
     final frames = t.frameRate.floorFrame(clip.sourceDuration * 100 ~/ percent);
     return [
       clip.copyWith(
         speedPercent: percent,
+        speedCurve: const [],
         duration: t.frameRate.toTicks(max(1, frames)),
       ),
     ];
+  },
+);
+
+void _needsMotion(Project p, Clip clip) {
+  if (clip.isStill(p.mediaById(clip.mediaId))) {
+    throw const EditException('A still picture has no speed or direction');
+  }
+}
+
+Project _clipSpeedCurve(Project p, _Args a, String Function() _) =>
+    _onClip(p, a, (t, track, clip) {
+      _needsMotion(p, clip);
+      final points = [...a.opt<List>('points')!.cast<List>()]
+        ..sort((x, y) => (x[0] as num).compareTo(y[0] as num));
+      if (points.length < 2) {
+        throw const EditException('A speed curve needs at least two points');
+      }
+      if ((points.first[0] as num) < 0 || (points.last[0] as num) > 100) {
+        throw const EditException('Positions must be between 0 and 100');
+      }
+      final length = clip.sourceDuration;
+      final curve = [
+        for (final point in points)
+          SpeedPoint(
+            clip.sourceIn + (length * (point[0] as num) / 100).round(),
+            (point[1] as num) / 100,
+          ),
+      ];
+      if (curve.any((x) => !(x.speed >= 0.1 && x.speed <= 100))) {
+        throw const EditException('Speed must be between 10 and 10000 percent');
+      }
+      // The same footage, so the clip gets longer or shorter.
+      final time = playTime(curve, clip.sourceIn, clip.sourceOut).floor();
+      return [
+        clip.copyWith(
+          speedCurve: curve,
+          duration: t.frameRate.toTicks(max(1, t.frameRate.floorFrame(time))),
+        ),
+      ];
+    });
+
+Project _clipReverse(Project p, _Args a, String Function() _) =>
+    _onClip(p, a, (t, track, clip) {
+      _needsMotion(p, clip);
+      if (clip.reversed == a.flag('reversed')) return [clip];
+      final end = p.mediaById(clip.mediaId).duration;
+      Easing mirrored(Easing e) => switch (e) {
+        Easing.easeIn => Easing.easeOut,
+        Easing.easeOut => Easing.easeIn,
+        _ => e,
+      };
+      return [
+        clip.copyWith(
+          reversed: !clip.reversed,
+          sourceIn: end - clip.sourceOut,
+          speedCurve: [
+            for (final s in clip.speedCurve.reversed)
+              SpeedPoint(end - s.at, s.speed),
+          ],
+          props: {
+            for (final MapEntry(:key, :value) in clip.props.entries)
+              key: value.moves
+                  ? Animated.keyed([
+                      for (final (i, k) in value.keys.indexed)
+                        Keyframe(
+                          end - k.at,
+                          k.value,
+                          // An easing belongs to the gap, not to the keyframe.
+                          i == 0
+                              ? Easing.linear
+                              : mirrored(value.keys[i - 1].easing),
+                        ),
+                    ])
+                  : value,
+          },
+        ),
+      ];
+    });
+
+Project _clipFreeze(Project p, _Args a, String Function() newId) => _onTimeline(
+  p,
+  a,
+  (t) {
+    final (track, clip) = _findClip(t, a.str('clipId'));
+    _unlocked(track);
+    _needsMotion(p, clip);
+    final at = t.frameRate.toTicks(a.integer('atFrame'));
+    if (at < clip.start || at >= clip.end) {
+      throw const EditException('That moment is outside the clip');
+    }
+    final length = t.frameRate.toTicks(
+      a.opt<int>('durationFrames') ??
+          t.frameRate.nearestFrame(2 * ticksPerSecond),
+    );
+    // Backwards, a frame is shown from its end: take the one just before.
+    final moment = clip.mediaAt(at, p.mediaById(clip.mediaId));
+    final still = Clip(
+      id: newId(),
+      mediaId: clip.mediaId,
+      start: at,
+      duration: length,
+      freezeAt: clip.reversed ? max(0, moment - ticksPerSecond ~/ 500) : moment,
+      props: {
+        for (final prop in clip.props.keys)
+          if (prop != ClipProp.volume) prop: Animated(clip.valueAt(prop, at)),
+      },
+      crop: clip.crop,
+      flipX: clip.flipX,
+      flipY: clip.flipY,
+      blend: clip.blend,
+      // Frozen on its first frame, the clip starts with the still.
+      transition: at == clip.start ? clip.transition : null,
+    );
+    return _replaceTrack(
+      t,
+      track.copyWith(
+        clips: [
+          for (final c in track.clips)
+            if (c.id == clip.id) ...[
+              if (at > clip.start)
+                clip.copyWith(duration: at - clip.start, fadeOut: 0),
+              still,
+              clip.copyWith(
+                id: at > clip.start ? newId() : null,
+                start: at + length,
+                duration: clip.end - at,
+                sourceIn: clip.sourceAt(at),
+                fadeIn: at > clip.start ? 0 : null,
+                transition: () => null,
+              ),
+            ] else if (c.start >= clip.end)
+              c.copyWith(start: c.start + length)
+            else
+              c,
+        ],
+      ),
+    );
   },
 );
 
@@ -828,7 +1028,7 @@ Project _transitionSet(Project p, _Args a, String Function() _) =>
 /// The keyframe of [clip] on the frame at [at], if there is one.
 Keyframe? keyframeAt(Clip clip, ClipProp prop, int at, FrameRate rate) {
   final source = clip.sourceAt(at);
-  final half = rate.ticksPerFrame * clip.speedPercent ~/ 200;
+  final half = clip.sourceAt(at + rate.ticksPerFrame ~/ 2) - source;
   return clip
       .prop(prop)
       .keys
@@ -965,9 +1165,7 @@ Timeline _followMain(Timeline before, Timeline after) {
         final moved = now.clips.where((c) => c.id == next?.id).firstOrNull;
         return min(at, moved?.start ?? now.end);
       }
-      final source =
-          clip.sourceIn + (at - clip.start) * clip.speedPercent ~/ 100;
-      final offset = (source - kept.sourceIn) * 100 ~/ kept.speedPercent;
+      final offset = kept.ticksAt(clip.sourceAt(at)) - kept.start;
       return kept.start + offset.clamp(0, kept.duration - rate.ticksPerFrame);
     }
     return at; // Over a gap.

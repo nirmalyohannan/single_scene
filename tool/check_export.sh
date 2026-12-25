@@ -15,6 +15,10 @@ adb shell am instrument -w -r -e package $app.engine $app.test/androidx.test.run
 grep -E "exportMs|Exception|^OK|FAILURES" "$out/log.txt" || true
 grep -q "^OK" "$out/log.txt"
 adb exec-out run-as $app cat files/export.mp4 >"$out/export.mp4"
+# Emulators have little space. Remove the test app and the files it made; the app
+# itself and its projects stay.
+adb exec-out run-as $app sh -c 'cd files && rm -f *.mp4 *.png text.txt'
+adb uninstall $app.test >/dev/null
 scene="[0:v]format=gbrp,colorchannelmixer=rr=0.8:gg=0.8:bb=0.8[a];\
 [1:v]trim=start=1,setpts=PTS-STARTPTS,scale=768:432:flags=bilinear,format=gbrap,colorchannelmixer=aa=0.75[b];\
 [a][b]overlay=960:108:format=gbrp,format=yuv420p"

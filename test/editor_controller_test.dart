@@ -128,4 +128,20 @@ void main() {
     c.toggleKeyframe(ClipProp.x);
     expect(c.selected!.$2.prop(ClipProp.x).keys, hasLength(1));
   });
+
+  test('dragging a speed back and forth loses no footage', () {
+    final clip = c.mainTrack.clips.first;
+    c.select(clip.id);
+    for (final percent in [110, 137, 173, 211, 133, 100]) {
+      c.editAgain('clip_set_speed', {
+        'clipId': clip.id,
+        'percent': percent,
+        'ripple': true,
+      }, 'drag');
+    }
+    expect(c.selected!.$2.duration, clip.duration);
+    c.undo();
+    expect(c.selected!.$2.speedPercent, 100);
+    expect(c.editor.lastGroup, isNot('drag'));
+  });
 }

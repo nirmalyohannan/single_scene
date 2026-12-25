@@ -658,4 +658,120 @@ void main() {
     set(second, 'none');
     expect(clips().first.transition, isNull);
   });
+
+  group('retiming', () {
+    late String id;
+    void edit(String name, [Map<String, Object?> args = const {}]) =>
+        run(name, {'timelineId': timeline, 'clipId': id, ...args});
+    MediaItem item() => editor.project.mediaById(media);
+    double shown(int frame) {
+      final ticks = fps.toTicks(frame);
+      final clip = clips().lastWhere((c) => c.start <= ticks);
+      return clip.mediaAt(ticks, item()) / fps.ticksPerFrame;
+    }
+
+    test('curve formulas agree with adding up small steps', () {
+      const curve = [
+        SpeedPoint(1000, 1),
+        SpeedPoint(3000, 4),
+        SpeedPoint(4000, 0.5),
+      ];
+      var time = 0.0;
+      for (var at = 0.0; at < 5000; at += 0.1) {
+        time += 0.1 / speedAt(curve, at + 0.05);
+      }
+      expect(playTime(curve, 0, 5000), closeTo(time, 0.01));
+      for (final (from, to) in [(0, 5000), (1500, 3500), (4500, 200)]) {
+        final t = playTime(curve, from, to);
+        expect(advance(curve, from, t), closeTo(to, 1e-6));
+      }
+    });
+
+    test('a speed curve keeps the footage, also when split', () {
+      id = add(length: 120, sourceIn: 30);
+      final before = clips().single;
+      edit('clip_set_speed_curve', {
+        'points': [
+          [0, 100],
+          [50, 400],
+          [100, 100],
+        ],
+        'ripple': true,
+      });
+      final curved = clips().single;
+      expect(curved.duration, lessThan(before.duration * 0.6));
+      const frame = 5 * ticksPerSecond ~/ 30;
+      expect(curved.sourceOut, closeTo(before.sourceOut, frame));
+      expect(curved.sourceOut, lessThanOrEqualTo(before.sourceOut));
+
+      final at20 = shown(20);
+      final at40 = shown(40);
+      edit('clip_split', {'atFrame': 30});
+      expect(shown(20), closeTo(at20, 1e-4));
+      expect(shown(40), closeTo(at40, 1e-4));
+      edit('clip_trim', {'startFrame': 10, 'ripple': true});
+      expect(shown(10), closeTo(at20, 1e-4));
+      edit('clip_set_speed', {'percent': 100, 'ripple': true});
+      expect(clips().first.speedCurve, isEmpty);
+    });
+
+    test(
+      'reverse mirrors the footage and its keyframes, and undoes itself',
+      () {
+        id = add(length: 100, sourceIn: 50);
+        run('keyframe_set', {
+          'timelineId': timeline,
+          'clipId': id,
+          'property': 'x',
+          'atFrame': 10,
+          'value': 1,
+          'easing': 'easeIn',
+        });
+        run('keyframe_set', {
+          'timelineId': timeline,
+          'clipId': id,
+          'property': 'x',
+          'atFrame': 30,
+          'value': 0,
+        });
+        final before = clips().single;
+        edit('clip_reverse', {'reversed': true});
+        expect(shown(0), 150);
+        expect(shown(100), 50);
+        double x(Clip c, int frame) =>
+            c.valueAt(ClipProp.x, fps.toTicks(frame));
+        expect(x(clips().single, 85), closeTo(x(before, 15), 1e-9));
+
+        edit('clip_split', {'atFrame': 40});
+        expect(shown(39), 111);
+        expect(shown(40), 110);
+        editor.undo();
+        edit('clip_reverse', {'reversed': false});
+        expect(clips().single.sourceIn, before.sourceIn);
+        expect(x(clips().single, 15), closeTo(x(before, 15), 1e-9));
+      },
+    );
+
+    test('freeze holds a frame, shifts the rest and can be any length', () {
+      id = add(length: 100);
+      add(length: 20);
+      edit('clip_freeze', {'atFrame': 40, 'durationFrames': 30});
+      expect(spans(), [(0, 40), (40, 70), (70, 130), (130, 150)]);
+      expect(
+        [
+          for (final f in [39, 40, 69, 70, 71]) shown(f),
+        ],
+        [39, 40, 40, 40, 41],
+      );
+      id = clips()[1].id;
+      edit('clip_trim', {'endFrame': 900, 'ripple': true});
+      expect(clips()[1].duration, fps.toTicks(860));
+      expect(() => edit('clip_reverse', {'reversed': true}), fails('still'));
+      final json = jsonDecode(jsonEncode(editor.project.toJson())) as Map;
+      expect(
+        Project.fromJson(json.cast<String, Object?>()).toJson(),
+        editor.project.toJson(),
+      );
+    });
+  });
 }

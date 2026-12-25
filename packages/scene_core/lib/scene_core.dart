@@ -5,5 +5,6 @@ export 'src/animation.dart';
 export 'src/commands.dart';
 export 'src/editor.dart';
 export 'src/model.dart';
+export 'src/retime.dart';
 export 'src/time.dart';
 export 'src/tools.dart';

@@ -58,5 +58,14 @@ void main() {
     // At double speed the same media fills half the time.
     final fast = clip.copyWith(speedPercent: 200);
     expect(trimLimits(track, fast, media, rate, ripple: true), (0, 50 * f));
+    // A frozen frame can be any length.
+    final (first, last) = trimLimits(
+      track,
+      clip.copyWith(freezeAt: 0),
+      media,
+      rate,
+      ripple: true,
+    );
+    expect(last - first, greaterThan(1000000 * f));
   });
 }

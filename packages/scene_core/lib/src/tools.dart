@@ -166,18 +166,25 @@ class ToolHost {
                   'startFrame': frames(c.start),
                   'endFrame': frames(c.end),
                   'sourceInFrame': frames(c.sourceIn),
-                  'speedPercent': c.speedPercent,
+                  if (c.freezeAt != null)
+                    'frozen': true
+                  else if (c.speedCurve.isEmpty)
+                    'speedPercent': c.speedPercent
+                  else
+                    'speedPoints': [
+                      for (final p in c.speedCurve)
+                        {
+                          'atFrame': frames(c.ticksAt(p.at)),
+                          'percent': (p.speed * 100).round(),
+                        },
+                    ],
+                  if (c.reversed) 'reversed': true,
                   for (final MapEntry(key: p, :value) in c.props.entries)
                     p.name: value.moves
                         ? [
                             for (final k in value.keys)
                               {
-                                'atFrame': frames(
-                                  c.start +
-                                      (k.at - c.sourceIn) *
-                                          100 ~/
-                                          c.speedPercent,
-                                ),
+                                'atFrame': frames(c.ticksAt(k.at)),
                                 'value': k.value,
                                 'easing': k.easing.name,
                               },

@@ -28,17 +28,19 @@ class AudioMixer(private val scene: Scene) : AutoCloseable {
                 continue
             }
             if (clipStart >= first + frames) continue
-            val reader = open.getOrPut(clip) { AudioReader(clip.path, clip.sourceInUs) }
+            val reader = open.getOrPut(clip) { AudioReader(clip.path) }
             val from = maxOf(first, clipStart)
             val to = minOf(first + frames, clipEnd)
             val fadeIn = clip.fadeInUs * RATE / Scene.US
             val fadeOut = clip.fadeOutUs * RATE / Scene.US
             var volume = 0f
             for (sample in from until to) {
-                val position = clip.sourceInUs / 1e6 + (sample - clipStart) * clip.speed / RATE
+                val clock = clip.clockUs((sample - clipStart) * 1e6 / RATE)
+                val speed = clip.speedAt(clock)
+                val position = (if (clip.reversed) clip.mediaDurationUs - clock else clock) / 1e6
                 // Often enough to be smooth, but not for every sample.
                 if (sample == from || clip.volume.moves && sample % 16 == 0L) {
-                    volume = clip.volume.at((position * 1e6).toLong()).toFloat()
+                    volume = clip.volume.at(clock.toLong()).toFloat()
                 }
                 // A very short fade at each cut prevents clicks.
                 val edge = minOf(sample - clipStart, clipEnd - 1 - sample)
@@ -46,8 +48,8 @@ class AudioMixer(private val scene: Scene) : AutoCloseable {
                 if (sample - clipStart < fadeIn) gain *= (sample - clipStart).toFloat() / fadeIn
                 if (clipEnd - sample < fadeOut) gain *= (clipEnd - sample).toFloat() / fadeOut
                 val at = ((sample - first) * 2).toInt()
-                out[at] += reader.sample(position, 0, clip.speed) * gain
-                out[at + 1] += reader.sample(position, 1, clip.speed) * gain
+                out[at] += reader.sample(position, 0, speed, clip.reversed) * gain
+                out[at + 1] += reader.sample(position, 1, speed, clip.reversed) * gain
             }
         }
         for (i in out.indices) out[i] = out[i].coerceIn(-1f, 1f)
@@ -64,8 +66,8 @@ class AudioMixer(private val scene: Scene) : AutoCloseable {
     }
 }
 
-/** Reads one file's sound at any position, moving forward. */
-private class AudioReader(path: String, startUs: Long) : AutoCloseable {
+/** Reads one file's sound at positions that move steadily forward or backward. */
+private class AudioReader(path: String) : AutoCloseable {
     private val extractor = MediaExtractor()
     private val codec: MediaCodec
     private val info = MediaCodec.BufferInfo()
@@ -80,14 +82,15 @@ private class AudioReader(path: String, startUs: Long) : AutoCloseable {
     private var count = 0
     private var base = -1L
 
+    /** Earlier samples, in seconds, need a new start. */
+    private var usableFrom = Double.POSITIVE_INFINITY
+
     init {
         extractor.setDataSource(path)
         val track = (0 until extractor.trackCount).first {
             extractor.getTrackFormat(it).mime.startsWith("audio/")
         }
         extractor.selectTrack(track)
-        // Start early so the decoder has settled by the first sample we need.
-        extractor.seekTo(maxOf(0, startUs - 100_000), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
         val format = extractor.getTrackFormat(track)
         readFormat(format)
         codec = MediaCodec.createDecoderByType(format.mime)
@@ -103,8 +106,23 @@ private class AudioReader(path: String, startUs: Long) : AutoCloseable {
         ) == AudioFormat.ENCODING_PCM_FLOAT
     }
 
+    /** Makes everything from [seconds] on available. */
+    private fun startAt(seconds: Double) {
+        if (base >= 0) codec.flush()
+        // Start early so the decoder has settled by the first sample we need.
+        extractor.seekTo(((seconds - 0.1) * 1e6).toLong().coerceAtLeast(0), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+        usableFrom = seconds
+        base = -1
+        count = 0
+        inputDone = false
+        outputDone = false
+    }
+
     /** Reads with a windowed sinc filter, which keeps high notes clean. */
-    fun sample(seconds: Double, channel: Int, speed: Double): Float {
+    fun sample(seconds: Double, channel: Int, speed: Double, backwards: Boolean): Float {
+        val first = maxOf(0.0, seconds - TAPS.toDouble() / rate)
+        // Decoders only go forward, so backwards works in pieces of a second.
+        if (first < usableFrom) startAt(if (backwards) maxOf(0.0, first - 1) else first)
         var position = seconds * rate
         load((position + TAPS).toLong())
         position = seconds * rate // The decoder may have corrected the rate.

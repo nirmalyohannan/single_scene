@@ -1,4 +1,5 @@
 import 'animation.dart';
+import 'retime.dart';
 import 'time.dart';
 
 enum MediaKind { video, image, audio }
@@ -79,6 +80,9 @@ class Clip {
     required this.duration,
     this.sourceIn = 0,
     this.speedPercent = 100,
+    this.speedCurve = const [],
+    this.reversed = false,
+    this.freezeAt,
     this.props = const {},
     this.crop = Crop.none,
     this.flipX = false,
@@ -94,10 +98,18 @@ class Clip {
   final int start;
   final int duration;
 
-  /// Where the clip starts in its media. For images this only places
+  /// Where the clip starts on its footage clock: the media's own time, or the
+  /// time from its end if [reversed]. For stills the clock only places
   /// keyframes, and can be negative.
   final int sourceIn;
   final int speedPercent;
+
+  /// Replaces [speedPercent] if not empty.
+  final List<SpeedPoint> speedCurve;
+  final bool reversed;
+
+  /// Shows only this moment of the media, without sound.
+  final int? freezeAt;
 
   /// Only values that differ from their initial one.
   final Map<ClipProp, Animated> props;
@@ -116,13 +128,29 @@ class Clip {
   int get end => start + duration;
 
   /// How much source material the clip uses at its current speed.
-  int get sourceDuration => duration * speedPercent ~/ 100;
-  int get sourceOut => sourceIn + sourceDuration;
+  int get sourceDuration => sourceOut - sourceIn;
+  int get sourceOut => sourceAt(end);
 
   Animated prop(ClipProp p) => props[p] ?? Animated(p.initial);
 
+  /// The footage clock at a timeline position, also outside the clip.
+  int sourceAt(int ticks) => speedCurve.isEmpty
+      ? sourceIn + (ticks - start) * speedPercent ~/ 100
+      : advance(speedCurve, sourceIn, ticks - start).floor();
+
+  /// The timeline position of a moment on the footage clock.
+  int ticksAt(int source) => speedCurve.isEmpty
+      ? start + (source - sourceIn) * 100 ~/ speedPercent
+      : start + playTime(speedCurve, sourceIn, source).round();
+
   /// The moment of the media shown at a timeline position.
-  int sourceAt(int ticks) => sourceIn + (ticks - start) * speedPercent ~/ 100;
+  int mediaAt(int ticks, MediaItem media) =>
+      freezeAt ??
+      (reversed ? media.duration - sourceAt(ticks) : sourceAt(ticks));
+
+  /// Whether the clip can be any length.
+  bool isStill(MediaItem media) =>
+      freezeAt != null || media.kind == MediaKind.image;
 
   /// The value at a timeline position.
   double valueAt(ClipProp p, int ticks) => prop(p).valueAt(sourceAt(ticks));
@@ -141,6 +169,9 @@ class Clip {
     int? duration,
     int? sourceIn,
     int? speedPercent,
+    List<SpeedPoint>? speedCurve,
+    bool? reversed,
+    int? freezeAt,
     Map<ClipProp, Animated>? props,
     Crop? crop,
     bool? flipX,
@@ -156,6 +187,9 @@ class Clip {
     duration: duration ?? this.duration,
     sourceIn: sourceIn ?? this.sourceIn,
     speedPercent: speedPercent ?? this.speedPercent,
+    speedCurve: speedCurve ?? this.speedCurve,
+    reversed: reversed ?? this.reversed,
+    freezeAt: freezeAt ?? this.freezeAt,
     props: props ?? this.props,
     crop: crop ?? this.crop,
     flipX: flipX ?? this.flipX,
@@ -173,6 +207,12 @@ class Clip {
     'duration': duration,
     'sourceIn': sourceIn,
     'speedPercent': speedPercent,
+    if (speedCurve.isNotEmpty)
+      'speedCurve': [
+        for (final p in speedCurve) [p.at, p.speed],
+      ],
+    if (reversed) 'reversed': true,
+    if (freezeAt != null) 'freezeAt': freezeAt,
     if (props.isNotEmpty)
       'props': {
         for (final p in ClipProp.values)
@@ -202,6 +242,12 @@ class Clip {
       duration: j['duration'] as int,
       sourceIn: j['sourceIn'] as int,
       speedPercent: j['speedPercent'] as int,
+      speedCurve: [
+        for (final p in ((j['speedCurve'] ?? const []) as List).cast<List>())
+          SpeedPoint(p[0] as int, (p[1] as num).toDouble()),
+      ],
+      reversed: j['reversed'] as bool? ?? false,
+      freezeAt: j['freezeAt'] as int?,
       props: props,
       crop: j['crop'] == null ? Crop.none : Crop.fromJson(j['crop'] as List),
       flipX: j['flipX'] as bool? ?? false,
@@ -446,7 +492,7 @@ class Project {
     if (media == null) fail('uses media that is not in the project');
     if (clip.start < 0) fail('starts before the timeline');
     if (clip.duration <= 0) fail('has no length');
-    if (clip.sourceIn < 0 && media.kind != MediaKind.image) {
+    if (clip.sourceIn < 0 && !clip.isStill(media)) {
       fail('starts before its media');
     }
     if (clip.speedPercent < 10 || clip.speedPercent > 10000) {
@@ -475,7 +521,15 @@ class Project {
     }
     if ((clip.transition?.duration ?? 1) <= 0) fail('has an empty transition');
     if (clip.fadeIn < 0 || clip.fadeOut < 0) fail('has a negative fade');
-    if (media.kind != MediaKind.image && clip.sourceOut > media.duration) {
+    for (final (i, p) in clip.speedCurve.indexed) {
+      if (!(p.speed >= 0.1 && p.speed <= 100)) {
+        fail('speed must be between 10 and 10000 percent');
+      }
+      if (i > 0 && p.at <= clip.speedCurve[i - 1].at) {
+        fail('has speed points in the wrong order');
+      }
+    }
+    if (!clip.isStill(media) && clip.sourceOut > media.duration) {
       fail('runs past the end of its media');
     }
     final fits = switch (track.kind) {

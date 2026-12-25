@@ -358,4 +358,61 @@ class SceneTest {
         }
         assertColor(Color.BLACK, at("black", 1_000_000, 120), "middle of black")
     }
+
+    /** Which frame of counter.mp4 is shown at each of [times]. */
+    private fun shownFrames(clip: SceneClip, times: List<Long>): List<Int> {
+        val scene = scene(listOf(clip))
+        val pixel = ByteBuffer.allocateDirect(16).order(ByteOrder.nativeOrder())
+        GlContext().use {
+            Compositor(320, 240).use { compositor ->
+                SceneRenderer(scene, compositor).use { renderer ->
+                    return times.map { time ->
+                        renderer.render(time)
+                        GLES30.glReadPixels(160, 120, 1, 1, GLES30.GL_RGBA, GLES30.GL_FLOAT, pixel)
+                        ((pixel.getFloat(0) * 219 + 16 - 20) / 3).roundToInt()
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun playsBackwardsFreezesAndFollowsCurves() {
+        val counter = clip("counter.mp4")
+        fun frame(i: Int) = i * 1_000_000L / 30 + 1
+        val whole = SceneClip(counter, 0, 2_000_000, mediaDurationUs = 2_000_000)
+        val all = (0 until 60).toList()
+        assertEquals(all, shownFrames(whole, all.map(::frame)))
+        val back = whole.copy(reversed = true)
+        assertEquals(all.reversed(), shownFrames(back, all.map(::frame)))
+        // Jumping around, as when scrubbing.
+        val jumps = listOf(50, 10, 11, 9, 40, 0, 59, 30, 29, 31)
+        assertEquals(jumps, shownFrames(whole, jumps.map(::frame)))
+        assertEquals(jumps.map { 59 - it }, shownFrames(back, jumps.map(::frame)))
+        assertEquals(
+            listOf(17, 17, 17),
+            shownFrames(whole.copy(freezeUs = frame(17)), listOf(0, 500_000, 1_900_000)),
+        )
+        // From 1x to 3x over the clip: v(t) = e^t, so the clock is e^t - 1.
+        val curve = Retime(doubleArrayOf(0.0, 2e6), doubleArrayOf(1.0, 3.0))
+        val shown = shownFrames(whole.copy(retime = curve), listOf(0, 500_000, 1_000_000))
+        assertEquals(listOf(0, 19, 51), shown)
+    }
+
+    @Test
+    fun playsSoundBackwardsWithoutGaps() {
+        // 1 kHz until 2 s, then 400 Hz until 3 s.
+        val tone = SceneClip(
+            clip("tone.mp4"), 0, 3_000_000, reversed = true, mediaDurationUs = 3_000_000,
+        )
+        val samples = FloatArray(4_800 * 2)
+        AudioMixer(scene(emptyList(), listOf(tone))).use { mixer ->
+            for (i in 0 until 30) {
+                mixer.mix(i * 4_800L, samples)
+                if (i in listOf(0, 9, 10, 29)) continue // Edges of the file and of the tones.
+                val hertz = if (i < 10) 400.0 else 1000.0
+                assertEquals("tenth $i", 0.125, tone(samples, hertz), 0.002)
+            }
+        }
+    }
 }

@@ -27,7 +27,10 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
             val picture = open.getOrPut(clip.id) {
                 clip.path to if (clip.isImage) ImagePicture(clip.path) else VideoReader(clip.path)
             }.second
-            (picture as? VideoReader)?.seekTo(maxOf(0, source))
+            (picture as? VideoReader)?.seekTo(
+                clip.pictureTimeUs(source),
+                backwards = clip.reversed && clip.freezeUs == null,
+            )
             val look = look(clip, picture.aspect, source, opacity)
             compositor.draw(
                 picture,

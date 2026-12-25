@@ -39,11 +39,9 @@ int dropIndex(List<Clip> clips, Clip clip, int offset) {
   const farAway = 24 * 3600 * ticksPerSecond;
   var first = -farAway;
   var last = clip.end + farAway;
-  if (media.kind != MediaKind.image) {
-    first = clip.start - clip.sourceIn * 100 ~/ clip.speedPercent;
-    last =
-        clip.start +
-        (media.duration - clip.sourceIn) * 100 ~/ clip.speedPercent;
+  if (!clip.isStill(media)) {
+    first = clip.ticksAt(0);
+    last = clip.ticksAt(media.duration);
   }
   if (!ripple) {
     if (first < 0) first = 0;

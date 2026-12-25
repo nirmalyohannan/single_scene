@@ -26,7 +26,7 @@ Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator o
 - [ ] P1 Linked edits: visual or audio clips follow main-track changes (S)
 - [ ] P2 Multi-select (S)
 - [ ] P2 Slip (S); ripple, roll and slide trims (+)
-- [ ] P2 Freeze frame, reverse (S)
+- [x] P2 Freeze frame, reverse (S)
 - [ ] P2 Speed: constant and curve (S)
 - [ ] P2 Named, coloured markers (+)
 - [ ] P7 Reorderable toolbar and tool search (S)

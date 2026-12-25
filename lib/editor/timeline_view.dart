@@ -448,13 +448,7 @@ class _ClipBoxState extends State<_ClipBox> {
                         : _Filmstrip(
                             controller: _c,
                             clip: _clip,
-                            sourceIn: max(
-                              0,
-                              _clip.sourceIn +
-                                  (_newStart - _clip.start) *
-                                      _clip.speedPercent ~/
-                                      100,
-                            ),
+                            start: _newStart,
                             media: media,
                             width: width,
                             hidden: max(0, -widget.left),
@@ -466,9 +460,7 @@ class _ClipBoxState extends State<_ClipBox> {
                 if (selected)
                   for (final at in {
                     for (final value in _clip.props.values)
-                      for (final k in value.keys)
-                        _clip.start +
-                            (k.at - _clip.sourceIn) * 100 ~/ _clip.speedPercent,
+                      for (final k in value.keys) _clip.ticksAt(k.at),
                   })
                     if (at >= _newStart && at <= _newEnd)
                       Positioned(
@@ -541,7 +533,7 @@ class _Filmstrip extends StatelessWidget {
   const _Filmstrip({
     required this.controller,
     required this.clip,
-    required this.sourceIn,
+    required this.start,
     required this.media,
     required this.width,
     required this.hidden,
@@ -554,8 +546,8 @@ class _Filmstrip extends StatelessWidget {
   final EditorController controller;
   final Clip clip;
 
-  /// Where the visible part starts in the media, also during a trim.
-  final int sourceIn;
+  /// Where the clip starts on the timeline, also during a trim.
+  final int start;
   final MediaItem media;
   final double width;
 
@@ -590,9 +582,9 @@ class _Filmstrip extends StatelessWidget {
             child: _Thumbnail(
               load: controller.thumbnail(
                 media,
-                sourceIn +
-                    (i * _tile * ticksPerPixel * clip.speedPercent / 100)
-                        .round(),
+                clip
+                    .mediaAt(start + (i * _tile * ticksPerPixel).round(), media)
+                    .clamp(0, media.duration),
               ),
             ),
           ),
