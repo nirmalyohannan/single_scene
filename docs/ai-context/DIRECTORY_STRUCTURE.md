@@ -1,0 +1,16 @@
+# Directory Structure
+
+> **Last reviewed:** 2026-12-25 · **Baseline commit:** `no-git` · **Scope:** full
+
+| Path | Purpose |
+|---|---|
+| `lib/` | Dart source; only `lib/main.dart` |
+| `test/` | Widget test for the template counter |
+| `android/` | Android host project; Kotlin entry in `android/app/src/main/kotlin/com/example/single_scene/MainActivity.kt` |
+| `ios/`, `macos/`, `linux/`, `windows/`, `web/` | Template host projects |
+| `docs/` | Feature tasks and implementation plan |
+| `docs/ai-context/` | This knowledge base |
+
+Generated, do not edit: `.dart_tool/`, `build/` (when present), and `ephemeral` folders inside host projects.
+
+New directories for `scene_core`, the media engine and the bridge are planned but do not exist.

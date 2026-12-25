@@ -1,0 +1,18 @@
+# Architecture Decision Records
+
+> **Last reviewed:** 2026-12-25 · **Baseline commit:** `no-git` · **Scope:** full
+
+An ADR records one significant decision, its alternatives and consequences.
+
+- Name files `NNNN-kebab-case-title.md`; never reuse a number.
+- Statuses: Proposed, Accepted, Rejected, Deprecated, Superseded.
+- Accepted ADRs are append-only. To change one, write a new ADR and link both.
+
+## Index
+
+| ADR | Title | Status | Date |
+|---|---|---|---|
+| [0001](0001-build-own-media-engine.md) | Build our own media engine in Kotlin | Accepted | 2026-12-25 |
+| [0002](0002-share-one-dart-command-core.md) | Share one Dart command core | Accepted | 2026-12-25 |
+| [0003](0003-run-ai-through-a-mac-bridge.md) | Run AI through a Mac bridge | Accepted | 2026-12-25 |
+| [0004](0004-isolate-youtube-audio-import.md) | Isolate YouTube audio import | Accepted | 2026-12-25 |

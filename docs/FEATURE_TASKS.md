@@ -1,0 +1,125 @@
+# Feature tasks
+
+Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator on 2026-12-25. Instagram-linked features are left out (see the end).
+
+**Source:** `S` = seen in the running app (label or panel). `W` = from web articles only. `R` = your requirement, not in Edits. `+` = our addition.
+**Phase** refers to [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md). Only a control's existence was checked for most `S` rows, not every option inside it.
+
+## 1. Projects and media
+
+- [ ] P1 Project list: create, rename, sort, delete (S); duplicate (+)
+- [ ] P1 Import video and photos: multi-select, ordered, from gallery or files (S)
+- [ ] P1 Work with Android limited media access (S)
+- [ ] P1 Background preview proxies, skippable, never used for export (S: "Optimizing media… / Skip")
+- [ ] P1 Autosave, crash recovery, missing-media relink (+)
+- [ ] P1 Project settings: aspect ratio 9:16, 3:4, 1:1, 16:9 (S); 4:5, custom (+)
+- [ ] P1 Frame rate 24, 30, 60 (S); 23.976, 25, 29.97, 50, 59.94 (+)
+- [ ] P7 In-app camera (S)
+
+## 2. Timeline editing
+
+- [ ] P1 Fixed centre playhead, scrolling timeline, pinch zoom, time ruler (S)
+- [ ] P1 Main track plus stacked overlay, audio and text tracks (S); track lock and hide (+)
+- [ ] P1 Trim handles, split, delete, duplicate, copy, paste, reorder (S)
+- [ ] P1 Undo and redo, saved with the project (S; persistence +)
+- [ ] P1 Snapping toggle, frame display toggle, guides toggle (S)
+- [ ] P1 Linked edits: visual or audio clips follow main-track changes (S)
+- [ ] P2 Multi-select (S)
+- [ ] P2 Slip (S); ripple, roll and slide trims (+)
+- [ ] P2 Freeze frame, reverse (S)
+- [ ] P2 Speed: constant and curve (S)
+- [ ] P2 Named, coloured markers (+)
+- [ ] P7 Reorderable toolbar and tool search (S)
+
+## 3. Multiple timelines (R)
+
+Edits has only "Add version" in the project menu (S).
+
+- [ ] P1 Many timelines per project, sharing one media pool
+- [ ] P1 Create empty, clone, rename, reorder, delete with undo
+- [ ] P1 Timeline tabs; each keeps its own playhead, zoom, aspect ratio and frame rate
+- [ ] P2 Copy and paste clips between timelines
+- [ ] P2 Reframe a clone to another aspect ratio
+- [ ] P7 Nested timelines (compound clips), with cycle detection
+- [ ] P7 Compare two timelines
+
+## 4. Transform and compositing
+
+- [ ] P2 On-canvas move, scale, rotate; crop; mirror (S)
+- [ ] P2 Overlay clips (S); opacity and blend modes (+)
+- [ ] P2 Keyframes on every animatable value (S for the button); easing editor (+)
+- [ ] P2 Transitions between clips (W)
+- [ ] P4 Masks (S)
+- [ ] P4 Green screen (S)
+- [ ] P7 Cutout: on-device subject segmentation (S)
+- [ ] P4 Effects library (S)
+
+## 5. Colour grading
+
+- [ ] P3 Adjust: auto, brightness, contrast, highlights, shadows (S); exposure, whites, blacks, saturation, vibrance (+, the lower part of this panel was not captured)
+- [ ] P3 White balance: temperature, tint (S)
+- [ ] P3 HSL: 8 colours × hue, saturation, luminance (S)
+- [ ] P3 Style: sharpen, vignette, fade, noise reduction (S)
+- [ ] P3 Colour wheels: global plus more to the right (S); lift, gamma, gain, offset (+)
+- [ ] P3 Curves: master, R, G, B (S)
+- [ ] P3 Apply to all, save adjustment, saved presets (S)
+- [ ] P3 Filters with strength (S)
+- [ ] P3 `.cube` LUT import, 1D and 3D (W for the Mac app; mobile not confirmed)
+- [ ] P3 Log to Rec.709 conversion (W)
+- [ ] P3 Copy grade; before/after; adjustment layer (+)
+- [ ] P3 Scopes: histogram, waveform, parade, vectorscope (+)
+- [ ] P7 Secondary grading: qualifiers and masked grades (+)
+
+## 6. Audio
+
+- [ ] P2 Clip volume, track mute, fades, extract audio (S)
+- [ ] P2 Import audio from files (S)
+- [ ] P2 Voice-over recording (S)
+- [ ] P2 Waveforms (W)
+- [ ] P4 Beat markers and snap to beat (W)
+- [ ] P4 Audio FX (S); noise reduction, ducking, loudness normalisation (+)
+- [ ] P4 Sound FX library with licensed assets (S)
+- [ ] P4 Cut silences (S)
+
+### YouTube audio search (R)
+
+- [ ] P5 Search with thumbnail, title, channel, duration
+- [ ] P5 Preview before import
+- [ ] P5 Import with progress and cancel; best audio stream, no needless re-encode
+- [ ] P5 Pick a section before adding it to the timeline
+- [ ] P5 Store source URL, title and channel with the media item
+- [ ] P5 Update the extractor without an app release
+- [ ] P5 Clear errors for blocked, age-restricted or region-locked items
+
+## 7. Text and graphics
+
+- [ ] P4 Text: font, colour, alignment, animation, background, apply to track (S)
+- [ ] P4 Automatic captions (S), on-device; editable transcript, SRT import/export (+)
+- [ ] P4 Stickers and doodles (S)
+- [ ] P4 Custom font import (W for the Mac app)
+
+## 8. Export
+
+- [ ] P1 HD, 2K, 4K (S); match source (+)
+- [ ] P1 Save to gallery and share sheet, no watermark
+- [ ] P1 Background export with progress and cancel
+- [ ] P3 10-bit HEVC and HDR (HLG, HDR10) where the device supports it
+- [ ] P3 Codec, bitrate and quality controls, with a warning before any downgrade
+- [ ] P3 Lossless copy for untouched single clips
+- [ ] P7 Batch export of several timelines
+
+## 9. AI editing (R)
+
+- [ ] P6 Mac bridge: pairing by QR, reconnect, status
+- [ ] P6 Providers: Claude Code CLI, Antigravity CLI (`agy`)
+- [ ] P6 MCP server for desktop AI apps that support it
+- [ ] P6 Chat screen per project: streaming, stop, tool activity
+- [ ] P6 Chat history per project; resume later
+- [ ] P6 AI can see: rendered frames, contact sheets, transcript, beats, scopes
+- [ ] P6 AI edits a cloned timeline by default; one undo reverts a whole turn
+- [ ] P6 Foreground service with notification, progress and Stop
+- [ ] P6 Internet access away from home
+
+## Left out on purpose
+
+Instagram posting, Insights, Inspiration, Ideas, Links, Instagram's music catalogue, template settings. **Restyle** (cloud generative AI) is also out unless you want a paid model behind it.

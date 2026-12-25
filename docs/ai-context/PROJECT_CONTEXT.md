@@ -1,0 +1,32 @@
+# Project Context
+
+> **Last reviewed:** 2026-12-25 · **Baseline commit:** `no-git` · **Scope:** full
+
+Single Scene is planned as a mobile video editor and colour-grading app. The reference is Instagram Edits, limited to its editing features. Today the repository is the unmodified Flutter counter template `[Verified: lib/main.dart]`.
+
+## Requirements from the owner (2026-12-25)
+
+1. Match the editing features and UX of Instagram Edits; nothing Instagram-linked, no templates.
+2. Exports must not lose quality the way cheap editors do. Rust or Kotlin may be used.
+3. Search YouTube audio in the app and import it.
+4. Several timelines per project, as in Premiere Pro or DaVinci Resolve, including cloning.
+5. AI editing by chat, using AI tools on a Mac through a bridge, over the internet, with per-project history. AI work continues in the background through a foreground service.
+6. Persistent project context for AI sessions.
+
+Details: [feature tasks](../FEATURE_TASKS.md), [implementation plan](../IMPLEMENTATION_PLAN.md).
+
+## Current stack
+
+| Item | Value | Source |
+|---|---|---|
+| Flutter / Dart | 3.47.8 / 3.13.7 installed; SDK constraint `^3.13.7` | `flutter --version`, `pubspec.yaml` |
+| Dependencies | `cupertino_icons`, `flutter_lints` | `pubspec.yaml` |
+| Android | Gradle 9.3.1, AGP 9.1.0, Kotlin 2.4.0, Java 17; SDK levels from Flutter defaults (min 24, target 36) | `android/settings.gradle.kts`, `android/app/build.gradle.kts` |
+| iOS | Deployment target 15.0 | `ios/Runner.xcodeproj/project.pbxproj` |
+| Platform folders | Android, iOS, macOS, Linux, Windows, web | Repository root |
+
+The application ID is still the placeholder `com.example.single_scene`, and release builds use debug signing.
+
+## Maturity
+
+Planning. No product feature exists.
