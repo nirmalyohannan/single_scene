@@ -9,6 +9,7 @@ import 'package:scene_core/scene_core.dart';
 
 import 'editor_controller.dart';
 import 'timeline_math.dart';
+import 'transition_sheet.dart';
 
 /// Tracks that slide under a playhead fixed in the middle.
 class TimelineView extends StatefulWidget {
@@ -180,6 +181,16 @@ class _TrackRow extends StatelessWidget {
               ticksPerPixel: ticksPerPixel,
               viewWidth: width,
             ),
+        if (track.kind == TrackKind.video && !track.locked)
+          for (var i = 1; i < track.clips.length; i++)
+            if (track.clips[i - 1].end == track.clips[i].start &&
+                x(track.clips[i].start) > 0 &&
+                x(track.clips[i].start) < width)
+              Positioned(
+                left: x(track.clips[i].start) - 14,
+                top: 14,
+                child: _CutButton(controller: controller, clip: track.clips[i]),
+              ),
         Positioned(
           left: 0,
           top: 0,
@@ -187,6 +198,40 @@ class _TrackRow extends StatelessWidget {
           child: _TrackMenu(controller: controller, track: track),
         ),
       ],
+    ),
+  );
+}
+
+/// Shows and changes the transition at a cut.
+class _CutButton extends StatelessWidget {
+  const _CutButton({required this.controller, required this.clip});
+  final EditorController controller;
+  final Clip clip;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Transition',
+    child: GestureDetector(
+      onTap: () => showModalBottomSheet<void>(
+        context: context,
+        builder: (_) => TransitionSheet(controller: controller, clip: clip),
+      ),
+      child: Container(
+        width: 28,
+        height: 28,
+        decoration: BoxDecoration(
+          color: Colors.black87,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Icon(
+          clip.transition == null ? Icons.add : Icons.compare,
+          size: 16,
+          color: clip.transition == null
+              ? null
+              : Theme.of(context).colorScheme.primary,
+        ),
+      ),
     ),
   );
 }

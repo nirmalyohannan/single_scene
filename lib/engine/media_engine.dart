@@ -161,6 +161,23 @@ Map<String, Object?> sceneOf(
     };
   }
 
+  /// Sound overlaps for as long as the picture of a transition does.
+  Map<String, Object?> sound(Track track, int i, MediaItem media) {
+    final c = track.clips[i];
+    final before = track.transitionHalf(i);
+    final after = i + 1 < track.clips.length ? track.transitionHalf(i + 1) : 0;
+    return clip(
+      c.copyWith(
+        start: c.start - before,
+        duration: c.duration + before + after,
+        sourceIn: c.sourceIn - before * c.speedPercent ~/ 100,
+        fadeIn: before > 0 ? before * 2 : null,
+        fadeOut: after > 0 ? after * 2 : null,
+      ),
+      media,
+    );
+  }
+
   return {
     'width': width ?? timeline.width,
     'height': height ?? timeline.height,
@@ -169,15 +186,24 @@ Map<String, Object?> sceneOf(
     'videoTracks': [
       for (final track in timeline.tracks)
         if (track.kind == TrackKind.video && !track.hidden)
-          [for (final c in track.clips) clip(c, project.mediaById(c.mediaId))],
+          [
+            for (final (i, c) in track.clips.indexed)
+              {
+                ...clip(c, project.mediaById(c.mediaId)),
+                if (track.transitionHalf(i) case final half when half > 0) ...{
+                  'transition': c.transition!.kind.name,
+                  'transitionHalfUs': ticksToMicros(half),
+                },
+              },
+          ],
     ],
     'audioClips': [
       for (final track in timeline.tracks)
         if (!track.muted)
-          for (final c in track.clips)
+          for (final (i, c) in track.clips.indexed)
             if (project.mediaById(c.mediaId) case final media
                 when media.hasAudio && !_silent(c))
-              clip(c, media),
+              sound(track, i, media),
     ],
   };
 }

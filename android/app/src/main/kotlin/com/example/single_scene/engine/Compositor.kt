@@ -19,6 +19,8 @@ data class LayerLook(
     val flipY: Boolean = false,
     val opacity: Float = 1f,
     val blend: String = "normal",
+    /** Only the frame to the right of this is drawn, from 0 to 1. */
+    val from: Float = 0f,
     val gain: Float = 1f,
     val saturation: Float = 1f,
 )
@@ -117,7 +119,13 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glUniform1f(at("uGain"), look.gain)
         GLES30.glUniform1f(at("uSaturation"), look.saturation)
         GLES30.glBindVertexArray(vertices[0])
+        if (look.from > 0) {
+            val edge = Math.round(look.from * width)
+            GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
+            GLES30.glScissor(edge, 0, width - edge, height)
+        }
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
         checkGl("draw")
     }
 

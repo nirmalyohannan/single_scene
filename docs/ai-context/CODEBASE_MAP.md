@@ -10,6 +10,10 @@
 | Editor state, import, autosave | `lib/editor/editor_controller.dart` | `EditorController` |
 | Editor screen | `lib/editor/editor_page.dart` | `EditorPage` |
 | Timeline gestures and drawing | `lib/editor/timeline_view.dart` | `TimelineView` |
+| Animatable properties, easing, transitions | `packages/scene_core/lib/src/animation.dart` | `ClipProp`, `Animated`, `Transition` |
+| The same values in the engine | `android/app/src/main/kotlin/com/example/single_scene/engine/Animated.kt` | `Animated` |
+| Touch on the preview, its outline | `lib/editor/preview_view.dart`, `lib/editor/placement.dart` | `PreviewView`, `Placement` |
+| Clip settings, transitions | `lib/editor/clip_panel.dart`, `lib/editor/transition_sheet.dart` | `ClipPanel`, `TransitionSheet` |
 | Snapping, trim limits, drop position | `lib/editor/timeline_math.dart` | `snapTo()`, `trimLimits()`, `dropIndex()` |
 | Shape and frame rate | `lib/editor/format_sheet.dart` | `FormatSheet` |
 | Export screen | `lib/editor/export_sheet.dart` | `ExportSheet` |

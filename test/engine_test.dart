@@ -88,4 +88,44 @@ void main() {
     );
     expect((w.isEven, h.isEven), (true, true));
   });
+
+  test('sound overlaps during a transition, and the length stays', () {
+    var t = timeline();
+    final clips = [...t.tracks.first.clips];
+    clips[1] = clips[1].copyWith(
+      transition: () =>
+          Transition(TransitionKind.dissolve, const FrameRate(30).toTicks(4)),
+    );
+    final loud = Project(
+      id: 'p',
+      name: 'P',
+      media: [
+        for (final id in ['loud', 'silent'])
+          MediaItem(
+            id: id,
+            kind: MediaKind.video,
+            path: id,
+            name: id,
+            duration: 100 * ticksPerSecond,
+            hasAudio: true,
+          ),
+      ],
+      timelines: [t],
+    );
+    t = t.copyWith(tracks: [t.tracks.first.copyWith(clips: clips)]);
+    final scene = sceneOf(loud, t);
+    final [a as Map, b as Map, _] = scene['audioClips']! as List;
+    const frame = 1000000 / 30;
+    expect(a['startUs'] + a['durationUs'], closeTo(9 * frame, 2));
+    expect(b['startUs'], closeTo(5 * frame, 2));
+    expect(b['sourceInUs'], closeTo(-2 * frame, 2));
+    expect([
+      a['fadeOutUs'],
+      b['fadeInUs'],
+    ], everyElement(closeTo(4 * frame, 2)));
+    final video = (scene['videoTracks']! as List).single as List;
+    expect((video[1] as Map)['startUs'], closeTo(7 * frame, 2));
+    expect((video[1] as Map)['transitionHalfUs'], closeTo(2 * frame, 2));
+    expect((video[2] as Map).containsKey('transition'), isFalse);
+  });
 }

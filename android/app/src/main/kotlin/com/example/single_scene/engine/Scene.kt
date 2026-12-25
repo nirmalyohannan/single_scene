@@ -58,6 +58,10 @@ data class SceneClip(
     val blend: String = "normal",
     val fadeInUs: Long = 0,
     val fadeOutUs: Long = 0,
+    /** How this clip takes over from the one before it, or null for a cut. */
+    val transition: String? = null,
+    /** The transition lasts this long on each side of the cut. */
+    val transitionHalfUs: Long = 0,
 ) {
     fun contains(timeUs: Long) = timeUs >= startUs && timeUs < startUs + durationUs
 
@@ -86,6 +90,8 @@ data class SceneClip(
             blend = map["blend"] as String,
             fadeInUs = map.long("fadeInUs"),
             fadeOutUs = map.long("fadeOutUs"),
+            transition = map["transition"] as String?,
+            transitionHalfUs = (map["transitionHalfUs"] as Number?)?.toLong() ?: 0,
             )
         }
     }

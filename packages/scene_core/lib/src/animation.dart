@@ -112,3 +112,20 @@ class Crop {
     return Crop(left: at(0), top: at(1), right: at(2), bottom: at(3));
   }
 }
+
+enum TransitionKind { dissolve, black, slide, wipe }
+
+/// How a clip takes over from the one before it on its track. Centred on the
+/// cut, using footage beyond it, so it does not change any timing.
+class Transition {
+  const Transition(this.kind, this.duration);
+  final TransitionKind kind;
+
+  /// Whole length in ticks, half on each side of the cut.
+  final int duration;
+
+  List<Object> toJson() => [kind.name, duration];
+
+  factory Transition.fromJson(List<Object?> j) =>
+      Transition(TransitionKind.values.byName(j[0] as String), j[1] as int);
+}

@@ -12,21 +12,70 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
 
     /** Leaves the finished frame in the compositor. */
     fun render(timeUs: Long) {
-        val visible = scene.videoTracks.mapNotNull { track ->
-            track.firstOrNull { it.contains(timeUs) }
+        val layers = scene.videoTracks.flatMapIndexed { i, track ->
+            layersAt(track, timeUs, isLowest = i == 0)
         }
-        closeAllExcept(visible)
+        closeAllExcept(layers.map { it.clip })
         compositor.begin()
-        for (clip in visible) {
+        for (layer in layers) {
+            val clip = layer.clip
+            // Transitions use footage beyond the cut. Where there is none, the
+            // first or last frame stays.
             val source = clip.sourceTimeUs(timeUs)
-            val opacity = clip.opacity.at(source)
+            val opacity = clip.opacity.at(source) * layer.opacity
             if (opacity <= 0) continue
             val picture = open.getOrPut(clip.id) {
                 clip.path to if (clip.isImage) ImagePicture(clip.path) else VideoReader(clip.path)
             }.second
-            (picture as? VideoReader)?.seekTo(source)
-            compositor.draw(picture, look(clip, picture.aspect, source, opacity))
+            (picture as? VideoReader)?.seekTo(maxOf(0, source))
+            val look = look(clip, picture.aspect, source, opacity)
+            compositor.draw(
+                picture,
+                look.copy(
+                    left = look.left + layer.shift,
+                    blend = layer.blend ?: look.blend,
+                    from = layer.from,
+                ),
+            )
         }
+    }
+
+    /** A clip, and what a transition does to it at this moment. */
+    private class Layer(
+        val clip: SceneClip,
+        val opacity: Double = 1.0,
+        /** Sideways, in frame widths. */
+        val shift: Float = 0f,
+        /** Only the frame to the right of this is drawn, from 0 to 1. */
+        val from: Float = 0f,
+        val blend: String? = null,
+    )
+
+    private fun layersAt(track: List<SceneClip>, timeUs: Long, isLowest: Boolean): List<Layer> {
+        for (i in 1 until track.size) {
+            val next = track[i]
+            val half = next.transitionHalfUs
+            if (half <= 0 || timeUs < next.startUs - half || timeUs >= next.startUs + half) continue
+            val before = track[i - 1]
+            val t = (timeUs - next.startUs + half).toDouble() / (2 * half)
+            return when (next.transition) {
+                // Nothing is below the lowest track, so an exact mix is possible.
+                "dissolve" -> if (isLowest) {
+                    listOf(Layer(before, 1 - t), Layer(next, t, blend = "add"))
+                } else {
+                    listOf(Layer(before), Layer(next, t))
+                }
+                "black" -> listOf(
+                    if (t < 0.5) Layer(before, 1 - 2 * t) else Layer(next, 2 * t - 1),
+                )
+                "slide" -> listOf(
+                    Layer(before, shift = -t.toFloat()), Layer(next, shift = 1 - t.toFloat()),
+                )
+                "wipe" -> listOf(Layer(before), Layer(next, from = 1 - t.toFloat()))
+                else -> error("Unknown transition ${next.transition}")
+            }
+        }
+        return listOfNotNull(track.firstOrNull { it.contains(timeUs) }?.let { Layer(it) })
     }
 
     /** Phones have few hardware decoders, so keep only what is on screen. */

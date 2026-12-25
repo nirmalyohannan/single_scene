@@ -631,4 +631,31 @@ void main() {
       expect(Clip.fromJson(json).prop(ClipProp.volume).fixed, 0.25);
     });
   });
+
+  test('transitions need touching clips and shrink to fit them', () {
+    final first = add(length: 10);
+    final second = add(length: 40);
+    void set(String clip, String kind, [int? frames]) => run('transition_set', {
+      'timelineId': timeline,
+      'clipId': clip,
+      'kind': kind,
+      'durationFrames': ?frames,
+    });
+    Track track() => editor.project.timelineById(timeline).tracks.first;
+    expect(() => set(first, 'dissolve'), fails('right before'));
+    set(second, 'dissolve', 30);
+    expect(track().transitionHalf(1), fps.toTicks(5));
+    expect(spans(), [(0, 10), (10, 50)]);
+    // It belongs to the cut, so the second half of a split has none.
+    run('clip_split', {
+      'timelineId': timeline,
+      'clipId': second,
+      'atFrame': 30,
+    });
+    expect(clips().map((c) => c.transition != null), [false, true, false]);
+    run('clip_delete', {'timelineId': timeline, 'clipId': first});
+    expect(track().transitionHalf(0), 0);
+    set(second, 'none');
+    expect(clips().first.transition, isNull);
+  });
 }

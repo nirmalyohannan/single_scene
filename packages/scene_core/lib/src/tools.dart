@@ -187,6 +187,11 @@ class ToolHost {
                   if (c.flipX) 'flipX': true,
                   if (c.flipY) 'flipY': true,
                   if (c.blend != Blend.normal) 'blend': c.blend.name,
+                  if (c.transition case final x?)
+                    'transition': {
+                      'kind': x.kind.name,
+                      'durationFrames': frames(x.duration),
+                    },
                   if (c.fadeIn != 0) 'fadeInFrames': frames(c.fadeIn),
                   if (c.fadeOut != 0) 'fadeOutFrames': frames(c.fadeOut),
                 },

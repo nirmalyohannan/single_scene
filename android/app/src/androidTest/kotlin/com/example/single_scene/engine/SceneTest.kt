@@ -326,4 +326,36 @@ class SceneTest {
         assertEquals(0.25, level(moving, 12_000) / full, 0.02)
         assertEquals(1.0, level(moving, 60_000) / full, 0.02)
     }
+
+    @Test
+    fun transitionsMixBothClips() {
+        val green = SceneClip(image(), 0, 1_000_000, isImage = true)
+        val red = File(files, "red.png").also { file ->
+            val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.rgb(200, 0, 0))
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        fun at(kind: String, timeUs: Long, x: Int): Int {
+            val next = SceneClip(
+                red.path, 1_000_000, 1_000_000, isImage = true,
+                transition = kind, transitionHalfUs = 400_000,
+            )
+            val scene = Scene(240, 240, 30, 1, listOf(listOf(green, next)), emptyList())
+            return rendered(scene, timeUs) { it(x, 120) }
+        }
+        val a = Color.rgb(20, 200, 90)
+        val b = Color.rgb(200, 0, 0)
+        for (kind in listOf("dissolve", "black", "slide", "wipe")) {
+            assertColor(a, at(kind, 599_000, 120), "$kind before")
+            assertColor(b, at(kind, 1_400_000, 120), "$kind after")
+        }
+        // A quarter of the way, still in the first clip.
+        assertColor(Color.rgb(65, 150, 68), at("dissolve", 800_000, 120), "dissolve")
+        assertColor(Color.rgb(10, 100, 45), at("black", 800_000, 120), "black")
+        for (kind in listOf("slide", "wipe")) {
+            assertColor(a, at(kind, 800_000, 170), "$kind left")
+            assertColor(b, at(kind, 800_000, 190), "$kind right")
+        }
+        assertColor(Color.BLACK, at("black", 1_000_000, 120), "middle of black")
+    }
 }

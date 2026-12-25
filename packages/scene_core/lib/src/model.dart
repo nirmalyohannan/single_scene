@@ -86,6 +86,7 @@ class Clip {
     this.blend = Blend.normal,
     this.fadeIn = 0,
     this.fadeOut = 0,
+    this.transition,
   });
 
   final String id;
@@ -108,6 +109,9 @@ class Clip {
   /// Length of the sound's fades.
   final int fadeIn;
   final int fadeOut;
+
+  /// From the clip before. Has no effect if that clip does not touch this one.
+  final Transition? transition;
 
   int get end => start + duration;
 
@@ -144,6 +148,7 @@ class Clip {
     Blend? blend,
     int? fadeIn,
     int? fadeOut,
+    Transition? Function()? transition,
   }) => Clip(
     id: id ?? this.id,
     mediaId: mediaId,
@@ -158,6 +163,7 @@ class Clip {
     blend: blend ?? this.blend,
     fadeIn: fadeIn ?? this.fadeIn,
     fadeOut: fadeOut ?? this.fadeOut,
+    transition: transition == null ? this.transition : transition(),
   );
 
   Map<String, Object?> toJson() => {
@@ -178,6 +184,7 @@ class Clip {
     if (blend != Blend.normal) 'blend': blend.name,
     if (fadeIn != 0) 'fadeIn': fadeIn,
     if (fadeOut != 0) 'fadeOut': fadeOut,
+    if (transition != null) 'transition': transition!.toJson(),
   };
 
   factory Clip.fromJson(Map<String, Object?> j) {
@@ -202,6 +209,9 @@ class Clip {
       blend: Blend.values.byName(j['blend'] as String? ?? 'normal'),
       fadeIn: j['fadeIn'] as int? ?? 0,
       fadeOut: j['fadeOut'] as int? ?? 0,
+      transition: j['transition'] == null
+          ? null
+          : Transition.fromJson(j['transition'] as List),
     );
   }
 }
@@ -228,6 +238,21 @@ class Track {
   final List<Clip> clips;
 
   int get end => clips.isEmpty ? 0 : clips.last.end;
+
+  /// Half the length that the transition into clip [index] really has: 0 if
+  /// the clips do not touch, and at most half of either clip.
+  int transitionHalf(int index) {
+    final wanted = clips[index].transition;
+    if (wanted == null || index == 0) return 0;
+    final before = clips[index - 1];
+    if (before.end != clips[index].start) return 0;
+    return [
+          wanted.duration,
+          before.duration,
+          clips[index].duration,
+        ].reduce((a, b) => a < b ? a : b) ~/
+        2;
+  }
 
   Track copyWith({
     String? id,
@@ -448,6 +473,7 @@ class Project {
         c.height < 0.01) {
       fail('is cropped too far');
     }
+    if ((clip.transition?.duration ?? 1) <= 0) fail('has an empty transition');
     if (clip.fadeIn < 0 || clip.fadeOut < 0) fail('has a negative fade');
     if (media.kind != MediaKind.image && clip.sourceOut > media.duration) {
       fail('runs past the end of its media');

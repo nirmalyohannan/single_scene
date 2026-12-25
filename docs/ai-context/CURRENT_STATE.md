@@ -26,9 +26,10 @@ Phase 2, then every phase in order. The owner postponed everything that needs th
 - Exports finished with the screen off, and after the app was removed from recents: 288 of 288 frames each. Cancel in the notification stops an export.
 - Audio imported from the file browser, leaving the original in place. Undo and redo work after the app is killed and reopened.
 - Spike 3 on the emulator: with the app removed from recents and the screen locked, a scripted AI made 15 of 15 edits through the real bridge, and the chat was saved.
+- Transforms, crop, mirror, blend modes, keyframes, sound fades and transitions: pixel and sound tests on the emulator. By hand: dragging a clip on the preview, adding a keyframe, adding a slide transition.
 - The emulator has no encoder for 2K or 4K portrait. The app checks the encoders first and disables sizes the device cannot export.
 - Android reports partly tagged video with internal colour codes, such as 71 for a BT.709 matrix with unknown primaries. `VideoReader` decodes them; ignoring them shifts colours.
-- `tool/check_export.sh`: 8 engine tests pass, VMAF 97.7.
+- `tool/check_export.sh`: 15 engine tests pass, VMAF 97.7.
 
 ## Postponed until the Find X9 is available
 
@@ -44,12 +45,13 @@ Phase 2, then every phase in order. The owner postponed everything that needs th
 - The app with the real `claude` or `agy`. The bridge was tested with both, and the app with a scripted AI.
 - Clips on other tracks following main-track edits, by hand in the app. The commands have tests.
 
+- Pinch and turn on the preview, and most sliders of the Adjust panel, by hand.
 - Pinch zoom, speed, volume, snapping, paste, track menus and project duplication by hand in the app. Their logic has tests, except pinch zoom.
 - Edits effects, filters and transitions panels in detail.
 
 ## Next steps
 
-1. Phase 2: transform, crop, opacity, keyframes, transitions, speed curves, audio fades and waveforms.
+1. Rest of Phase 2: speed curves, freeze frame, reverse, waveforms, voice-over, extract audio, multi-select, markers, slip and roll trims, reframing a clone, an easing picker for keyframes.
 2. Small Phase 1 leftovers: custom sizes, share after export, frame numbers, guides. Relinking is low priority because media is copied into the project.
 
 ## Handover history

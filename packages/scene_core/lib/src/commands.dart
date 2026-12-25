@@ -458,6 +458,25 @@ final _specs = <CommandSpec>[
   }, _clipSet),
 
   CommandSpec._(
+    'transition_set',
+    'Set how a clip takes over from the one before it. Timing stays the same',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'kind': Param(
+        ParamType.string,
+        'black fades out and in; none removes it',
+        oneOf: ['none', for (final k in TransitionKind.values) k.name],
+      ),
+      'durationFrames': _optional(
+        ParamType.integer,
+        'Whole length, half on each side of the cut. Default half a second',
+      ),
+    },
+    _transitionSet,
+  ),
+
+  CommandSpec._(
     'keyframe_set',
     'Give a property a value at one moment. It moves between keyframes',
     {
@@ -620,6 +639,7 @@ Project _clipSplit(Project p, _Args a, String Function() newId) =>
           duration: clip.end - at,
           sourceIn: left.sourceOut,
           fadeIn: 0,
+          transition: () => null,
         ),
       ];
     });
@@ -693,7 +713,7 @@ Project _clipDuplicate(Project p, _Args a, String Function() newId) =>
                 c.copyWith(start: c.start + clip.duration)
               else
                 c,
-            clip.copyWith(id: newId(), start: clip.end),
+            clip.copyWith(id: newId(), start: clip.end, transition: () => null),
           ],
         ),
       );
@@ -712,7 +732,7 @@ Project _clipCopy(Project p, _Args a, String Function() newId) {
   final start = rate.toTicks(a.integer('startFrame'));
   // The other timeline can have another frame rate.
   final copy = _snapToGrid(
-    source.copyWith(id: newId(), start: start),
+    source.copyWith(id: newId(), start: start, transition: () => null),
     rate,
     p.mediaById(source.mediaId),
   );
@@ -782,6 +802,27 @@ Project _clipSet(Project p, _Args a, String Function() _) =>
         if (value != null) next = next.withProp(p, Animated(value));
       }
       return [next];
+    });
+
+Project _transitionSet(Project p, _Args a, String Function() _) =>
+    _onClip(p, a, (t, track, clip) {
+      final kind = a.str('kind');
+      if (kind == 'none') return [clip.copyWith(transition: () => null)];
+      final index = track.clips.indexOf(clip);
+      if (index == 0 || track.clips[index - 1].end != clip.start) {
+        throw const EditException('A transition needs a clip right before it');
+      }
+      final frames =
+          a.opt<int>('durationFrames') ??
+          t.frameRate.nearestFrame(ticksPerSecond ~/ 2);
+      return [
+        clip.copyWith(
+          transition: () => Transition(
+            TransitionKind.values.byName(kind),
+            t.frameRate.toTicks(frames),
+          ),
+        ),
+      ];
     });
 
 /// The keyframe of [clip] on the frame at [at], if there is one.
