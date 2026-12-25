@@ -1,0 +1,177 @@
+import 'commands.dart';
+import 'editor.dart';
+import 'model.dart';
+import 'time.dart';
+
+/// The tools an AI can use on an open project.
+class ToolHost {
+  ToolHost(this.editor);
+
+  final Editor editor;
+
+  /// Adding files needs access to the phone's storage, so only the app does it.
+  static const _appOnly = {'media_add'};
+
+  static final List<Map<String, Object?>> tools = [
+    _tool(
+      'get_project',
+      'Read the media pool, timelines, tracks and clips. Positions are in '
+          'frames of each timeline. Call this before editing.',
+      {},
+    ),
+    for (final spec in commandSpecs.values)
+      if (!_appOnly.contains(spec.name))
+        {
+          'name': spec.name,
+          'description': spec.description,
+          'inputSchema': spec.jsonSchema,
+        },
+    _tool(
+      'edit_batch',
+      'Run several edit commands together. If one fails, none are applied.',
+      {
+        'commands': {
+          'type': 'array',
+          'minItems': 1,
+          'items': {
+            'type': 'object',
+            'additionalProperties': false,
+            'properties': {
+              'name': {'type': 'string', 'description': 'Edit tool name'},
+              'args': {'type': 'object', 'description': 'Its arguments'},
+            },
+            'required': ['name', 'args'],
+          },
+        },
+        'expectedRevision': {
+          'type': 'integer',
+          'description': 'Fail if the project changed since this revision',
+        },
+      },
+      required: ['commands'],
+    ),
+    _tool('undo_my_edits', 'Undo the edits made since the last prompt', {}),
+  ];
+
+  /// Runs a tool. [turnId] groups edits for undo; [callId] makes retries safe.
+  /// Throws [EditException] with a message the AI can act on.
+  Map<String, Object?> call(
+    String name,
+    Map<String, Object?> args, {
+    required String turnId,
+    required String callId,
+  }) {
+    switch (name) {
+      case 'get_project':
+        return describe();
+      case 'undo_my_edits':
+        return {
+          'undone': editor.undoGroup(turnId),
+          'revision': editor.revision,
+        };
+    }
+    final List<CommandCall> calls;
+    if (name == 'edit_batch') {
+      final commands = args['commands'];
+      if (commands is! List) throw const EditException('Missing "commands"');
+      calls = [for (final c in commands) _readCall(c)];
+    } else {
+      calls = [CommandCall(name, args)];
+    }
+    for (final call in calls) {
+      if (_appOnly.contains(call.name)) {
+        throw EditException('Unknown command "${call.name}"');
+      }
+    }
+    final expected = args['expectedRevision'];
+    final result = editor.apply(
+      calls,
+      expectedRevision: name == 'edit_batch' && expected is int
+          ? expected
+          : null,
+      requestId: callId,
+      group: turnId,
+      label: 'AI edit',
+    );
+    return {'revision': result.revision, 'createdIds': result.createdIds};
+  }
+
+  static CommandCall _readCall(Object? json) {
+    if (json case {'name': final String name, 'args': final Map args}) {
+      return CommandCall(name, args.cast<String, Object?>());
+    }
+    throw const EditException('Each command needs "name" and "args"');
+  }
+
+  /// The project in frames, without file paths.
+  Map<String, Object?> describe() {
+    final p = editor.project;
+    return {
+      'revision': editor.revision,
+      'name': p.name,
+      'media': [
+        for (final m in p.media)
+          {
+            'id': m.id,
+            'kind': m.kind.name,
+            'name': m.name,
+            'seconds': m.duration / ticksPerSecond,
+            'width': m.width,
+            'height': m.height,
+            'hasAudio': m.hasAudio,
+          },
+      ],
+      'timelines': [for (final t in p.timelines) _describeTimeline(t)],
+    };
+  }
+
+  static Map<String, Object?> _describeTimeline(Timeline t) {
+    int frames(int ticks) => t.frameRate.nearestFrame(ticks);
+    return {
+      'id': t.id,
+      'name': t.name,
+      'width': t.width,
+      'height': t.height,
+      'frameRate': t.frameRate.toJson(),
+      'durationFrames': frames(t.duration),
+      'tracks': [
+        for (final track in t.tracks)
+          {
+            'id': track.id,
+            'kind': track.kind.name,
+            'muted': track.muted,
+            'locked': track.locked,
+            'hidden': track.hidden,
+            'clips': [
+              for (final c in track.clips)
+                {
+                  'id': c.id,
+                  'mediaId': c.mediaId,
+                  'startFrame': frames(c.start),
+                  'endFrame': frames(c.end),
+                  'sourceInFrame': frames(c.sourceIn),
+                  'speedPercent': c.speedPercent,
+                  'volume': c.volume,
+                },
+            ],
+          },
+      ],
+    };
+  }
+
+  static Map<String, Object?> _tool(
+    String name,
+    String description,
+    Map<String, Object?> properties, {
+    List<String> required = const [],
+  }) => {
+    'name': name,
+    'description': description,
+    'inputSchema': {
+      'type': 'object',
+      'additionalProperties': false,
+      'properties': properties,
+      'required': required,
+    },
+  };
+}

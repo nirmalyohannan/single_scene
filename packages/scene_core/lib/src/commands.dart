@@ -1,0 +1,645 @@
+import 'dart:math';
+
+import 'model.dart';
+import 'time.dart';
+
+/// A request to run one command, as sent by the UI or an AI tool.
+class CommandCall {
+  const CommandCall(this.name, [this.args = const {}]);
+  final String name;
+  final Map<String, Object?> args;
+}
+
+enum ParamType { string, integer, number, boolean }
+
+class Param {
+  const Param(this.type, this.description, {this.required = true, this.oneOf});
+  final ParamType type;
+  final String description;
+  final bool required;
+  final List<String>? oneOf;
+}
+
+typedef _Run = Project Function(Project p, _Args a, String Function() newId);
+
+/// A command's description. The AI tool list is generated from these.
+class CommandSpec {
+  const CommandSpec._(this.name, this.description, this.params, this._run);
+  final String name;
+  final String description;
+  final Map<String, Param> params;
+  final _Run _run;
+
+  Map<String, Object?> get jsonSchema => {
+    'type': 'object',
+    'additionalProperties': false,
+    'properties': {
+      for (final MapEntry(:key, :value) in params.entries)
+        key: {
+          'type': value.type.name,
+          'description': value.description,
+          if (value.oneOf != null) 'enum': value.oneOf,
+        },
+    },
+    'required': [
+      for (final e in params.entries)
+        if (e.value.required) e.key,
+    ],
+  };
+}
+
+final _random = Random.secure();
+
+String randomId() =>
+    [for (var i = 0; i < 12; i++) _random.nextInt(36).toRadixString(36)].join();
+
+Project runCommand(Project project, CommandCall call, String Function() newId) {
+  final spec = commandSpecs[call.name];
+  if (spec == null) throw EditException('Unknown command "${call.name}"');
+  return spec._run(project, _Args(spec, call.args), newId);
+}
+
+class _Args {
+  _Args(this._spec, this._values) {
+    for (final key in _values.keys) {
+      if (!_spec.params.containsKey(key)) {
+        throw EditException('${_spec.name}: unknown argument "$key"');
+      }
+    }
+    for (final MapEntry(:key, value: param) in _spec.params.entries) {
+      final value = _values[key];
+      if (value == null) {
+        if (param.required) {
+          throw EditException('${_spec.name}: missing "$key"');
+        }
+        continue;
+      }
+      final ok = switch (param.type) {
+        ParamType.string => value is String,
+        ParamType.integer => value is int,
+        ParamType.number => value is num && value.isFinite,
+        ParamType.boolean => value is bool,
+      };
+      if (!ok || (param.oneOf != null && !param.oneOf!.contains(value))) {
+        throw EditException('${_spec.name}: invalid "$key"');
+      }
+    }
+  }
+
+  final CommandSpec _spec;
+  final Map<String, Object?> _values;
+
+  String str(String key) => _values[key] as String;
+  int integer(String key) => _values[key] as int;
+  T? opt<T>(String key) => _values[key] as T?;
+  bool flag(String key) => _values[key] as bool? ?? false;
+
+  String name(String key) {
+    final text = str(key).trim();
+    if (text.isEmpty) throw EditException('${_spec.name}: "$key" is empty');
+    return text;
+  }
+
+  FrameRate? frameRate(String key) {
+    final text = opt<String>(key);
+    if (text == null) return null;
+    try {
+      return FrameRate.parse(text);
+    } on FormatException {
+      throw EditException(
+        'Unsupported frame rate "$text". Use one of '
+        '${FrameRate.supported.join(', ')}',
+      );
+    }
+  }
+}
+
+const _timelineId = Param(ParamType.string, 'Timeline id');
+const _trackId = Param(ParamType.string, 'Track id');
+const _clipId = Param(ParamType.string, 'Clip id');
+const _ripple = Param(
+  ParamType.boolean,
+  'Shift later clips on the same track to keep their spacing',
+  required: false,
+);
+
+Param _optional(ParamType type, String description, {List<String>? oneOf}) =>
+    Param(type, description, required: false, oneOf: oneOf);
+
+/// Every way a project can be changed. Positions and lengths are in frames
+/// of the timeline being edited.
+final Map<String, CommandSpec> commandSpecs = {
+  for (final spec in _specs) spec.name: spec,
+};
+
+final _specs = <CommandSpec>[
+  CommandSpec._('project_rename', 'Rename the project', {
+    'name': const Param(ParamType.string, 'New name'),
+  }, (p, a, _) => p.copyWith(name: a.name('name'))),
+
+  CommandSpec._('media_add', 'Add a file to the media pool', {
+    'kind': Param(
+      ParamType.string,
+      'Media type',
+      oneOf: [for (final k in MediaKind.values) k.name],
+    ),
+    'path': const Param(ParamType.string, 'Path of the original file'),
+    'name': const Param(ParamType.string, 'Display name'),
+    'durationTicks': _optional(
+      ParamType.integer,
+      'Length in ticks ($ticksPerSecond per second). Omit for images',
+    ),
+    'width': _optional(ParamType.integer, 'Width in pixels'),
+    'height': _optional(ParamType.integer, 'Height in pixels'),
+    'hasAudio': _optional(ParamType.boolean, 'Whether it contains sound'),
+    'sourceUrl': _optional(ParamType.string, 'Web page it came from'),
+    'sourceAuthor': _optional(ParamType.string, 'Original author or channel'),
+  }, _mediaAdd),
+
+  CommandSpec._('media_remove', 'Remove unused media. Keeps the file', {
+    'mediaId': const Param(ParamType.string, 'Media id'),
+  }, _mediaRemove),
+
+  CommandSpec._(
+    'timeline_create',
+    'Create an empty timeline with one video and one audio track',
+    {
+      'name': const Param(ParamType.string, 'Timeline name'),
+      'width': const Param(ParamType.integer, 'Width in pixels, even'),
+      'height': const Param(ParamType.integer, 'Height in pixels, even'),
+      'frameRate': const Param(ParamType.string, 'Such as 30/1 or 30000/1001'),
+    },
+    (p, a, newId) => p.copyWith(
+      timelines: [
+        ...p.timelines,
+        Timeline(
+          id: newId(),
+          name: a.name('name'),
+          width: a.integer('width'),
+          height: a.integer('height'),
+          frameRate: a.frameRate('frameRate')!,
+          tracks: [
+            Track(id: newId(), kind: TrackKind.video),
+            Track(id: newId(), kind: TrackKind.audio),
+          ],
+        ),
+      ],
+    ),
+  ),
+
+  CommandSpec._(
+    'timeline_clone',
+    'Copy a timeline. The copy shares media but can be edited separately',
+    {
+      'timelineId': _timelineId,
+      'name': _optional(ParamType.string, 'Name of the copy'),
+    },
+    _timelineClone,
+  ),
+
+  CommandSpec._('timeline_rename', 'Rename a timeline', {
+    'timelineId': _timelineId,
+    'name': const Param(ParamType.string, 'New name'),
+  }, (p, a, _) => _onTimeline(p, a, (t) => t.copyWith(name: a.name('name')))),
+
+  CommandSpec._(
+    'timeline_delete',
+    'Delete a timeline',
+    {'timelineId': _timelineId},
+    (p, a, _) {
+      final target = p.timelineById(a.str('timelineId'));
+      return p.copyWith(
+        timelines: [
+          for (final t in p.timelines)
+            if (t != target) t,
+        ],
+      );
+    },
+  ),
+
+  CommandSpec._(
+    'timeline_reorder',
+    'Move a timeline to another tab position',
+    {
+      'timelineId': _timelineId,
+      'index': const Param(ParamType.integer, 'New position, from 0'),
+    },
+    (p, a, _) {
+      final target = p.timelineById(a.str('timelineId'));
+      final rest = [...p.timelines]..remove(target);
+      return p.copyWith(
+        timelines: rest
+          ..insert(a.integer('index').clamp(0, rest.length), target),
+      );
+    },
+  ),
+
+  CommandSpec._('timeline_set_format', 'Change size or frame rate', {
+    'timelineId': _timelineId,
+    'width': _optional(ParamType.integer, 'Width in pixels, even'),
+    'height': _optional(ParamType.integer, 'Height in pixels, even'),
+    'frameRate': _optional(ParamType.string, 'Such as 30/1 or 30000/1001'),
+  }, _timelineSetFormat),
+
+  CommandSpec._(
+    'track_add',
+    'Add a track on top of the existing ones',
+    {
+      'timelineId': _timelineId,
+      'kind': Param(
+        ParamType.string,
+        'Track type',
+        oneOf: [for (final k in TrackKind.values) k.name],
+      ),
+    },
+    (p, a, newId) => _onTimeline(
+      p,
+      a,
+      (t) => t.copyWith(
+        tracks: [
+          ...t.tracks,
+          Track(id: newId(), kind: TrackKind.values.byName(a.str('kind'))),
+        ],
+      ),
+    ),
+  ),
+
+  CommandSpec._(
+    'track_delete',
+    'Delete a track and its clips',
+    {'timelineId': _timelineId, 'trackId': _trackId},
+    (p, a, _) => _onTimeline(p, a, (t) {
+      final track = _unlocked(_track(t, a.str('trackId')));
+      return t.copyWith(tracks: [...t.tracks]..remove(track));
+    }),
+  ),
+
+  CommandSpec._(
+    'track_set',
+    'Mute, lock or hide a track',
+    {
+      'timelineId': _timelineId,
+      'trackId': _trackId,
+      'muted': _optional(ParamType.boolean, 'Silence the track'),
+      'locked': _optional(ParamType.boolean, 'Prevent edits to the track'),
+      'hidden': _optional(ParamType.boolean, 'Hide the track\'s picture'),
+    },
+    (p, a, _) => _onTimeline(
+      p,
+      a,
+      (t) => _replaceTrack(
+        t,
+        _track(t, a.str('trackId')).copyWith(
+          muted: a.opt('muted'),
+          locked: a.opt('locked'),
+          hidden: a.opt('hidden'),
+        ),
+      ),
+    ),
+  ),
+
+  CommandSpec._('clip_add', 'Place media on a track', {
+    'timelineId': _timelineId,
+    'trackId': _trackId,
+    'mediaId': const Param(ParamType.string, 'Media id'),
+    'startFrame': _optional(ParamType.integer, 'Position. Default: track end'),
+    'durationFrames': _optional(
+      ParamType.integer,
+      'Length. Default: rest of the media, or 3 seconds for an image',
+    ),
+    'sourceInFrame': _optional(
+      ParamType.integer,
+      'Where to start in the media',
+    ),
+  }, _clipAdd),
+
+  CommandSpec._('clip_split', 'Cut a clip in two', {
+    'timelineId': _timelineId,
+    'clipId': _clipId,
+    'atFrame': const Param(ParamType.integer, 'Timeline position of the cut'),
+  }, _clipSplit),
+
+  CommandSpec._('clip_trim', 'Move the start or end of a clip', {
+    'timelineId': _timelineId,
+    'clipId': _clipId,
+    'startFrame': _optional(ParamType.integer, 'New timeline start'),
+    'endFrame': _optional(ParamType.integer, 'New timeline end'),
+    'ripple': _ripple,
+  }, _clipTrim),
+
+  CommandSpec._(
+    'clip_slip',
+    'Show another part of the media in place',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'sourceInFrame': const Param(ParamType.integer, 'New start in the media'),
+    },
+    (p, a, _) => _onClip(
+      p,
+      a,
+      (t, track, clip) => [
+        clip.copyWith(
+          sourceIn: t.frameRate.toTicks(a.integer('sourceInFrame')),
+        ),
+      ],
+    ),
+  ),
+
+  CommandSpec._('clip_move', 'Move a clip in time or to another track', {
+    'timelineId': _timelineId,
+    'clipId': _clipId,
+    'startFrame': const Param(ParamType.integer, 'New position'),
+    'trackId': _optional(ParamType.string, 'Destination track'),
+  }, _clipMove),
+
+  CommandSpec._('clip_delete', 'Delete a clip', {
+    'timelineId': _timelineId,
+    'clipId': _clipId,
+    'ripple': _ripple,
+  }, (p, a, _) => _onClip(p, a, (t, track, clip) => const [])),
+
+  CommandSpec._('clip_set_speed', 'Change speed and adjust the length', {
+    'timelineId': _timelineId,
+    'clipId': _clipId,
+    'percent': const Param(ParamType.integer, '100 is normal, 50 is half'),
+    'ripple': _ripple,
+  }, _clipSetSpeed),
+
+  CommandSpec._(
+    'clip_set_volume',
+    'Change the volume of a clip',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'volume': const Param(
+        ParamType.number,
+        '0 is silent, 1 is original, max 4',
+      ),
+    },
+    (p, a, _) => _onClip(
+      p,
+      a,
+      (t, track, clip) => [
+        clip.copyWith(volume: a.opt<num>('volume')!.toDouble()),
+      ],
+    ),
+  ),
+];
+
+Project _mediaAdd(Project p, _Args a, String Function() newId) {
+  final kind = MediaKind.values.byName(a.str('kind'));
+  final duration = a.opt<int>('durationTicks') ?? 0;
+  if (kind != MediaKind.image && duration <= 0) {
+    throw const EditException('Video and audio need a length');
+  }
+  return p.copyWith(
+    media: [
+      ...p.media,
+      MediaItem(
+        id: newId(),
+        kind: kind,
+        path: a.name('path'),
+        name: a.name('name'),
+        duration: kind == MediaKind.image ? 0 : duration,
+        width: a.opt('width') ?? 0,
+        height: a.opt('height') ?? 0,
+        hasAudio: kind == MediaKind.audio || a.flag('hasAudio'),
+        sourceUrl: a.opt('sourceUrl'),
+        sourceAuthor: a.opt('sourceAuthor'),
+      ),
+    ],
+  );
+}
+
+Project _mediaRemove(Project p, _Args a, String Function() _) {
+  final media = p.mediaById(a.str('mediaId'));
+  for (final timeline in p.timelines) {
+    for (final track in timeline.tracks) {
+      if (track.clips.any((c) => c.mediaId == media.id)) {
+        throw EditException(
+          '"${media.name}" is used in timeline "${timeline.name}"',
+        );
+      }
+    }
+  }
+  return p.copyWith(media: [...p.media]..remove(media));
+}
+
+Project _timelineClone(Project p, _Args a, String Function() newId) {
+  final source = p.timelineById(a.str('timelineId'));
+  final copy = source.copyWith(
+    id: newId(),
+    name: a.opt<String>('name') == null
+        ? '${source.name} copy'
+        : a.name('name'),
+    tracks: [
+      for (final track in source.tracks)
+        track.copyWith(
+          id: newId(),
+          clips: [for (final c in track.clips) c.copyWith(id: newId())],
+        ),
+    ],
+  );
+  final index = p.timelines.indexOf(source) + 1;
+  return p.copyWith(timelines: [...p.timelines]..insert(index, copy));
+}
+
+Project _timelineSetFormat(Project p, _Args a, String Function() _) =>
+    _onTimeline(p, a, (t) {
+      final rate = a.frameRate('frameRate') ?? t.frameRate;
+      final resized = t.copyWith(
+        width: a.opt('width'),
+        height: a.opt('height'),
+        frameRate: rate,
+      );
+      if (rate == t.frameRate) return resized;
+      return resized.copyWith(
+        tracks: [
+          for (final track in t.tracks)
+            track.copyWith(
+              clips: [
+                for (final c in track.clips)
+                  _snapToGrid(c, rate, p.mediaById(c.mediaId)),
+              ],
+            ),
+        ],
+      );
+    });
+
+/// Moves clip edges to the nearest frame of [rate] without using more source
+/// material than exists.
+Clip _snapToGrid(Clip clip, FrameRate rate, MediaItem media) {
+  final first = rate.nearestFrame(clip.start);
+  var last = rate.nearestFrame(clip.end);
+  if (last <= first) {
+    throw EditException('Clip "${clip.id}" is too short for $rate');
+  }
+  Clip at(int end) => clip.copyWith(
+    start: rate.toTicks(first),
+    duration: rate.toTicks(end - first),
+  );
+  if (media.kind != MediaKind.image) {
+    while (last > first + 1 && at(last).sourceOut > media.duration) {
+      last--;
+    }
+  }
+  return at(last);
+}
+
+Project _clipAdd(Project p, _Args a, String Function() newId) =>
+    _onTimeline(p, a, (t) {
+      final track = _unlocked(_track(t, a.str('trackId')));
+      final media = p.mediaById(a.str('mediaId'));
+      final rate = t.frameRate;
+      final sourceIn = rate.toTicks(a.opt<int>('sourceInFrame') ?? 0);
+      final frames =
+          a.opt<int>('durationFrames') ??
+          (media.kind == MediaKind.image
+              ? rate.nearestFrame(3 * ticksPerSecond)
+              : rate.floorFrame(media.duration - sourceIn));
+      final start = a.opt<int>('startFrame');
+      final clip = Clip(
+        id: newId(),
+        mediaId: media.id,
+        start: start == null ? track.end : rate.toTicks(start),
+        duration: rate.toTicks(frames),
+        sourceIn: sourceIn,
+      );
+      return _replaceTrack(t, track.copyWith(clips: [...track.clips, clip]));
+    });
+
+Project _clipSplit(Project p, _Args a, String Function() newId) =>
+    _onClip(p, a, (t, track, clip) {
+      final at = t.frameRate.toTicks(a.integer('atFrame'));
+      if (at <= clip.start || at >= clip.end) {
+        throw const EditException('The cut must be inside the clip');
+      }
+      final left = clip.copyWith(duration: at - clip.start);
+      return [
+        left,
+        clip.copyWith(
+          id: newId(),
+          start: at,
+          duration: clip.end - at,
+          sourceIn: left.sourceOut,
+        ),
+      ];
+    });
+
+Project _clipTrim(Project p, _Args a, String Function() _) =>
+    _onClip(p, a, (t, track, clip) {
+      final start = a.opt<int>('startFrame');
+      final end = a.opt<int>('endFrame');
+      if (start == null && end == null) {
+        throw const EditException('Give a new start, a new end, or both');
+      }
+      final newStart = start == null ? clip.start : t.frameRate.toTicks(start);
+      final newEnd = end == null ? clip.end : t.frameRate.toTicks(end);
+      final isImage = p.mediaById(clip.mediaId).kind == MediaKind.image;
+      final shift = (newStart - clip.start) * clip.speedPercent ~/ 100;
+      return [
+        clip.copyWith(
+          // A rippled start trim keeps the clip in place and closes the gap.
+          start: a.flag('ripple') ? clip.start : newStart,
+          duration: newEnd - newStart,
+          sourceIn: isImage ? 0 : clip.sourceIn + shift,
+        ),
+      ];
+    });
+
+Project _clipMove(Project p, _Args a, String Function() _) => _onTimeline(
+  p,
+  a,
+  (t) {
+    final (from, clip) = _findClip(t, a.str('clipId'));
+    _unlocked(from);
+    final moved = clip.copyWith(
+      start: t.frameRate.toTicks(a.integer('startFrame')),
+    );
+    final without = _replaceTrack(
+      t,
+      from.copyWith(clips: [...from.clips]..remove(clip)),
+    );
+    final to = _unlocked(_track(without, a.opt<String>('trackId') ?? from.id));
+    return _replaceTrack(without, to.copyWith(clips: [...to.clips, moved]));
+  },
+);
+
+Project _clipSetSpeed(Project p, _Args a, String Function() _) => _onClip(
+  p,
+  a,
+  (t, track, clip) {
+    final percent = a.integer('percent');
+    if (percent < 10 || percent > 10000) {
+      throw const EditException('Speed must be between 10 and 10000 percent');
+    }
+    if (p.mediaById(clip.mediaId).kind == MediaKind.image) {
+      throw const EditException('A still image has no speed');
+    }
+    final frames = t.frameRate.floorFrame(clip.sourceDuration * 100 ~/ percent);
+    return [
+      clip.copyWith(
+        speedPercent: percent,
+        duration: t.frameRate.toTicks(max(1, frames)),
+      ),
+    ];
+  },
+);
+
+Project _onTimeline(Project p, _Args a, Timeline Function(Timeline) change) {
+  final target = p.timelineById(a.str('timelineId'));
+  final changed = change(target);
+  return p.copyWith(
+    timelines: [for (final t in p.timelines) t == target ? changed : t],
+  );
+}
+
+/// Replaces one clip with the clips returned by [change]. With the "ripple"
+/// argument, later clips shift by the change in length.
+Project _onClip(
+  Project p,
+  _Args a,
+  List<Clip> Function(Timeline, Track, Clip) change,
+) => _onTimeline(p, a, (t) {
+  final (track, clip) = _findClip(t, a.str('clipId'));
+  _unlocked(track);
+  final replacement = change(t, track, clip);
+  final newEnd = replacement.isEmpty ? clip.start : replacement.last.end;
+  final shift = a.flag('ripple') ? newEnd - clip.end : 0;
+  return _replaceTrack(
+    t,
+    track.copyWith(
+      clips: [
+        for (final c in track.clips)
+          if (c == clip)
+            ...replacement
+          else if (c.start >= clip.end)
+            c.copyWith(start: c.start + shift)
+          else
+            c,
+      ],
+    ),
+  );
+});
+
+Track _track(Timeline t, String id) => t.tracks.firstWhere(
+  (track) => track.id == id,
+  orElse: () => throw EditException('No track with id "$id"'),
+);
+
+(Track, Clip) _findClip(Timeline t, String id) {
+  for (final track in t.tracks) {
+    for (final clip in track.clips) {
+      if (clip.id == id) return (track, clip);
+    }
+  }
+  throw EditException('No clip with id "$id"');
+}
+
+Track _unlocked(Track track) =>
+    track.locked ? throw const EditException('The track is locked') : track;
+
+Timeline _replaceTrack(Timeline t, Track changed) => t.copyWith(
+  tracks: [for (final x in t.tracks) x.id == changed.id ? changed : x],
+);

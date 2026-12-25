@@ -1,0 +1,354 @@
+import 'dart:convert';
+
+import 'package:scene_core/scene_core.dart';
+import 'package:test/test.dart';
+
+const fps = FrameRate(30);
+
+void main() {
+  late Editor editor;
+  late String timeline, video, audio, media;
+
+  EditResult run(String name, Map<String, Object?> args) =>
+      editor.apply([CommandCall(name, args)]);
+
+  List<Clip> clips([int track = 0]) =>
+      editor.project.timelineById(timeline).tracks[track].clips;
+
+  List<(int, int)> spans() => [
+    for (final c in clips()) (fps.floorFrame(c.start), fps.floorFrame(c.end)),
+  ];
+
+  String add({int? start, int? length, int? sourceIn}) => run('clip_add', {
+    'timelineId': timeline,
+    'trackId': video,
+    'mediaId': media,
+    'startFrame': ?start,
+    'durationFrames': ?length,
+    'sourceInFrame': ?sourceIn,
+  }).createdIds.single;
+
+  setUp(() {
+    var n = 0;
+    timeline = 'T';
+    video = 'V';
+    audio = 'A';
+    editor = Editor(
+      Project(
+        id: 'P',
+        name: 'Test',
+        timelines: [
+          Timeline(
+            id: timeline,
+            name: 'Main',
+            width: 1080,
+            height: 1920,
+            frameRate: fps,
+            tracks: [
+              Track(id: video, kind: TrackKind.video),
+              Track(id: audio, kind: TrackKind.audio),
+            ],
+          ),
+        ],
+      ),
+      newId: () => 'id${n++}',
+    );
+    media = run('media_add', {
+      'kind': 'video',
+      'path': '/original.mp4',
+      'name': 'Original',
+      'durationTicks': 10 * ticksPerSecond,
+      'hasAudio': true,
+    }).createdIds.single;
+  });
+
+  Matcher fails(String text) => throwsA(
+    isA<EditException>().having((e) => e.message, 'message', contains(text)),
+  );
+
+  group('time', () {
+    test('every supported rate has a whole number of ticks per frame', () {
+      for (final r in FrameRate.supported) {
+        expect(ticksPerSecond * r.den % r.num, 0, reason: '$r');
+      }
+    });
+
+    test('29.97 does not drift over ten hours', () {
+      const rate = FrameRate(30000, 1001);
+      const frames = 1078921;
+      expect(rate.floorFrame(rate.toTicks(frames)), frames);
+      expect(rate.floorFrame(rate.toTicks(frames) - 1), frames - 1);
+    });
+
+    test('rejects unknown rates', () {
+      for (final text in ['31', '30/0', '30/1/1', '', 'x']) {
+        expect(() => FrameRate.parse(text), throwsFormatException);
+      }
+    });
+  });
+
+  group('clips', () {
+    test('append in order and use the whole media by default', () {
+      add();
+      add(length: 30);
+      expect(spans(), [(0, 300), (300, 330)]);
+    });
+
+    test('cannot overlap or run past the media', () {
+      add(length: 60);
+      expect(() => add(start: 30, length: 60), fails('overlaps'));
+      expect(() => add(length: 301), fails('past the end'));
+      expect(spans(), [(0, 60)]);
+    });
+
+    test('split keeps the picture continuous, also at changed speed', () {
+      final id = add(length: 100);
+      run('clip_set_speed', {
+        'timelineId': timeline,
+        'clipId': id,
+        'percent': 150,
+      });
+      final before = clips().single;
+      run('clip_split', {'timelineId': timeline, 'clipId': id, 'atFrame': 21});
+      final [left, right] = clips();
+      expect(left.end, right.start);
+      expect(left.sourceOut, right.sourceIn);
+      expect(right.sourceOut, before.sourceOut);
+      expect(right.end, before.end);
+    });
+
+    test('split must be inside the clip', () {
+      final id = add(length: 100);
+      for (final at in [0, 100, 200]) {
+        expect(
+          () => run('clip_split', {
+            'timelineId': timeline,
+            'clipId': id,
+            'atFrame': at,
+          }),
+          fails('inside the clip'),
+        );
+      }
+    });
+
+    test('start trim moves the source; ripple closes the gap', () {
+      final id = add(length: 100);
+      add(length: 50);
+      run('clip_trim', {
+        'timelineId': timeline,
+        'clipId': id,
+        'startFrame': 20,
+      });
+      expect(spans(), [(20, 100), (100, 150)]);
+      expect(clips().first.sourceIn, fps.toTicks(20));
+      editor.undo();
+      run('clip_trim', {
+        'timelineId': timeline,
+        'clipId': id,
+        'startFrame': 20,
+        'ripple': true,
+      });
+      expect(spans(), [(0, 80), (80, 130)]);
+      expect(clips().first.sourceIn, fps.toTicks(20));
+    });
+
+    test('ripple delete closes the gap, plain delete leaves it', () {
+      final id = add(length: 100);
+      add(length: 50);
+      run('clip_delete', {'timelineId': timeline, 'clipId': id});
+      expect(spans(), [(100, 150)]);
+      editor.undo();
+      run('clip_delete', {
+        'timelineId': timeline,
+        'clipId': id,
+        'ripple': true,
+      });
+      expect(spans(), [(0, 50)]);
+    });
+
+    test('half speed doubles the length and ripples', () {
+      final id = add(length: 100);
+      add(length: 50);
+      final args = {'timelineId': timeline, 'clipId': id, 'percent': 50};
+      expect(() => run('clip_set_speed', args), fails('overlaps'));
+      run('clip_set_speed', {...args, 'ripple': true});
+      expect(spans(), [(0, 200), (200, 250)]);
+    });
+
+    test('move between tracks respects the track type', () {
+      final id = add(length: 100);
+      run('clip_move', {
+        'timelineId': timeline,
+        'clipId': id,
+        'startFrame': 10,
+        'trackId': audio,
+      });
+      expect(clips(), isEmpty);
+      expect(clips(1).single.start, fps.toTicks(10));
+    });
+
+    test('locked tracks reject edits', () {
+      final id = add();
+      run('track_set', {
+        'timelineId': timeline,
+        'trackId': video,
+        'locked': true,
+      });
+      expect(
+        () => run('clip_delete', {'timelineId': timeline, 'clipId': id}),
+        fails('locked'),
+      );
+    });
+  });
+
+  group('timelines', () {
+    test('a clone is independent and shares media', () {
+      final id = add(length: 100);
+      final cloneId = run('timeline_clone', {
+        'timelineId': timeline,
+      }).createdIds.first;
+      run('clip_delete', {'timelineId': timeline, 'clipId': id});
+      final clone = editor.project.timelineById(cloneId);
+      expect(clone.name, 'Main copy');
+      expect(clone.tracks.first.clips.single.mediaId, media);
+      expect(clips(), isEmpty);
+      expect(editor.project.media, hasLength(1));
+    });
+
+    test('the last timeline cannot be deleted', () {
+      expect(
+        () => run('timeline_delete', {'timelineId': timeline}),
+        fails('at least one timeline'),
+      );
+    });
+
+    test('changing frame rate keeps clips joined and in range', () {
+      add(length: 101);
+      add();
+      run('timeline_set_format', {
+        'timelineId': timeline,
+        'frameRate': '24000/1001',
+      });
+      const rate = FrameRate(24000, 1001);
+      final [a, b] = clips();
+      expect(a.end, b.start);
+      for (final c in [a, b]) {
+        expect(c.start % rate.ticksPerFrame, 0);
+        expect(c.duration % rate.ticksPerFrame, 0);
+      }
+    });
+
+    test('media in use cannot be removed', () {
+      add();
+      expect(
+        () => run('media_remove', {'mediaId': media}),
+        fails('is used in'),
+      );
+    });
+  });
+
+  group('editor', () {
+    test('a failing batch changes nothing', () {
+      final before = editor.project;
+      final revision = editor.revision;
+      expect(
+        () => editor.apply([
+          const CommandCall('project_rename', {'name': 'Changed'}),
+          const CommandCall('timeline_delete', {'timelineId': 'missing'}),
+        ]),
+        fails('No timeline'),
+      );
+      expect(editor.project, same(before));
+      expect(editor.revision, revision);
+    });
+
+    test('undo and redo restore exact states', () {
+      add();
+      final after = editor.project;
+      editor.undo();
+      expect(clips(), isEmpty);
+      editor.redo();
+      expect(editor.project, same(after));
+      editor.undo();
+      run('project_rename', {'name': 'New branch'});
+      expect(editor.canRedo, isFalse);
+    });
+
+    test('an outdated edit is rejected', () {
+      final old = editor.revision;
+      add();
+      expect(
+        () => editor.apply([
+          const CommandCall('project_rename', {'name': 'AI'}),
+        ], expectedRevision: old),
+        fails('project changed'),
+      );
+    });
+
+    test('a retried request is applied once', () {
+      EditResult send() => editor.apply([
+        CommandCall('clip_add', {
+          'timelineId': timeline,
+          'trackId': video,
+          'mediaId': media,
+          'durationFrames': 10,
+        }),
+      ], requestId: 'r1');
+      final first = send();
+      expect(send(), same(first));
+      expect(clips(), hasLength(1));
+    });
+
+    test('one undo reverts an AI turn but not a user edit made during it', () {
+      void rename(String name, [String? group]) => editor.apply([
+        CommandCall('project_rename', {'name': name}),
+      ], group: group);
+      rename('ai 1', 'turn');
+      rename('ai 2', 'turn');
+      editor.undo();
+      expect(editor.project.name, 'Test');
+
+      rename('ai 1', 'turn');
+      rename('user');
+      rename('ai 2', 'turn');
+      editor.undo();
+      expect(editor.project.name, 'user');
+    });
+
+    test('arguments are checked', () {
+      expect(() => run('nope', {}), fails('Unknown command'));
+      expect(() => run('project_rename', {}), fails('missing "name"'));
+      expect(() => run('project_rename', {'name': 1}), fails('invalid "name"'));
+      expect(() => run('project_rename', {'name': ' '}), fails('empty'));
+      expect(
+        () => run('project_rename', {'name': 'x', 'y': 1}),
+        fails('unknown argument'),
+      );
+      expect(
+        () => run('track_add', {'timelineId': timeline, 'kind': 'smell'}),
+        fails('invalid "kind"'),
+      );
+    });
+  });
+
+  test('a project survives saving and loading', () {
+    add(length: 100);
+    run('timeline_clone', {'timelineId': timeline});
+    final text = jsonEncode(editor.project.toJson());
+    final loaded = Project.fromJson(
+      (jsonDecode(text) as Map).cast<String, Object?>(),
+    );
+    expect(jsonEncode(loaded.toJson()), text);
+  });
+
+  test('tool schemas are valid JSON with known required fields', () {
+    for (final spec in commandSpecs.values) {
+      final schema = jsonDecode(jsonEncode(spec.jsonSchema)) as Map;
+      expect(spec.description, isNotEmpty);
+      expect(
+        (schema['properties'] as Map).keys,
+        containsAll(schema['required'] as List),
+      );
+    }
+  });
+}

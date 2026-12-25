@@ -1,0 +1,8 @@
+/// Project model, commands and undo. Has no Flutter dependency.
+library;
+
+export 'src/commands.dart';
+export 'src/editor.dart';
+export 'src/model.dart';
+export 'src/time.dart';
+export 'src/tools.dart';
