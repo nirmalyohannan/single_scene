@@ -4,18 +4,32 @@ const sessionLife = Duration(days: 30);
 
 /// An AI tool on the computer, such as Claude Code, and what can be chosen.
 class AiTool {
-  const AiTool({required this.id, required this.label, this.models = const []});
+  const AiTool({
+    required this.id,
+    required this.label,
+    this.models = const [],
+    this.ready = true,
+    this.problem,
+  });
 
   final String id;
   final String label;
 
-  /// Empty if it offers no choice, or did not answer yet.
+  /// Empty if it offers no choice.
   final List<AiModel> models;
+
+  /// False until it said which models it has.
+  final bool ready;
+
+  /// Why it cannot be used now, for the user.
+  final String? problem;
 
   Map<String, Object?> toJson() => {
     'id': id,
     'label': label,
     'models': [for (final m in models) m.toJson()],
+    'ready': ready,
+    'problem': ?problem,
   };
 
   factory AiTool.fromJson(Map<String, Object?> j) => AiTool(
@@ -25,6 +39,8 @@ class AiTool {
       for (final m in j['models'] as List? ?? const [])
         AiModel.fromJson((m as Map).cast<String, Object?>()),
     ],
+    ready: j['ready'] as bool? ?? true,
+    problem: j['problem'] as String?,
   );
 }
 

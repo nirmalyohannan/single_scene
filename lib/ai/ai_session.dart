@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:scene_bridge/client.dart';
@@ -8,6 +9,7 @@ import 'package:scene_core/scene_core.dart';
 
 import '../editor/editor_controller.dart';
 import '../editor/sounds_sheet.dart' show soundEffects;
+import 'attachment.dart';
 import 'background.dart';
 import 'chat.dart';
 import 'edit_instructions.dart';
@@ -23,26 +25,61 @@ extension CommonEfforts on AiTool {
   ];
 }
 
+String effortLabel(String effort) => switch (effort) {
+  'none' => 'None',
+  'low' => 'Low',
+  'medium' => 'Medium',
+  'high' => 'High',
+  'xhigh' => 'Very high',
+  'max' => 'Highest',
+  _ => effort,
+};
+
 class _Turn {
   _Turn(
     this.id,
     this.controller,
-    this.chat,
-    this.reply,
-    this.host,
-    this.target,
-  );
+    this.chat, {
+    required this.computer,
+    required this.provider,
+    required this.choice,
+    required this.request,
+    required this.reply,
+    required this.host,
+    required this.target,
+    required this.context,
+    required this.words,
+  }) : requestId = id;
   final String id;
   final EditorController controller;
   final Chat chat;
+
+  /// What answers it, where, and how.
+  final String computer;
+  final String provider;
+  final AiChoice choice;
+
+  final ChatMessage request;
   final ChatMessage reply;
   final ToolHost host;
 
   /// The timeline to edit.
   final String target;
 
+  /// What the app says about the project, and what the user asks.
+  final String context;
+  final String words;
+
+  /// The computer's name for it. Differs from [id] if it had to be sent again.
+  String requestId;
+
+  /// Whether the AI was asked to go on with a conversation it remembers.
+  bool resumes = false;
+
+  (String, String) get memoryKey => (computer, provider);
+
   /// Whether prompts come from AI apps on the computer, until it is stopped.
-  bool get isDesktop => chat.provider == desktopProvider;
+  bool get isDesktop => provider == desktopProvider;
 
   /// Which edits are undone together. A desktop app does not say where its
   /// requests begin, so there a pause starts a new group.
@@ -94,12 +131,31 @@ class AiSession extends ChangeNotifier {
   /// The AI tools on the computer, by id.
   Map<String, AiTool> get providers => _tools;
 
-  /// The AI tool to use.
-  AiTool? get provider => _tools[_provider] ?? _tools.values.firstOrNull;
+  /// The AI tool to use: the chosen one, even if it has a problem now, so that
+  /// another never answers unexpectedly.
+  AiTool? get provider =>
+      _tools[_provider] ??
+      _tools.values.where((t) => t.problem == null).firstOrNull;
+
+  /// Whether a request can be sent now.
+  bool get canSend =>
+      connected && !busy && provider != null && provider!.problem == null;
+
+  /// The AI tool with the chosen model and effort, for the user.
+  String describe(AiTool tool) {
+    final (:model, :effort) = choiceFor(tool);
+    return [
+      tool.label,
+      ?tool.models.where((m) => m.id == model).firstOrNull?.label,
+      if (effort != null) effortLabel(effort),
+    ].join(' · ');
+  }
 
   /// The model and effort to use with an AI tool, where it still has them.
   AiChoice choiceFor(AiTool tool) {
     final choice = _choices[tool.id];
+    // It did not say yet what it has. The choice was right before.
+    if (choice != null && !tool.ready) return choice;
     final model = tool.models.where((m) => m.id == choice?.model).firstOrNull;
     return (
       model: model?.id,
@@ -135,6 +191,7 @@ class AiSession extends ChangeNotifier {
 
   bool get busy => _turn != null;
   Chat? get runningChat => _turn?.chat;
+  bool get runsOnDesktop => _turn?.isDesktop ?? false;
   String? get busyChatId => _turn?.chat.id;
   String? get busyProjectId => _turn?.controller.project.id;
   String? get busyTimelineId => _turn?.target;
@@ -219,11 +276,19 @@ class AiSession extends ChangeNotifier {
 
   /// Deletes a chat, also what the AI tool on the computer keeps of it.
   Future<void> deleteChat(String projectId, Chat chat) async {
-    if (chat case Chat(:final provider?, :final sessionId?)
-        when chat.computer == _pairing?.fingerprint) {
-      _client?.forget(provider, sessionId);
+    for (final key in chat.memories.keys.toList()) {
+      _forget(chat, key);
     }
     await chats.delete(projectId, chat.id);
+  }
+
+  /// Another computer deletes it by itself, after [sessionLife].
+  void _forget(Chat chat, (String, String) key) {
+    final memory = chat.memories.remove(key);
+    final (computer, provider) = key;
+    if (memory != null && computer == _pairing?.fingerprint) {
+      _client?.forget(provider, memory.sessionId);
+    }
   }
 
   /// Whether a request can go on for long with the screen off.
@@ -240,27 +305,13 @@ class AiSession extends ChangeNotifier {
     EditorController controller,
     Chat chat,
     String text, {
-    required String provider,
     required bool useCopy,
     List<EditInstruction> instructions = const [],
-    List<MediaItem> references = const [],
+    List<Attachment> attachments = const [],
   }) {
-    final client = _client;
-    if (client == null || _turn != null) return;
+    final tool = provider;
+    if (!canSend || tool == null) return;
     final id = randomId();
-    final computer = _pairing!.fingerprint;
-    if (chat.provider != provider ||
-        chat.computer != computer ||
-        // A day earlier than the computer deletes it.
-        DateTime.now().difference(chat.updated) >
-            sessionLife - const Duration(days: 1)) {
-      chat.sessionId = null;
-    }
-    chat
-      ..provider = provider
-      ..computer = computer
-      ..references.addAll(references);
-
     final original = controller.timeline;
     ({String copy, String original, int revision})? copied;
     if (useCopy && !chat.timelineIds.contains(original.id)) {
@@ -280,34 +331,29 @@ class AiSession extends ChangeNotifier {
       controller.openTimeline(copied.copy, position: controller.position.value);
     }
     final target = controller.timeline;
-    final prompt = [
-      if (chat.sessionId == null && chat.messages.isNotEmpty) _earlier(chat),
-      _context(controller, target, useCopy: useCopy),
-      ?_attached(chat.sessionId == null ? chat.references : references),
-      if (instructions.isNotEmpty)
-        '${['[Instructions the user chose:', for (final i in instructions) '${i.title}: ${i.text}'].join('\n')}]',
-      if (text.isNotEmpty) text,
-    ].join('\n\n');
-
-    final reply = ChatMessage(fromUser: false, turnId: id);
+    final request = ChatMessage(
+      fromUser: true,
+      turnId: id,
+      text: text,
+      done: true,
+      instructions: [for (final i in instructions) i.title],
+      attachments: [for (final a in attachments) a.id],
+    );
+    final reply = ChatMessage(fromUser: false, turnId: id, ai: describe(tool));
+    chat.attachments.addAll(attachments);
     chat.messages
-      ..add(
-        ChatMessage(
-          fromUser: true,
-          turnId: id,
-          text: text,
-          done: true,
-          instructions: [for (final i in instructions) i.title],
-          references: [for (final r in references) r.id],
-        ),
-      )
+      ..add(request)
       ..add(reply);
-    _turn = _Turn(
+    final turn = _turn = _Turn(
       id,
       controller,
       chat,
-      reply,
-      ToolHost(
+      computer: _pairing!.fingerprint,
+      provider: tool.id,
+      choice: choiceFor(tool),
+      request: request,
+      reply: reply,
+      host: ToolHost(
         controller.editor,
         readOnlyTimelines: {
           if (useCopy)
@@ -315,22 +361,53 @@ class AiSession extends ChangeNotifier {
               if (!chat.timelineIds.contains(t.id)) t.id,
         },
       ),
-      target.id,
+      target: target.id,
+      context: _context(controller, target, useCopy: useCopy),
+      words: [
+        if (instructions.isNotEmpty)
+          '${['[Instructions the user chose:', for (final i in instructions) '${i.title}: ${i.text}'].join('\n')}]',
+        if (text.isNotEmpty)
+          text
+        else if (instructions.isEmpty)
+          '[The user sent only the files.]',
+      ].join('\n\n'),
     )..copied = copied;
     _watchIdle();
     unawaited(_background.begin(controller.project.name));
-    final tool = _tools[provider];
-    final choice = tool == null ? null : choiceFor(tool);
-    client.prompt(
-      turnId: id,
-      provider: provider,
-      text: prompt,
-      sessionId: chat.sessionId,
-      model: choice?.model,
-      effort: choice?.effort,
-    );
+    _ask(turn);
     _save(now: true);
     notifyListeners();
+  }
+
+  /// Sends the request, with what this AI does not know of the chat.
+  void _ask(_Turn turn) {
+    final chat = turn.chat;
+    if (chat.memories[turn.memoryKey]?.isOld ?? false) {
+      _forget(chat, turn.memoryKey);
+    }
+    final memory = chat.memories[turn.memoryKey];
+    final before = chat.messages.indexOf(turn.request);
+    final missed = chat.messages.sublist(
+      (memory?.seen ?? 0).clamp(0, before),
+      before,
+    );
+    final files = {
+      for (final m in [...missed, turn.request]) ...m.attachments,
+    };
+    turn.resumes = memory != null;
+    _client?.prompt(
+      turnId: turn.requestId,
+      provider: turn.provider,
+      text: [
+        ?_earlier(missed, chat, isNew: memory == null),
+        turn.context,
+        ?_attached(chat, files),
+        turn.words,
+      ].join('\n\n'),
+      sessionId: memory?.sessionId,
+      model: turn.choice.model,
+      effort: turn.choice.effort,
+    );
   }
 
   static String _context(
@@ -356,40 +433,65 @@ class AiSession extends ChangeNotifier {
     ].join(' ');
   }
 
-  static String? _attached(List<MediaItem> references) {
-    if (references.isEmpty) return null;
+  static String? _attached(Chat chat, Set<String> ids) {
     final list = [
-      for (final r in references)
-        r.kind == MediaKind.image
-            ? '${r.id} (photo)'
-            : '${r.id} (video, '
-                  '${(r.duration / ticksPerSecond).toStringAsFixed(1)} s)',
-    ].join(', ');
-    return '[References the user attached, for view_reference: $list]';
+      for (final a in chat.attachments)
+        if (ids.contains(a.id)) a.facts,
+    ];
+    if (list.isEmpty) return null;
+    return '[Files the user attached, for open_attachment: ${list.join(', ')}]';
   }
 
-  /// For an AI tool that does not know this conversation.
-  static String _earlier(Chat chat) {
-    final text = [
-      for (final m in chat.messages)
-        if (m.text.isNotEmpty || m.instructions.isNotEmpty)
-          '${m.fromUser ? 'User' : 'You'}: '
-              '${[...m.instructions, m.text].join('. ')}',
+  /// What was said without this AI, as text.
+  static String? _earlier(
+    List<ChatMessage> messages,
+    Chat chat, {
+    required bool isNew,
+  }) {
+    final said = [
+      for (final m in messages)
+        if ([
+              ...m.instructions,
+              for (final a in chat.attachments)
+                if (m.attachments.contains(a.id)) 'File ${jsonEncode(a.name)}',
+              if (m.text.trim().isNotEmpty) m.text.trim(),
+              if (m.edits > 0) '(${m.edits} edits made)',
+              if (m.error != null) '(ended early)',
+            ]
+            case final parts when parts.isNotEmpty)
+          '${m.fromUser ? 'User' : 'AI'}: ${parts.join('. ')}',
+    ];
+    if (said.isEmpty) return null;
+    // The newest matter most.
+    const limit = 24000;
+    var from = said.length;
+    for (var size = 0; from > 0; from--) {
+      size += said[from - 1].length;
+      if (size > limit) break;
+    }
+    if (from == said.length) {
+      from--;
+      said[from] = said[from].substring(said[from].length - limit);
+    }
+    return [
+      isNew
+          ? '[Earlier in this conversation. You may have been another AI then:'
+          : '[Since your last answer, the user went on with another AI:',
+      if (from > 0) '($from older messages are left out)',
+      ...said.skip(from),
+      ']',
     ].join('\n');
-    const limit = 6000;
-    final recent = text.length > limit
-        ? text.substring(text.length - limit)
-        : text;
-    return '[Earlier in this conversation:\n$recent]';
   }
 
   void stop() {
     final turn = _turn;
     if (turn == null) return;
-    _client?.stop(turn.id);
+    _client?.stop(turn.requestId);
     // For desktop apps this is the normal end.
-    _finish(turn, turn.isDesktop ? null : 'Stopped');
+    _finish(turn, turn.isDesktop ? null : _stopped);
   }
+
+  static const _stopped = 'Stopped';
 
   /// Desktop apps never say that they are done, and the phone should not stay
   /// awake for nothing.
@@ -411,7 +513,7 @@ class AiSession extends ChangeNotifier {
     required String callId,
   }) async {
     final turn = _turn;
-    if (turn == null || turn.id != turnId) {
+    if (turn == null || turn.requestId != turnId) {
       throw const EditException('The request ended');
     }
     _watchIdle();
@@ -428,14 +530,16 @@ class AiSession extends ChangeNotifier {
         return _contactSheet(turn, args);
       case ToolHost.transcript:
         return _transcript(turn, args);
-      case ToolHost.viewReference:
-        return _viewReference(turn, args);
+      case ToolHost.openAttachment:
+        return _openAttachment(turn, args);
     }
     final c = turn.controller;
     final before = c.editor.revision;
-    final result = name == ToolHost.addSoundEffect
-        ? await _addEffect(turn, args)
-        : turn.host.call(name, args, turnId: turn.group, callId: callId);
+    final result = switch (name) {
+      ToolHost.addSoundEffect => await _addEffect(turn, args),
+      ToolHost.attachmentToProject => await _useAttachment(turn, args),
+      _ => turn.host.call(name, args, turnId: turn.group, callId: callId),
+    };
     if (c.editor.revision != before) {
       turn.reply.edits++;
       c.editedOutside();
@@ -444,14 +548,23 @@ class AiSession extends ChangeNotifier {
     }
     return [
       _text(jsonEncode(result)),
+      // An app on the computer does not get the request from the phone.
       if (turn.isDesktop && name == 'get_project')
         _text(
-          _context(
-            c,
-            c.project.timelines.where((t) => t.id == turn.target).firstOrNull ??
-                c.timeline,
-            useCopy: turn.host.readOnlyTimelines.isNotEmpty,
-          ),
+          [
+            _context(
+              c,
+              c.project.timelines
+                      .where((t) => t.id == turn.target)
+                      .firstOrNull ??
+                  c.timeline,
+              useCopy: turn.host.readOnlyTimelines.isNotEmpty,
+            ),
+            ?_attached(turn.chat, {
+              for (final a in turn.chat.attachments) a.id,
+            }),
+            if (turn.request.instructions.isNotEmpty) turn.words,
+          ].join('\n\n'),
         ),
     ];
   }
@@ -517,40 +630,115 @@ class AiSession extends ChangeNotifier {
     'Left to right, then down: ${labels.join(', ')}',
   );
 
-  static Future<List<Map<String, Object?>>> _viewReference(
+  static Attachment _attachment(_Turn turn, Map<String, Object?> args) =>
+      turn.chat.attachments.firstWhere(
+        (a) => a.id == args['attachmentId'],
+        orElse: () =>
+            throw EditException('No attachment "${args['attachmentId']}"'),
+      );
+
+  static Future<List<Map<String, Object?>>> _openAttachment(
     _Turn turn,
     Map<String, Object?> args,
   ) async {
-    final reference = turn.chat.references.firstWhere(
-      (r) => r.id == args['referenceId'],
-      orElse: () =>
-          throw EditException('No reference "${args['referenceId']}"'),
-    );
-    final whole = ToolHost.timelineOf(reference);
-    if (reference.kind == MediaKind.image) {
-      final [picture] = await turn.controller.stills(
-        whole,
-        [0],
-        longest: 1024,
-        reference: reference,
-      );
-      return [_picture(picture)];
+    final a = _attachment(turn, args);
+    if (!File(a.path).existsSync()) {
+      throw const EditException('The file is no longer on the phone');
     }
-    final (timeline, times) = ToolHost.partToView(whole, args);
-    final labels = [
-      for (final t in times) '${(t / ticksPerSecond).toStringAsFixed(2)}s',
-    ];
-    return [
-      _sheetText(timeline, labels),
-      _picture(
-        await turn.controller.contactSheet(
-          timeline,
-          times,
-          labels,
-          reference: reference,
-        ),
-      ),
-    ];
+    int number(String name, int least) => switch (args[name]) {
+      null => least,
+      final int n when n >= least => n,
+      _ => throw EditException('"$name" must be a whole number from $least'),
+    };
+    switch (a.kind) {
+      case AttachmentKind.photo:
+        final [picture] = await turn.controller.stills(
+          ToolHost.timelineOf(a.media!),
+          [0],
+          longest: 1024,
+          reference: a.media,
+        );
+        return [_picture(picture)];
+      case AttachmentKind.video:
+        final (timeline, times) = ToolHost.partToView(
+          ToolHost.timelineOf(a.media!),
+          args,
+        );
+        final labels = [
+          for (final t in times) '${(t / ticksPerSecond).toStringAsFixed(2)}s',
+        ];
+        return [
+          _sheetText(timeline, labels),
+          _picture(
+            await turn.controller.contactSheet(
+              timeline,
+              times,
+              labels,
+              reference: a.media,
+            ),
+          ),
+        ];
+      case AttachmentKind.sound:
+        return [
+          _text(
+            'A sound: ${a.facts}. get_transcript with its attachmentId gives '
+            'the words in it, attachment_to_project makes it usable in edits.',
+          ),
+        ];
+      case AttachmentKind.pdf:
+        const most = 3;
+        final first = number('page', 1);
+        final pages = await turn.controller.pagesOf(
+          a,
+          first: first - 1,
+          count: most,
+        );
+        if (first > pages.count) {
+          throw EditException('It has only ${pages.count} pages');
+        }
+        final last = first + pages.pictures.length - 1;
+        return [
+          _text(
+            'Pages $first to $last of ${pages.count}.'
+            '${last < pages.count ? ' Go on with page ${last + 1}.' : ''}',
+          ),
+          ...pages.pictures.map(_picture),
+        ];
+      case AttachmentKind.text || AttachmentKind.document:
+        const most = 20000;
+        final text = await turn.controller.textIn(a);
+        if (text.isEmpty) return [_text('It has no text.')];
+        final from = number('fromCharacter', 0);
+        if (from >= text.length) {
+          throw EditException('It has only ${text.length} characters');
+        }
+        final to = min(from + most, text.length);
+        return [
+          _text(text.substring(from, to)),
+          if (to < text.length)
+            _text(
+              '[This was up to character $to of ${text.length}. Go on with '
+              'fromCharacter $to.]',
+            ),
+        ];
+      case AttachmentKind.other:
+        throw EditException(
+          'The app cannot read this kind of file. Only this is known: '
+          '${a.facts}',
+        );
+    }
+  }
+
+  static Future<Map<String, Object?>> _useAttachment(
+    _Turn turn,
+    Map<String, Object?> args,
+  ) async {
+    final a = _attachment(turn, args);
+    final (kind, id) = await turn.controller.useAttachment(
+      a,
+      group: turn.group,
+    );
+    return {'revision': turn.controller.editor.revision, kind: id};
   }
 
   static Future<Map<String, Object?>> _addEffect(
@@ -576,9 +764,16 @@ class AiSession extends ChangeNotifier {
     _Turn turn,
     Map<String, Object?> args,
   ) async {
+    final attached = args['attachmentId'] == null
+        ? null
+        : _attachment(turn, args).media ??
+              (throw const EditException('It is no video or sound'));
     final words = await turn.controller.wordsOf(
-      turn.host.sourceToView(args),
+      attached == null
+          ? turn.host.sourceToView(args)
+          : ToolHost.timelineOf(attached),
       language: args['language'] as String?,
+      reference: attached,
     );
     return [
       _text(
@@ -600,14 +795,31 @@ class AiSession extends ChangeNotifier {
           _tools = providers;
           _computer = computer;
         }
-      case TurnText(:final turnId, :final text) when turnId == turn?.id:
+      case TurnText(:final turnId, :final text) when turnId == turn?.requestId:
         turn!.reply.text += text;
         _save();
-      case TurnSession(:final turnId, :final sessionId) when turnId == turn?.id:
-        turn!.chat.sessionId = sessionId;
+      case TurnSession(:final turnId, :final sessionId)
+          when turnId == turn?.requestId:
+        // It knows the whole chat now, up to its own answer.
+        if (!turn!.isDesktop) {
+          turn.chat.memories[turn.memoryKey] = AiMemory(
+            sessionId,
+            seen: turn.chat.messages.length,
+            used: DateTime.now(),
+          );
+        }
         _save();
-      case TurnDone(:final turnId, :final error) when turnId == turn?.id:
-        _finish(turn!, error);
+      case TurnDone(:final turnId, :final error, :final sessionLost)
+          when turnId == turn?.requestId:
+        if (sessionLost && turn!.resumes) {
+          // Nothing was done yet. Ask anew, with all that was said.
+          turn.chat.memories.remove(turn.memoryKey);
+          turn.requestId = randomId();
+          _ask(turn);
+          _save();
+        } else {
+          _finish(turn!, error);
+        }
       default:
         return; // From a request that already ended.
     }
@@ -629,10 +841,13 @@ class AiSession extends ChangeNotifier {
     turn.reply
       ..done = true
       ..error = error;
-    // The AI tool may have lost the conversation. Next time, start a new one
-    // that includes what was said.
-    if (error != null && turn.reply.text.isEmpty && turn.reply.edits == 0) {
-      turn.chat.sessionId = null;
+    // Its memory may be the reason. Next time, start a new one that includes
+    // what was said.
+    if (error != null &&
+        error != _stopped &&
+        turn.reply.text.isEmpty &&
+        turn.reply.edits == 0) {
+      _forget(turn.chat, turn.memoryKey);
     }
     _save(now: true);
     _turn = null;

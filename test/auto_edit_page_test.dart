@@ -7,6 +7,7 @@ import 'package:scene_bridge/client.dart';
 import 'package:scene_core/scene_core.dart';
 import 'package:single_scene/ai/ai_session.dart';
 import 'package:single_scene/ai/ai_settings_page.dart';
+import 'package:single_scene/ai/attachment.dart';
 import 'package:single_scene/ai/auto_edit_page.dart';
 import 'package:single_scene/ai/background.dart';
 import 'package:single_scene/ai/chat.dart';
@@ -33,7 +34,7 @@ class _Ai extends AiSession {
   String? working;
 
   @override
-  bool get paired => true;
+  bool paired = true;
   @override
   bool connected = true;
   @override
@@ -44,11 +45,15 @@ class _Ai extends AiSession {
   @override
   String? get busyProjectId => working;
   @override
-  Map<String, AiTool> get providers => const {
+  bool get busy => working != null;
+  String? problem;
+  @override
+  Map<String, AiTool> get providers => {
     'claude': AiTool(
       id: 'claude',
       label: 'Claude Code',
-      models: [
+      problem: problem,
+      models: const [
         AiModel('haiku', 'Haiku', efforts: ['low', 'xhigh']),
         AiModel('opus', 'Opus', efforts: ['low', 'xhigh']),
       ],
@@ -69,10 +74,9 @@ class _Ai extends AiSession {
     EditorController controller,
     Chat chat,
     String text, {
-    required String provider,
     required bool useCopy,
     List<EditInstruction> instructions = const [],
-    List<MediaItem> references = const [],
+    List<Attachment> attachments = const [],
   }) => sent.add((text, instructions));
 
   void change(VoidCallback what) {
@@ -84,15 +88,33 @@ class _Ai extends AiSession {
 class _NoChats extends ChatStore {
   _NoChats(super.projects);
   @override
-  Future<List<Chat>> list(String projectId) async => [];
+  Future<List<Chat>> list(String projectId) async => [
+    if (projectId == 'with chats')
+      for (final name in ['First', 'Second'])
+        Chat(
+          id: name,
+          updated: DateTime(2026),
+          messages: [
+            ChatMessage(fromUser: true, turnId: name, text: name, done: true),
+            ChatMessage(
+              fromUser: false,
+              turnId: name,
+              text: '$name **answer**',
+              done: true,
+              ai: 'Claude Code · Opus',
+            ),
+          ],
+        ),
+  ];
+  @override
+  Future<void> tidy(String projectId) async {}
 }
 
 class _Projects extends ProjectStore {
   _Projects() : super(Directory('/nowhere'));
   @override
   Future<List<ProjectSummary>> list() async => [
-    for (final id in ['a', 'b'])
-      ProjectSummary(id, 'Film $id', DateTime(2026)),
+    for (final id in ['a', 'b']) ProjectSummary(id, 'Film $id', DateTime(2026)),
   ];
 }
 
@@ -156,6 +178,33 @@ void main() {
     expect(ai.sent.single.$1, 'Short, please');
     expect(ai.sent.single.$2.map((i) => i.title), ['Travel', 'Cinematic']);
 
+    // It is clear why nothing can be sent.
+    bool canSend() =>
+        t
+            .widget<IconButton>(
+              find.ancestor(
+                of: find.byTooltip('Send'),
+                matching: find.byType(IconButton),
+              ),
+            )
+            .onPressed !=
+        null;
+    expect(canSend(), isTrue);
+    ai.change(() => ai.working = 'other');
+    await t.pumpAndSettle();
+    expect(
+      find.text('The AI is still working in another project'),
+      findsOneWidget,
+    );
+    expect(canSend(), isFalse);
+    ai.change(() {
+      ai.working = null;
+      ai.problem = 'Claude Code is not signed in';
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Claude Code is not signed in'), findsOneWidget);
+    expect(canSend(), isFalse);
+
     ai.change(() => ai.connected = false);
     await t.pumpAndSettle();
     expect(find.text('Your computer does not answer'), findsOneWidget);
@@ -163,7 +212,51 @@ void main() {
     c.dispose();
   });
 
+  testWidgets('chats can be read without a computer', (t) async {
+    ai.paired = false;
+    final c = EditorController(
+      Project(
+        id: 'with chats',
+        name: 'P',
+        timelines: [
+          Timeline(
+            id: 't',
+            name: 'Main',
+            width: 1080,
+            height: 1920,
+            frameRate: const FrameRate(30),
+            tracks: [Track(id: 'v', kind: TrackKind.video)],
+          ),
+        ],
+      ),
+      _Projects(),
+      MediaEngine(),
+    );
+    await show(t, AutoEditPage(session: ai, controller: c));
+    await t.pumpAndSettle();
+    expect(find.text('First answer'), findsOneWidget);
+    expect(find.text('Claude Code · Opus'), findsOneWidget);
+    expect(find.text('Connect to your computer'), findsOneWidget);
+    expect(find.byTooltip('Send'), findsNothing);
+
+    // Deleting another chat stays in this one.
+    await t.tap(find.byTooltip('Earlier chats'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Second'));
+    await t.pumpAndSettle();
+    expect(find.text('Second answer'), findsOneWidget);
+    await t.tap(find.byTooltip('Earlier chats'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Delete chat').first);
+    await t.pumpAndSettle();
+    expect(find.text('Second answer'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    c.dispose();
+  });
+
   testWidgets('the settings choose model and effort', (t) async {
+    t.view.physicalSize = const Size(1200, 3000);
+    addTearDown(t.view.reset);
     await show(t, AiSettingsPage(session: ai));
     expect(find.text('Studio'), findsOneWidget);
     await t.tap(find.text('Opus'));

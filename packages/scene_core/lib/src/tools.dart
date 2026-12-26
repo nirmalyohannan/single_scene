@@ -99,10 +99,11 @@ class ToolHost {
     _tool(
       transcript,
       'Read what is said, as [seconds, word] pairs. Give mediaId for original '
-      'footage or timelineId for the edited result. Can take a while. Not '
-      'every phone has a speech model.',
+      'footage, timelineId for the edited result, or attachmentId for an '
+      'attached file. Can take a while. Not every phone has a speech model.',
       {
         ..._source,
+        'attachmentId': {'type': 'string', 'description': 'Or an attachment'},
         'language': {
           'type': 'string',
           'description': 'Such as en-IN. Default: the first one the phone has',
@@ -110,13 +111,23 @@ class ToolHost {
       },
     ),
     _tool(
-      viewReference,
-      'Look at a photo or video that the user attached as an example of what '
-      'they want. It is not part of the project. A video comes as one picture '
-      'with many small frames, each with its time in seconds. Look closer by '
-      'giving a shorter part.',
+      openAttachment,
+      'See or read a file that the user attached. Photos and pages of a PDF '
+      'come as pictures, a video as one picture with many small frames, each '
+      'with its time in seconds, and documents as text. Long files come in '
+      'parts: the answer says how to get the next one.',
       {
-        'referenceId': {'type': 'string'},
+        'attachmentId': {'type': 'string'},
+        'page': {
+          'type': 'integer',
+          'minimum': 1,
+          'description': 'First page of a PDF to show. Default 1',
+        },
+        'fromCharacter': {
+          'type': 'integer',
+          'minimum': 0,
+          'description': 'Where to go on in a long text',
+        },
         'fromSeconds': {'type': 'number', 'minimum': 0},
         'toSeconds': {'type': 'number', 'description': 'Default: the end'},
         'count': {
@@ -126,7 +137,17 @@ class ToolHost {
           'description': 'How many frames of a video. Default 16',
         },
       },
-      required: ['referenceId'],
+      required: ['attachmentId'],
+    ),
+    _tool(
+      attachmentToProject,
+      'Put an attached video, photo, sound, .cube look or font in the '
+      'project, so that edits can use it. It does not appear on a timeline by '
+      'itself. Returns its id as mediaId, lutId or fontId.',
+      {
+        'attachmentId': {'type': 'string'},
+      },
+      required: ['attachmentId'],
     ),
     _tool(
       addSoundEffect,
@@ -156,7 +177,8 @@ class ToolHost {
   static const contactSheet = 'contact_sheet';
   static const viewFrames = 'view_frames';
   static const transcript = 'get_transcript';
-  static const viewReference = 'view_reference';
+  static const openAttachment = 'open_attachment';
+  static const attachmentToProject = 'attachment_to_project';
   static const addSoundEffect = 'sound_effect_add';
   static const soundEffects = [
     'whoosh', 'swish', 'pop', 'click', 'ding', 'success', //

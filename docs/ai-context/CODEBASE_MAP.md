@@ -63,10 +63,14 @@
 | Sound effects placed by the AI | `packages/scene_core/lib/src/tools.dart`, `lib/editor/editor_controller.dart` | `ToolHost.effectToAdd()`, `placeEffect()` |
 | What the AI sees and hears | `packages/scene_core/lib/src/tools.dart`, `lib/ai/ai_session.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Stills.kt` | `ToolHost.sheetToView()`, `contactSheetOf()`, `stillsOf()` |
 | AI requests, pairing, copies | `lib/ai/ai_session.dart` | `AiSession` |
-| Auto Edit screen, references, history | `lib/ai/auto_edit_page.dart`, `lib/ai/chat.dart` | `AutoEditPage`, `ChatStore` |
+| Auto Edit screen, history | `lib/ai/auto_edit_page.dart`, `lib/ai/chat.dart` | `AutoEditPage`, `ChatStore` |
+| Going on with another AI | `lib/ai/ai_session.dart`, `lib/ai/chat.dart` | `AiSession._ask()`, `AiMemory` |
+| Files in a chat | `lib/ai/attachment.dart`, `lib/ai/ai_session.dart`, `lib/editor/editor_controller.dart` | `Attachment`, `_openAttachment()`, `useAttachment()` |
+| Reading PDF and office files | `android/app/src/main/kotlin/com/example/single_scene/engine/PdfPages.kt`, `android/app/src/main/kotlin/com/example/single_scene/engine/DocumentText.kt` | `PdfPages`, `DocumentText` |
+| Picking files | `android/app/src/main/kotlin/com/example/single_scene/MainActivity.kt`, `android/app/src/main/kotlin/com/example/single_scene/PickedFiles.kt` | `pickFiles()`, `PickedFiles` |
 | Ready-made instructions | `lib/ai/edit_instructions.dart`, `lib/ai/instructions_sheet.dart` | `editInstructions`, `InstructionsSheet` |
 | Choosing computer, AI, model, effort | `lib/ai/ai_settings_page.dart`, `packages/scene_bridge/lib/src/ai_tool.dart` | `AiSettingsPage`, `AiTool`, `AiModel` |
-| Deleting old AI conversations on the Mac | `packages/scene_bridge/lib/src/sessions.dart`, `packages/scene_bridge/lib/src/bridge.dart` | `Sessions`, `sessionLife`, `AgentProvider.forget()` |
+| Deleting old AI conversations on the Mac | `packages/scene_bridge/lib/src/sessions.dart`, `packages/scene_bridge/lib/src/bridge.dart` | `Sessions`, `sessionLife`, `AgentProvider.forget()`, `tidy()` |
 | App kept alive for the AI | `android/app/src/main/kotlin/com/example/single_scene/AiService.kt`, `android/app/src/main/kotlin/com/example/single_scene/BackgroundChannel.kt` | `AiService`, `BackgroundChannel` |
 | Export in the background | `android/app/src/main/kotlin/com/example/single_scene/ExportService.kt` | `ExportService` |
 | Android permissions and services | `android/app/src/main/AndroidManifest.xml` | |

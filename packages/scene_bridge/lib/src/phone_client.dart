@@ -122,9 +122,13 @@ class TurnTool extends BridgeEvent {
 }
 
 class TurnDone extends BridgeEvent {
-  TurnDone(this.turnId, this.error);
+  TurnDone(this.turnId, this.error, {this.sessionLost = false});
   final String turnId;
   final String? error;
+
+  /// Whether it failed only because the computer no longer has the
+  /// conversation. Nothing was done then.
+  final bool sessionLost;
 }
 
 /// Runs a tool on the project and returns MCP content, or throws.
@@ -298,7 +302,13 @@ class PhoneClient {
             _emit(TurnSession(turn, m['id'] as String));
           case 'done':
             _waiting.remove(turn);
-            _emit(TurnDone(turn, m['error'] as String?));
+            _emit(
+              TurnDone(
+                turn,
+                m['error'] as String?,
+                sessionLost: m['lost'] == true,
+              ),
+            );
         }
     }
   }

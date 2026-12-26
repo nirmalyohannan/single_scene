@@ -23,6 +23,8 @@ Future<void> main(List<String> args) async {
   );
   phone.client.start();
   String? session;
+  var lost = false;
+  String? model;
 
   Future<String> ask(String turn, String text) async {
     final reply = StringBuffer();
@@ -35,7 +37,8 @@ Future<void> main(List<String> args) async {
           session = sessionId;
         case TurnTool(:final name, :final ok):
           stdout.writeln('  tool $name ${ok ? 'ok' : 'FAILED'}');
-        case TurnDone(:final error):
+        case TurnDone(:final error, :final sessionLost):
+          lost = sessionLost;
           if (error != null) stdout.writeln('  ERROR $error');
           done.complete();
         case BridgeStatus():
@@ -47,7 +50,7 @@ Future<void> main(List<String> args) async {
       provider: id,
       text: text,
       sessionId: session,
-      model: id == 'claude' ? 'haiku' : null,
+      model: model,
       effort: 'low',
     );
     await done.future.timeout(const Duration(seconds: 80));
@@ -55,6 +58,15 @@ Future<void> main(List<String> args) async {
     stdout.writeln('  ${watch.elapsed.inSeconds}s reply: $reply');
     return '$reply';
   }
+
+  final tools = phone.client.events
+      .where((e) => e is BridgeStatus && (e.providers[id]?.ready ?? false))
+      .cast<BridgeStatus>();
+  final tool = (await tools.first.timeout(const Duration(seconds: 40)))
+      .providers[id]!;
+  final models = tool.models.map((m) => m.id).toList();
+  stdout.writeln('  models $models problem ${tool.problem}');
+  model = id == 'claude' ? 'haiku' : models.first;
 
   var ok = true;
   void check(String what, bool passed) {
@@ -78,6 +90,7 @@ Future<void> main(List<String> args) async {
     );
     check('original untouched', p.timelines.first.tracks.first.clips.isEmpty);
 
+    model = models.firstWhere((m) => m != model); // Also with another model.
     final reply = await ask('t2', 'What is my favourite word?');
     check('conversation resumed', reply.toLowerCase().contains('pelican'));
 
@@ -96,6 +109,16 @@ Future<void> main(List<String> args) async {
     phone.client.forget(id, session!);
     await Future<void>.delayed(const Duration(seconds: 3));
     check('conversation is deleted', !await isKept());
+    final home = Platform.environment['HOME'];
+    final traces = await Process.run('find', [
+      '$home/.gemini',
+      '$home/.claude/projects',
+      '-name',
+      '*$session*',
+    ]);
+    check('no files are left: ${traces.stdout}', '${traces.stdout}'.isEmpty);
+    await ask('t4', 'Hello');
+    check('a lost conversation is reported as such', lost);
   } on TimeoutException {
     check('finished in time', false);
   }

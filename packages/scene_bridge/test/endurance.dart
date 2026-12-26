@@ -24,6 +24,8 @@ class _Clockwork implements AgentProvider {
   Future<void> forget(String sessionId, Directory workDir) async {}
 
   @override
+  Future<void> tidy(Directory workDir) async {}
+  @override
   Stream<AgentEvent> run(AgentRequest r) async* {
     final timeline = RegExp(r'\(id (\w+)\)').firstMatch(r.prompt)![1]!;
     final http = HttpClient();

@@ -28,6 +28,8 @@ class ScriptedProvider implements AgentProvider {
   Future<void> forget(String sessionId, Directory workDir) async =>
       forgotten.add(sessionId);
   @override
+  Future<void> tidy(Directory workDir) async {}
+  @override
   Stream<AgentEvent> run(AgentRequest request) {
     late final StreamController<AgentEvent> c;
     c = StreamController(
@@ -201,6 +203,65 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
     expect(provider.forgotten, ['mine', 'old']);
+  });
+
+  test("Claude Code's own list becomes models", () {
+    final models = ClaudeProvider.readModels({
+      'account': {'subscriptionType': 'x'},
+      'models': [
+        {'value': 'default', 'displayName': 'Default'},
+        {
+          'value': 'opus',
+          'displayName': 'Opus 9',
+          'supportedEffortLevels': ['low', 'max'],
+        },
+        {'value': 'old', 'displayName': 'Old', 'overflow': true},
+        {'value': 'plain', 'displayName': 'Plain'},
+      ],
+    });
+    expect(models.map((m) => (m.id, m.label, m.efforts.length)), [
+      ('opus', 'Opus 9', 2),
+      ('plain', 'Plain', 0),
+    ]);
+    expect(
+      () => ClaudeProvider.readModels({
+        'account': {'tokenSource': 'none'},
+      }),
+      throwsA(isA<AgentException>()),
+    );
+  });
+
+  test('Antigravity leaves nothing of a deleted conversation', () async {
+    final data = Directory('${dir.path}/agy');
+    final work = Directory('${dir.path}/w')..createSync();
+    for (final name in ['brain/x-1/p.jpg', 'brain/x-2/p.jpg']) {
+      File('${data.path}/$name').createSync(recursive: true);
+    }
+    File('${data.path}/annotations/x-1.pbtxt').createSync(recursive: true);
+    final log = File('${work.path}/agy.log')..createSync();
+    Future<AgyProvider> tool(String script) async {
+      final file = File('${dir.path}/fake_agy')
+        ..writeAsStringSync('#!/bin/sh\n$script\n');
+      await Process.run('chmod', ['755', file.path]);
+      return AgyProvider(command: file.path, data: data);
+    }
+
+    // It is tried again later if its command fails, unless it is gone already.
+    final broken = await tool('echo busy >&2; exit 1');
+    await expectLater(broken.forget('x-1', work), throwsA(isA<IOException>()));
+    await expectLater(broken.models(), throwsA(isA<AgentException>()));
+    final agy = await tool('echo "conversation not found" >&2; exit 1');
+    await agy.forget('../x-2', work);
+    await agy.forget('x-1', work);
+    await agy.tidy(work);
+    expect(log.existsSync(), isFalse);
+    expect(
+      data
+          .listSync(recursive: true)
+          .whereType<File>()
+          .map((f) => f.path.substring(data.path.length + 1)),
+      ['brain/x-2/p.jpg'],
+    );
   });
 
   test('forgetting deletes only that conversation of Claude Code', () async {

@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:scene_bridge/client.dart';
-import 'package:scene_core/scene_core.dart';
 
 import '../editor/editor_controller.dart';
 import '../theme.dart';
@@ -11,6 +10,7 @@ import '../widgets/choice_row.dart';
 import '../widgets/scene_icons.dart';
 import 'ai_session.dart';
 import 'ai_settings_page.dart';
+import 'attachment.dart';
 import 'chat.dart';
 import 'edit_instructions.dart';
 import 'instructions_sheet.dart';
@@ -37,7 +37,8 @@ class _AutoEditPageState extends State<AutoEditPage> {
   var _useCopy = true;
 
   // What goes along with the next request.
-  final _references = <MediaItem>[];
+  final _attachments = <Attachment>[];
+  var _adding = false;
   final _instructions = <EditInstruction>[];
   var _mayRunInBackground = true;
   var _needsSpeech = false;
@@ -50,7 +51,7 @@ class _AutoEditPageState extends State<AutoEditPage> {
   void initState() {
     super.initState();
     _s.retryNow();
-    unawaited(_load());
+    unawaited(_open());
     // The answer to Android's question arrives when the app is shown again.
     _lifecycle = AppLifecycleListener(onResume: _checkPermissions);
     unawaited(_checkPermissions());
@@ -68,10 +69,19 @@ class _AutoEditPageState extends State<AutoEditPage> {
 
   @override
   void dispose() {
-    _discard(_references);
+    _discard(_attachments);
     _lifecycle.dispose();
     _input.dispose();
     super.dispose();
+  }
+
+  Future<void> _open() async {
+    try {
+      if (_s.busyProjectId != _projectId) await _s.chats.tidy(_projectId);
+    } on FileSystemException {
+      // Tried again next time.
+    }
+    await _load();
   }
 
   Future<void> _load() async {
@@ -86,48 +96,61 @@ class _AutoEditPageState extends State<AutoEditPage> {
     if (!mounted) return;
     setState(() {
       _chats = chats;
-      _chat = chats.firstOrNull ?? _s.chats.create();
+      // Stay in the open chat, unless it was deleted.
+      final open = _chat;
+      if (open == null || (open.messages.isNotEmpty && !_isIn(chats, open))) {
+        _chat = chats.firstOrNull ?? _s.chats.create();
+      } else {
+        _chat = chats.where((c) => c.id == open.id).firstOrNull ?? open;
+      }
     });
   }
 
-  void _show(Chat chat) => setState(() {
-    _chat = chat;
-    _discard(_references);
-    _references.clear();
-  });
+  static bool _isIn(List<Chat> chats, Chat chat) =>
+      chats.any((c) => c.id == chat.id);
 
-  /// Deletes the files of references that were never sent.
-  static void _discard(List<MediaItem> references) {
-    for (final r in references) {
-      unawaited(File(r.path).delete().then((_) {}, onError: (Object _) {}));
+  void _show(Chat chat) {
+    if (chat.id == _chat?.id) return;
+    setState(() {
+      _chat = chat;
+      _discard(_attachments);
+      _attachments.clear();
+    });
+  }
+
+  /// Deletes files that were never sent.
+  static void _discard(List<Attachment> attachments) {
+    for (final a in attachments) {
+      unawaited(File(a.path).delete().then((_) {}, onError: (Object _) {}));
     }
   }
 
   Future<void> _delete(Chat chat) async {
-    if (chat.id == _chat?.id) _references.clear();
+    if (chat.id == _chat?.id) _attachments.clear();
     await _s.deleteChat(_projectId, chat);
     await _load();
   }
 
   void _send(String text) {
-    final provider = _s.provider;
-    if (provider == null || (text.isEmpty && _instructions.isEmpty)) return;
+    if (_adding ||
+        (text.isEmpty && _instructions.isEmpty && _attachments.isEmpty)) {
+      return;
+    }
     final chat = _chat!;
     _s.send(
       widget.controller,
       chat,
       text,
-      provider: provider.id,
       useCopy: _useCopy,
       instructions: [..._instructions],
-      references: [..._references],
+      attachments: [..._attachments],
     );
     // For example if the copy could not be made.
     if (_s.busyChatId != chat.id) return;
     _input.clear();
     _instructions.clear();
-    _references.clear();
-    if (!_chats!.contains(chat)) _chats!.insert(0, chat);
+    _attachments.clear();
+    if (!_isIn(_chats!, chat)) _chats!.insert(0, chat);
   }
 
   @override
@@ -159,29 +182,17 @@ class _AutoEditPageState extends State<AutoEditPage> {
           ],
         ),
         endDrawer: _history(context),
-        body: !_s.paired
-            ? Center(
-                child: FilledButton(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => PairPage(session: _s),
-                    ),
-                  ),
-                  child: const Text('Connect to your computer'),
-                ),
-              )
-            : chat == null
+        body: chat == null
             ? const Center(child: CircularProgressIndicator())
             : Column(
                 children: [
-                  if (!_mayRunInBackground)
+                  if (_s.paired && !_mayRunInBackground)
                     _notice(
                       SceneIcons.battery,
                       'Your phone may pause the AI when the screen is off',
                       _s.askToRunInBackground,
                     ),
-                  if (_needsSpeech)
+                  if (_s.paired && _needsSpeech)
                     _notice(
                       SceneIcons.hearing,
                       'To know what is said in your videos, the AI needs the '
@@ -189,7 +200,12 @@ class _AutoEditPageState extends State<AutoEditPage> {
                       widget.controller.askToReadSpeech,
                     ),
                   Expanded(child: _messages(chat)),
-                  SafeArea(top: false, child: _composer(context, chat)),
+                  SafeArea(
+                    top: false,
+                    child: _s.paired
+                        ? _composer(context, chat)
+                        : _connect(context),
+                  ),
                 ],
               ),
       );
@@ -209,6 +225,18 @@ class _AutoEditPageState extends State<AutoEditPage> {
         ),
       );
 
+  /// Without a computer, chats can still be read.
+  Widget _connect(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(16),
+    child: FilledButton(
+      onPressed: () => Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => PairPage(session: _s)),
+      ),
+      child: const Text('Connect to your computer'),
+    ),
+  );
+
   Widget _messages(Chat chat) {
     if (chat.messages.isEmpty) {
       return const Center(
@@ -216,8 +244,8 @@ class _AutoEditPageState extends State<AutoEditPage> {
           padding: EdgeInsets.all(32),
           child: Text(
             'Ask for an edit, such as “split at the playhead and speed up the '
-            'second half”. With the plus button you can add photos and videos '
-            'to show what you want, and ready-made instructions.',
+            'second half”. With the plus button you can add files and '
+            'ready-made instructions.',
             textAlign: TextAlign.center,
           ),
         ),
@@ -230,23 +258,28 @@ class _AutoEditPageState extends State<AutoEditPage> {
       itemBuilder: (context, i) => _Message(
         message: chat.messages[chat.messages.length - 1 - i],
         running: _s.busyChatId == chat.id && i == 0,
-        desktop: chat.provider == desktopProvider,
+        desktop: _s.runsOnDesktop,
         controller: widget.controller,
-        references: chat.references,
+        attachments: chat.attachments,
       ),
     );
   }
 
-  Future<void> _addReferences() async {
+  Future<void> _addFiles() async {
     final chat = _chat!;
-    final picked = await widget.controller.pickReferences(
-      (file, name) => _s.chats.keepReference(_projectId, chat.id, file, name),
+    setState(() => _adding = true);
+    final picked = await widget.controller.pickAttachments(
+      (file, name) => _s.chats.keepAttachment(_projectId, chat.id, file, name),
     );
-    if (mounted && _chat == chat) {
-      setState(() => _references.addAll(picked));
-    } else {
-      _discard(picked);
-    }
+    if (!mounted) return _discard(picked);
+    setState(() {
+      _adding = false;
+      if (_chat?.id == chat.id) {
+        _attachments.addAll(picked);
+      } else {
+        _discard(picked);
+      }
+    });
   }
 
   Future<void> _addInstructions() async {
@@ -265,18 +298,11 @@ class _AutoEditPageState extends State<AutoEditPage> {
     ),
   );
 
-  String _aiName(AiTool tool) {
-    final (:model, :effort) = _s.choiceFor(tool);
-    return [
-      tool.label,
-      ?tool.models.where((m) => m.id == model).firstOrNull?.label,
-      if (effort != null) effortLabel(effort),
-    ].join(' · ');
-  }
-
   Widget _composer(BuildContext context, Chat chat) {
     final runningHere = _s.busyChatId == chat.id;
     final tool = _s.provider;
+    final elsewhere = _s.busy && !runningHere;
+    final muted = Theme.of(context).textTheme.bodySmall;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
       child: Column(
@@ -298,7 +324,7 @@ class _AutoEditPageState extends State<AutoEditPage> {
               if (tool != null)
                 ActionChip(
                   avatar: const Icon(SceneIcons.ai, size: 16),
-                  label: Text(_aiName(tool)),
+                  label: Text(_s.describe(tool)),
                   onPressed: _openSettings,
                 ),
               FilterChip(
@@ -307,7 +333,32 @@ class _AutoEditPageState extends State<AutoEditPage> {
                 onSelected: (v) => setState(() => _useCopy = v),
               ),
             ]),
-          if (_references.isNotEmpty)
+          if (_s.connected)
+            if (tool == null || tool.problem != null)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(SceneIcons.info),
+                title: Text(
+                  tool?.problem ?? 'No AI is ready on your computer',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                trailing: TextButton(
+                  onPressed: _openSettings,
+                  child: const Text('Settings'),
+                ),
+              )
+            else if (elsewhere)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  _s.busyProjectId == _projectId
+                      ? 'The AI is still working in another chat'
+                      : 'The AI is still working in another project',
+                  style: muted,
+                ),
+              ),
+          if (_adding) const LinearProgressIndicator(),
+          if (_attachments.isNotEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: SizedBox(
@@ -315,13 +366,13 @@ class _AutoEditPageState extends State<AutoEditPage> {
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   children: [
-                    for (final r in _references)
-                      _Reference(
-                        item: r,
+                    for (final a in _attachments)
+                      _File(
+                        file: a,
                         controller: widget.controller,
                         onRemove: () {
-                          setState(() => _references.remove(r));
-                          _discard([r]);
+                          setState(() => _attachments.remove(a));
+                          _discard([a]);
                         },
                       ),
                   ],
@@ -347,9 +398,9 @@ class _AutoEditPageState extends State<AutoEditPage> {
                 ),
                 menuChildren: [
                   MenuItemButton(
-                    leadingIcon: const Icon(SceneIcons.media),
-                    onPressed: () => unawaited(_addReferences()),
-                    child: const Text('Photos or videos as reference'),
+                    leadingIcon: const Icon(SceneIcons.attach),
+                    onPressed: _adding ? null : () => unawaited(_addFiles()),
+                    child: const Text('Add files'),
                   ),
                   MenuItemButton(
                     leadingIcon: const Icon(SceneIcons.instructions),
@@ -368,9 +419,9 @@ class _AutoEditPageState extends State<AutoEditPage> {
                           label: const Text('Stop desktop apps'),
                         )
                       : FilledButton.icon(
-                          onPressed: _s.busy || !_s.connected
-                              ? null
-                              : () => _send('Let desktop apps edit'),
+                          onPressed: _s.canSend && !_adding
+                              ? () => _send('Let desktop apps edit')
+                              : null,
                           icon: const Icon(SceneIcons.computer),
                           label: const Text('Let desktop apps edit'),
                         ),
@@ -399,9 +450,9 @@ class _AutoEditPageState extends State<AutoEditPage> {
                   IconButton.filled(
                     style: onWhiteButton,
                     tooltip: 'Send',
-                    onPressed: _s.busy || !_s.connected
-                        ? null
-                        : () => _send(_input.text.trim()),
+                    onPressed: _s.canSend && !_adding
+                        ? () => _send(_input.text.trim())
+                        : null,
                     icon: const Icon(SceneIcons.send),
                   ),
               ],
@@ -452,7 +503,7 @@ class _Message extends StatelessWidget {
     required this.running,
     required this.desktop,
     required this.controller,
-    required this.references,
+    required this.attachments,
   });
 
   final ChatMessage message;
@@ -460,7 +511,7 @@ class _Message extends StatelessWidget {
   final bool desktop;
 
   /// All those of the chat.
-  final List<MediaItem> references;
+  final List<Attachment> attachments;
   final EditorController controller;
 
   @override
@@ -487,15 +538,15 @@ class _Message extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (m.references.isNotEmpty)
+            if (m.attachments.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Wrap(
                   runSpacing: 8,
                   children: [
-                    for (final r in references)
-                      if (m.references.contains(r.id))
-                        _Reference(item: r, controller: controller),
+                    for (final a in attachments)
+                      if (m.attachments.contains(a.id))
+                        _File(file: a, controller: controller),
                   ],
                 ),
               ),
@@ -504,7 +555,20 @@ class _Message extends StatelessWidget {
                 m.instructions.join(' · '),
                 style: const TextStyle(color: SceneColors.muted),
               ),
-            if (m.text.isNotEmpty) SelectableText(m.text.trim()),
+            if (m.ai case final ai?)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  ai,
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: SceneColors.muted),
+                ),
+              ),
+            if (m.text.isNotEmpty)
+              SelectableText(
+                // AI tools like to mark bold words, which is not shown here.
+                (m.fromUser ? m.text : m.text.replaceAll('**', '')).trim(),
+              ),
             if (error != null)
               Text(error, style: TextStyle(color: colors.error)),
             if (running)
@@ -541,50 +605,75 @@ class _Message extends StatelessWidget {
   }
 }
 
-/// A small picture of a photo or video that shows the AI what is wanted.
-class _Reference extends StatelessWidget {
-  const _Reference({
-    required this.item,
-    required this.controller,
-    this.onRemove,
-  });
-  final MediaItem item;
+/// A file in the chat: a small picture, or its name.
+class _File extends StatelessWidget {
+  const _File({required this.file, required this.controller, this.onRemove});
+  final Attachment file;
   final EditorController controller;
   final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(right: 8),
-    child: SizedBox.square(
-      dimension: 64,
+    child: SizedBox(
+      height: 64,
+      width: _hasPicture ? 64 : 168,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(10),
         child: Stack(
           fit: StackFit.expand,
           children: [
             const ColoredBox(color: SceneColors.track),
-            if (item.kind == MediaKind.image)
+            if (!_hasPicture)
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  12,
+                  8,
+                  onRemove == null ? 12 : 28,
+                  8,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      file.kind == AttachmentKind.sound
+                          ? SceneIcons.music
+                          : SceneIcons.file,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        file.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else if (file.kind == AttachmentKind.photo)
               Image.file(
-                File(item.path),
+                File(file.path),
                 fit: BoxFit.cover,
                 cacheHeight: 192,
-                semanticLabel: item.name,
+                semanticLabel: file.name,
                 errorBuilder: (_, _, _) => const SizedBox(),
               )
             else
               FutureBuilder(
-                future: controller.thumbnail(item, 0),
+                future: controller.thumbnail(file.media!, 0),
                 builder: (_, picture) => switch (picture.data) {
                   null => const SizedBox(),
                   final data => Image.memory(
                     data,
                     fit: BoxFit.cover,
                     gaplessPlayback: true,
-                    semanticLabel: item.name,
+                    semanticLabel: file.name,
                   ),
                 },
               ),
-            if (item.kind == MediaKind.video)
+            if (file.kind == AttachmentKind.video)
               const Align(
                 alignment: Alignment.bottomLeft,
                 child: Padding(
@@ -596,7 +685,7 @@ class _Reference extends StatelessWidget {
               Align(
                 alignment: Alignment.topRight,
                 child: Semantics(
-                  label: 'Remove ${item.name}',
+                  label: 'Remove ${file.name}',
                   button: true,
                   child: GestureDetector(
                     onTap: onRemove,
@@ -617,4 +706,7 @@ class _Reference extends StatelessWidget {
       ),
     ),
   );
+
+  bool get _hasPicture =>
+      file.kind == AttachmentKind.photo || file.kind == AttachmentKind.video;
 }

@@ -1,7 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:scene_bridge/client.dart' show desktopProvider, sessionLife;
 import 'package:scene_core/scene_core.dart';
+
+import 'attachment.dart';
 
 class ChatMessage {
   ChatMessage({
@@ -12,7 +15,8 @@ class ChatMessage {
     this.done = false,
     this.error,
     this.instructions = const [],
-    this.references = const [],
+    this.attachments = const [],
+    this.ai,
   });
 
   final bool fromUser;
@@ -25,8 +29,11 @@ class ChatMessage {
   /// Titles of the ready-made instructions sent with it.
   final List<String> instructions;
 
-  /// Ids of the references sent with it.
-  final List<String> references;
+  /// Ids of the files sent with it.
+  final List<String> attachments;
+
+  /// Which AI gave this answer, for the user.
+  final String? ai;
   bool done;
   String? error;
 
@@ -38,7 +45,8 @@ class ChatMessage {
     'done': done,
     if (error != null) 'error': error,
     if (instructions.isNotEmpty) 'instructions': instructions,
-    if (references.isNotEmpty) 'references': references,
+    if (attachments.isNotEmpty) 'attachments': attachments,
+    'ai': ?ai,
   };
 
   factory ChatMessage.fromJson(Map<String, Object?> j) => ChatMessage(
@@ -49,55 +57,85 @@ class ChatMessage {
     done: j['done'] as bool,
     error: j['error'] as String?,
     instructions: (j['instructions'] as List? ?? const []).cast(),
-    references: (j['references'] as List? ?? const []).cast(),
+    attachments: ((j['attachments'] ?? j['references']) as List? ?? const [])
+        .cast(),
+    ai: j['ai'] as String?,
   );
 }
 
+/// What one AI tool on one computer remembers of a chat.
+class AiMemory {
+  const AiMemory(this.sessionId, {required this.seen, required this.used});
+
+  /// The AI tool's own id for the conversation.
+  final String sessionId;
+
+  /// How many messages of the chat it knows. Those after it were answered by
+  /// another AI.
+  final int seen;
+  final DateTime used;
+
+  /// A day earlier than the computer deletes it.
+  bool get isOld =>
+      DateTime.now().difference(used) > sessionLife - const Duration(days: 1);
+}
+
 /// One conversation about a project.
+///
+/// The app keeps all of it. AI tools have their own memory of the parts that
+/// they answered, and are told the rest when they go on.
 class Chat {
   Chat({
     required this.id,
     required this.updated,
-    this.provider,
-    this.sessionId,
-    this.computer,
+    Map<(String, String), AiMemory>? memories,
     Set<String>? timelineIds,
     List<ChatMessage>? messages,
-    List<MediaItem>? references,
-  }) : references = references ?? [],
+    List<Attachment>? attachments,
+  }) : memories = memories ?? {},
+       attachments = attachments ?? [],
        timelineIds = timelineIds ?? {},
        messages = messages ?? [];
 
   final String id;
   DateTime updated;
-  String? provider;
 
-  /// The AI tool's own id for this conversation. Null if it must start anew.
-  String? sessionId;
+  /// By computer (its certificate) and AI tool.
+  final Map<(String, String), AiMemory> memories;
 
-  /// The computer that keeps it, by its certificate.
-  String? computer;
-
-  /// Photos and videos that the user attached as examples.
-  final List<MediaItem> references;
+  /// All files sent with its messages.
+  final List<Attachment> attachments;
 
   /// Copies made for this chat, which the AI may keep editing.
   final Set<String> timelineIds;
   final List<ChatMessage> messages;
 
-  String get title => switch (messages.firstOrNull) {
-    null => 'New chat',
-    ChatMessage(text: '', :final instructions) => instructions.join(', '),
-    ChatMessage(:final text) => text,
-  };
+  String get title {
+    final first = messages.firstOrNull;
+    if (first == null) return 'New chat';
+    if (first.text.isNotEmpty) return first.text;
+    if (first.instructions.isNotEmpty) return first.instructions.join(', ');
+    return [
+      for (final a in attachments)
+        if (first.attachments.contains(a.id)) a.name,
+    ].join(', ');
+  }
 
   Map<String, Object?> toJson() => {
     'id': id,
     'updated': updated.toIso8601String(),
-    'provider': provider,
-    'sessionId': sessionId,
-    'computer': computer,
-    'references': [for (final r in references) r.toJson()],
+    'memories': [
+      for (final MapEntry(key: (computer, provider), value: m)
+          in memories.entries)
+        {
+          'computer': computer,
+          'provider': provider,
+          'sessionId': m.sessionId,
+          'seen': m.seen,
+          'used': m.used.toIso8601String(),
+        },
+    ],
+    'attachments': [for (final a in attachments) a.toJson()],
     'timelineIds': [...timelineIds],
     'messages': [for (final m in messages) m.toJson()],
   };
@@ -105,12 +143,34 @@ class Chat {
   factory Chat.fromJson(Map<String, Object?> j) => Chat(
     id: j['id'] as String,
     updated: DateTime.parse(j['updated'] as String),
-    provider: j['provider'] as String?,
-    sessionId: j['sessionId'] as String?,
-    computer: j['computer'] as String?,
-    references: [
+    memories: {
+      for (final m in j['memories'] as List? ?? const [])
+        (m['computer'] as String, m['provider'] as String): AiMemory(
+          m['sessionId'] as String,
+          seen: m['seen'] as int,
+          used: DateTime.parse(m['used'] as String),
+        ),
+      // From before a chat could go on with several AIs.
+      if (j
+          case {
+            'computer': final String computer,
+            'provider': final String provider,
+            'sessionId': final String id,
+          }
+          when provider != desktopProvider)
+        (computer, provider): AiMemory(
+          id,
+          seen: (j['messages'] as List).length,
+          used: DateTime.parse(j['updated'] as String),
+        ),
+    },
+    attachments: [
+      for (final a in j['attachments'] as List? ?? const [])
+        Attachment.fromJson((a as Map).cast<String, Object?>()),
       for (final r in j['references'] as List? ?? const [])
-        MediaItem.fromJson((r as Map).cast<String, Object?>()),
+        Attachment.ofMedia(
+          MediaItem.fromJson((r as Map).cast<String, Object?>()),
+        ),
     ],
     timelineIds: {...(j['timelineIds'] as List).cast<String>()},
     messages: [
@@ -147,6 +207,34 @@ class ChatStore {
     return chats..sort((a, b) => b.updated.compareTo(a.updated));
   }
 
+  /// Deletes files that were picked but never sent, which stay when the app is
+  /// ended. Only for when nothing is being written in this project.
+  Future<void> tidy(String projectId) async {
+    final folder = _folder(projectId);
+    if (!folder.existsSync()) return;
+    await for (final item in folder.list()) {
+      if (item is! Directory) continue;
+      final Set<String> sent;
+      try {
+        final chat = File('${item.path}.json');
+        sent = !chat.existsSync()
+            ? const {}
+            : {
+                for (final a in Chat.fromJson(
+                  (jsonDecode(await chat.readAsString()) as Map).cast(),
+                ).attachments)
+                  a.path.split('/').last,
+              };
+      } on Object {
+        continue; // A damaged chat keeps its files.
+      }
+      await for (final file in item.list()) {
+        if (!sent.contains(file.path.split('/').last)) await file.delete();
+      }
+      if (sent.isEmpty) await item.delete(recursive: true);
+    }
+  }
+
   Future<void> save(String projectId, Chat chat) async {
     final folder = await _folder(projectId).create(recursive: true);
     final text = jsonEncode(chat.toJson());
@@ -163,7 +251,7 @@ class ChatStore {
   }
 
   /// Moves a picked file into the chat's folder. Returns its new path.
-  Future<String> keepReference(
+  Future<String> keepAttachment(
     String projectId,
     String chatId,
     File file,

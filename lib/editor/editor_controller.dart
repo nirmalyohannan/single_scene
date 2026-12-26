@@ -6,10 +6,11 @@ import 'dart:math';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
+import 'package:image_picker/image_picker.dart' hide PickedFile;
 import 'package:scene_core/scene_core.dart';
 
 import '../data/project_store.dart';
+import '../ai/attachment.dart';
 import '../engine/media_engine.dart';
 import '../grading/auto_grade.dart';
 import '../grading/looks.dart';
@@ -57,30 +58,50 @@ class EditorController extends ChangeNotifier {
       ? project
       : Project(id: '', name: '', media: [reference], timelines: const []);
 
-  /// Lets the user pick examples for the AI. [keep] moves a file to a lasting
+  /// Lets the user pick files for the AI. [keep] moves a file to a lasting
   /// place and returns its path.
-  Future<List<MediaItem>> pickReferences(
+  Future<List<Attachment>> pickAttachments(
     Future<String> Function(File file, String name) keep,
   ) async {
-    final found = <MediaItem>[];
+    final found = <Attachment>[];
+    final failed = <String>[];
     try {
-      for (final file in await ImagePicker().pickMultipleMedia()) {
-        final facts = await _engine.probe(file.path);
-        if (facts == null) {
-          _report('Could not read ${file.name}');
+      for (final PickedFile(:name, :path) in await _engine.pickFiles()) {
+        if (path == null) {
+          failed.add(name);
           continue;
         }
+        final facts = await _engine.probe(path);
+        final file = File(path);
+        final size = await file.length();
+        var kind = facts != null
+            ? Attachment.kindOf(facts.kind)
+            : await Attachment.kindOfFile(file);
+        final kept = await keep(file, name);
+        if (!await _canRead(kind, kept)) kind = AttachmentKind.other;
+        final id = randomId();
         found.add(
-          MediaItem(
-            id: randomId(),
-            kind: facts.kind,
-            path: await keep(File(file.path), file.name),
-            name: file.name,
-            duration: facts.kind == MediaKind.image ? 0 : facts.duration,
-            width: facts.width,
-            height: facts.height,
-            hasAudio: facts.hasAudio,
-            isHdr: facts.isHdr,
+          Attachment(
+            id: id,
+            name: name,
+            path: kept,
+            kind: kind,
+            size: size,
+            media: facts == null
+                ? null
+                : MediaItem(
+                    id: id,
+                    kind: facts.kind,
+                    path: kept,
+                    name: name,
+                    duration: facts.kind == MediaKind.image
+                        ? 0
+                        : facts.duration,
+                    width: facts.width,
+                    height: facts.height,
+                    hasAudio: facts.hasAudio,
+                    isHdr: facts.isHdr,
+                  ),
           ),
         );
       }
@@ -89,13 +110,122 @@ class EditorController extends ChangeNotifier {
     } on FileSystemException catch (e) {
       _report('Could not save: ${e.osError?.message ?? e.message}');
     }
+    final unknown = [
+      for (final a in found)
+        if (a.kind == AttachmentKind.other) a.name,
+    ];
+    if (failed.isNotEmpty) {
+      _report('Could not read ${failed.join(', ')}');
+    } else if (unknown.isNotEmpty) {
+      _report(
+        'The AI cannot look inside ${unknown.join(', ')}. It only gets the '
+        'name and size',
+      );
+    }
     return found;
+  }
+
+  /// Whether a document opens, which its first bytes do not tell.
+  Future<bool> _canRead(AttachmentKind kind, String path) async {
+    try {
+      return switch (kind) {
+        AttachmentKind.pdf =>
+          (await _engine.pdfPages(path, count: 0)).count > 0,
+        AttachmentKind.document => await _engine.documentText(path) != null,
+        _ => true,
+      };
+    } on PlatformException {
+      return false; // Damaged, or it has a password.
+    }
+  }
+
+  /// Pages of an attached PDF as pictures, and how many it has.
+  Future<({int count, List<Uint8List> pictures})> pagesOf(
+    Attachment pdf, {
+    required int first,
+    required int count,
+  }) => _engine.pdfPages(pdf.path, first: first, count: count);
+
+  Future<String> textIn(Attachment a) async => a.kind == AttachmentKind.document
+      ? await _engine.documentText(a.path) ?? ''
+      : await a.readText();
+
+  /// Copies an attached file into the project, for the AI. Returns the name of
+  /// its kind of id, and the id.
+  Future<(String, String)> useAttachment(
+    Attachment a, {
+    required String group,
+  }) async {
+    final title = a.name.replaceAll(RegExp(r'\.\w{1,5}$'), '').trim();
+    final ending = a.name.split('.').last.toLowerCase();
+    Future<String> add(String command, Map<String, Object?> args) async {
+      final path = await _store.importFile(
+        project.id,
+        File(a.path),
+        a.name,
+        keepSource: true,
+      );
+      return editor
+          .apply(
+            [
+              CommandCall(command, {...args, 'path': path}),
+            ],
+            group: group,
+            label: 'AI edit',
+          )
+          .createdIds
+          .single;
+    }
+
+    if (a.media case final media?) {
+      final known = project.media
+          .where(
+            (m) =>
+                m.name == a.name &&
+                m.kind == media.kind &&
+                m.duration == media.duration &&
+                m.width == media.width &&
+                m.height == media.height,
+          )
+          .firstOrNull;
+      if (known != null) return ('mediaId', known.id);
+      return (
+        'mediaId',
+        await add('media_add', {
+          'kind': media.kind.name,
+          'name': a.name,
+          if (media.kind != MediaKind.image) 'durationTicks': media.duration,
+          'width': media.width,
+          'height': media.height,
+          'hasAudio': media.hasAudio,
+          if (media.isHdr) 'isHdr': true,
+        }),
+      );
+    }
+    try {
+      switch (ending) {
+        case 'cube':
+          await _engine.checkLut(a.path);
+          final name = title.isEmpty ? 'LUT' : title;
+          return ('lutId', await add('lut_add', {'name': name}));
+        case 'ttf' || 'otf' || 'ttc':
+          await _engine.checkFont(a.path);
+          final name = title.isEmpty ? 'Font' : title;
+          return ('fontId', await add('font_add', {'name': name}));
+      }
+    } on PlatformException catch (e) {
+      throw EditException('It cannot be used: ${e.message}');
+    }
+    throw const EditException(
+      'Only videos, photos, sounds, .cube looks and fonts can be in a project',
+    );
   }
 
   /// The words said on a timeline, each with its start in ticks.
   Future<List<(int, String)>> wordsOf(
     Timeline timeline, {
     String? language,
+    MediaItem? reference,
   }) async {
     final known = await _engine.speechLanguages();
     if (known.isEmpty) {
@@ -104,7 +234,7 @@ class EditorController extends ChangeNotifier {
     if (language != null && !known.contains(language)) {
       throw EditException('The phone only knows ${known.join(', ')}');
     }
-    final scene = sceneOf(project, timeline);
+    final scene = sceneOf(_shownWith(reference), timeline);
     if ((scene['audioClips']! as List).isEmpty) return const [];
     if (!await _engine.mayReadSpeech()) {
       throw const EditException(
@@ -1363,7 +1493,13 @@ class EditorController extends ChangeNotifier {
   // Media
 
   /// Adds videos and photos from the gallery.
-  Future<void> importMedia() => _import(ImagePicker().pickMultipleMedia);
+  Future<void> importMedia() => _import(_pickMedia);
+
+  static Future<List<PickedFile>> _pickMedia() async =>
+      _picked(await ImagePicker().pickMultipleMedia());
+  static List<PickedFile> _picked(List<XFile> files) => [
+    for (final f in files) PickedFile(f.name, path: f.path),
+  ];
 
   /// Opens the phone's whole camera app, with its log, HDR and lenses. The
   /// small camera that apps can borrow records only 640 by 480 on some phones.
@@ -1392,7 +1528,7 @@ class EditorController extends ChangeNotifier {
     try {
       final lost = await ImagePicker().retrieveLostData();
       if (lost.files case final files? when files.isNotEmpty && !_disposed) {
-        await _import(() async => files);
+        await _import(() async => _picked(files));
       }
     } on Object {
       // Only Android has this.
@@ -1414,14 +1550,10 @@ class EditorController extends ChangeNotifier {
 
   /// Adds videos, photos and audio from the file browser.
   Future<void> importFiles() => _import(
-    () => openFiles(
-      acceptedTypeGroups: const [
-        XTypeGroup(mimeTypes: ['video/*', 'image/*', 'audio/*']),
-      ],
-    ),
+    () => _engine.pickFiles(types: const ['video/*', 'image/*', 'audio/*']),
   );
 
-  Future<void> _import(Future<List<XFile>> Function() pick) async {
+  Future<void> _import(Future<List<PickedFile>> Function() pick) async {
     if (_importing) return;
     _importing = true;
     notifyListeners();
@@ -1442,14 +1574,16 @@ class EditorController extends ChangeNotifier {
     }
   }
 
-  Future<bool> _importOne(XFile file) async {
-    final facts = await _engine.probe(file.path);
-    if (facts == null || _disposed) return false;
-    final path = await _store.importFile(
-      project.id,
-      File(file.path),
-      file.name,
-    );
+  Future<bool> _importOne(PickedFile file) async {
+    final picked = file.path;
+    if (picked == null) return false;
+    final facts = await _engine.probe(picked);
+    if (facts == null || _disposed) {
+      // Only a copy of the user's file.
+      await File(picked).delete().then<void>((_) {}, onError: (Object _) {});
+      return false;
+    }
+    final path = await _store.importFile(project.id, File(picked), file.name);
     return _addMedia(facts, path, file.name, position.value);
   }
 

@@ -122,10 +122,11 @@ Edits has only "Add version" in the project menu (S).
 - [x] P6 AI can see and hear: contact sheets of clips and timelines, rendered frames, transcript, beats. Without scopes: it judges colour from the pictures
 - [x] P6 AI edits a cloned timeline by default; one undo reverts a whole turn
 - [x] P6 Foreground service with notification, progress and Stop
-- [x] P6 Photos and videos as references, and ready-made instructions by category
+- [x] P6 Any file in a chat, which the AI can open or use in the project, and ready-made instructions by category
+- [x] P6 Changing AI or model within a chat, and back, without losing what was said
 - [x] P6 Settings: computer, AI, model and effort
 - [x] P6 Moving border and badge on the timeline and project the AI works on
-- [x] P6 No leftovers: conversations on the Mac are deleted with the chat or after 30 days
+- [x] P6 No leftovers: conversations on the Mac are deleted with the chat or after 30 days, logs daily
 - [ ] P6 Internet access away from home
 
 ## Left out on purpose

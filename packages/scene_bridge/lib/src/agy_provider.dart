@@ -7,10 +7,13 @@ import 'provider.dart';
 
 /// Runs the user's Antigravity CLI through the Agent Client Protocol.
 class AgyProvider implements AgentProvider {
-  AgyProvider({this.command = 'agy', this.args = const ['acp']});
+  AgyProvider({this.command = 'agy', Directory? data})
+    : _data =
+          data ??
+          Directory('${Platform.environment['HOME']}/.gemini/antigravity-cli');
 
   final String command;
-  final List<String> args;
+  final Directory _data;
 
   @override
   String get id => 'agy';
@@ -22,7 +25,14 @@ class AgyProvider implements AgentProvider {
   @override
   Future<List<AiModel>> models() async {
     final result = await Process.run(command, ['models']);
-    return result.exitCode == 0 ? readModels('${result.stdout}') : const [];
+    final found = readModels('${result.stdout}');
+    if (result.exitCode != 0 || found.isEmpty) {
+      throw AgentException(
+        'Antigravity does not list its models. Run "agy" in Terminal on the '
+        'computer, and sign in if it asks',
+      );
+    }
+    return found;
   }
 
   /// Lines such as "gemini-x-high	Gemini X (High)": one for each model and
@@ -55,15 +65,50 @@ class AgyProvider implements AgentProvider {
     ];
   }
 
+  /// Its own command leaves a folder with the pictures it was shown and the
+  /// answers of tools.
   @override
-  Future<void> forget(String sessionId, Directory workDir) => Process.run(
-    command,
-    ['conversations', 'clean', '--yes', '--', sessionId],
-  );
+  Future<void> forget(String sessionId, Directory workDir) async {
+    if (!RegExp(r'^[\w-]+$').hasMatch(sessionId)) return;
+    final result = await Process.run(command, [
+      'conversations',
+      'clean',
+      '--yes',
+      '--',
+      sessionId,
+    ]);
+    final said = '${result.stdout}${result.stderr}';
+    // The user may have deleted it already.
+    if (result.exitCode != 0 && !said.contains('not found')) {
+      throw FileSystemException(said.trim());
+    }
+    for (final FileSystemEntity item in [
+      Directory('${_data.path}/brain/$sessionId'),
+      File('${_data.path}/annotations/$sessionId.pbtxt'),
+    ]) {
+      if (item.existsSync()) await item.delete(recursive: true);
+    }
+  }
+
+  static File _log(Directory workDir) => File('${workDir.path}/agy.log');
+
+  @override
+  Future<void> tidy(Directory workDir) async {
+    final log = _log(workDir);
+    if (log.existsSync()) await log.delete();
+  }
 
   @override
   Stream<AgentEvent> run(AgentRequest request) => runProcess(
-    () => Process.start(command, args, workingDirectory: request.workDir.path),
+    () async {
+      await tidy(request.workDir);
+      return Process.start(command, [
+        'acp',
+        // Otherwise it adds a file to its own folder for each run.
+        '--log-file',
+        _log(request.workDir).path,
+      ], workingDirectory: request.workDir.path);
+    },
     (process, emit) async {
       final rpc = _Acp(process, emit);
       await rpc.call('initialize', {
@@ -91,7 +136,12 @@ class AgyProvider implements AgentProvider {
         final reply = await rpc.call('session/new', setup);
         session = reply['sessionId'] as String;
       } else {
-        await rpc.call('session/resume', {...setup, 'sessionId': session});
+        try {
+          await rpc.call('session/resume', {...setup, 'sessionId': session});
+        } on AgentException {
+          // A stopped process also ends up here, but then the next one works.
+          throw AgentSessionLost();
+        }
       }
       // "default" asks before file edits and commands; _Acp refuses those.
       await rpc.call('session/set_mode', {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,18 +9,25 @@ import 'security.dart';
 /// Runs the user's own Claude Code installation. This class never reads or
 /// handles their login.
 class ClaudeProvider implements AgentProvider {
-  ClaudeProvider({this.command = 'claude', Directory? settings})
-    : _settings =
-          settings ??
-          Directory(
-            Platform.environment['CLAUDE_CONFIG_DIR'] ??
-                '${Platform.environment['HOME']}/.claude',
-          );
+  ClaudeProvider({
+    this.command = 'claude',
+    Directory? settings,
+    Directory? caches,
+  }) : _settings =
+           settings ??
+           Directory(
+             Platform.environment['CLAUDE_CONFIG_DIR'] ??
+                 '${Platform.environment['HOME']}/.claude',
+           ),
+       _caches =
+           caches ??
+           Directory(
+             '${Platform.environment['HOME']}/Library/Caches/claude-cli-nodejs',
+           );
 
   final String command;
   final Directory _settings;
-
-  static const _efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+  final Directory _caches;
 
   @override
   String get id => 'claude';
@@ -28,25 +36,93 @@ class ClaudeProvider implements AgentProvider {
   @override
   Future<bool> isInstalled() => commandExists(command);
 
-  /// Claude Code cannot list its models. These names always mean the newest.
+  /// Asks without sending a prompt, so it costs nothing.
   @override
-  Future<List<AiModel>> models() async => const [
-    AiModel('haiku', 'Haiku', efforts: _efforts),
-    AiModel('sonnet', 'Sonnet', efforts: _efforts),
-    AiModel('opus', 'Opus', efforts: _efforts),
-    AiModel('fable', 'Fable', efforts: _efforts),
-  ];
+  Future<List<AiModel>> models() async {
+    final process = await Process.start(command, [
+      '--print',
+      '--input-format',
+      'stream-json',
+      '--output-format',
+      'stream-json',
+      '--verbose',
+      '--tools',
+      '',
+      '--strict-mcp-config',
+      '--setting-sources',
+      '',
+      '--no-session-persistence',
+    ], workingDirectory: Directory.systemTemp.path);
+    try {
+      unawaited(process.stderr.drain<void>());
+      process.stdin.writeln(
+        jsonEncode({
+          'type': 'control_request',
+          'request_id': 'models',
+          'request': {'subtype': 'initialize'},
+        }),
+      );
+      await process.stdin.flush();
+      final lines = process.stdout
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .timeout(const Duration(seconds: 30));
+      await for (final line in lines) {
+        if (line.trim().isEmpty) continue;
+        final json = jsonDecode(line);
+        if (json case {
+          'type': 'control_response',
+          'response': {'response': final Map reply},
+        }) {
+          return readModels(reply);
+        }
+      }
+      throw AgentException('Claude Code did not start');
+    } on TimeoutException {
+      throw AgentException('Claude Code did not answer');
+    } finally {
+      process.kill();
+    }
+  }
+
+  static List<AiModel> readModels(Map reply) {
+    if (reply case {'account': {'tokenSource': 'none'}}) {
+      throw AgentException(
+        'Claude Code is not signed in. Run "claude" in Terminal on the '
+        'computer and sign in',
+      );
+    }
+    return [
+      for (final m in reply['models'] as List? ?? const [])
+        // "default" is the automatic choice, "overflow" marks older models.
+        if (m case {'value': final String id, 'displayName': final String name}
+            when id != 'default' && m['overflow'] != true)
+          AiModel(
+            id,
+            name,
+            efforts: (m['supportedEffortLevels'] as List? ?? const []).cast(),
+          ),
+    ];
+  }
+
+  static String _place(Directory workDir) => workDir
+      .resolveSymbolicLinksSync()
+      .replaceAll(RegExp('[^A-Za-z0-9]'), '-');
+
+  /// Claude Code writes a log of its tool servers for each run.
+  @override
+  Future<void> tidy(Directory workDir) async {
+    if (!workDir.existsSync()) return;
+    final logs = Directory('${_caches.path}/${_place(workDir)}');
+    if (logs.existsSync()) await logs.delete(recursive: true);
+  }
 
   /// Claude Code has no command for this. It keeps a file and sometimes a
   /// folder, named after the conversation, for each folder it runs in.
   @override
   Future<void> forget(String sessionId, Directory workDir) async {
     if (!RegExp(r'^[\w-]+$').hasMatch(sessionId)) return;
-    final place = workDir.resolveSymbolicLinksSync().replaceAll(
-      RegExp('[^A-Za-z0-9]'),
-      '-',
-    );
-    final path = '${_settings.path}/projects/$place/$sessionId';
+    final path = '${_settings.path}/projects/${_place(workDir)}/$sessionId';
     for (final FileSystemEntity item in [
       File('$path.jsonl'),
       Directory(path),
@@ -105,6 +181,7 @@ class ClaudeProvider implements AgentProvider {
           process.stdin.write(request.prompt);
           await process.stdin.close();
           Map<String, Object?>? result;
+          var spoke = false;
           final lines = process.stdout
               .transform(utf8.decoder)
               .transform(const LineSplitter());
@@ -112,6 +189,11 @@ class ClaudeProvider implements AgentProvider {
             if (line.trim().isEmpty) continue;
             final json = (jsonDecode(line) as Map).cast<String, Object?>();
             for (final event in parseLine(json)) {
+              // A new part of the answer. The first needs no space above it.
+              if (event is AgentText) {
+                if (!spoke && event.text.trim().isEmpty) continue;
+                spoke = true;
+              }
               emit(event);
             }
             if (json['type'] == 'result') result = json;
@@ -119,6 +201,10 @@ class ClaudeProvider implements AgentProvider {
           final code = await process.exitCode;
           if (result == null || result['is_error'] == true || code != 0) {
             final detail = result?['result'] ?? (await errors).trim();
+            if (request.sessionId != null &&
+                '$detail'.startsWith('No conversation found')) {
+              throw AgentSessionLost();
+            }
             throw AgentException(
               '$detail'.isEmpty
                   ? 'Claude Code stopped with code $code'
@@ -145,14 +231,12 @@ class ClaudeProvider implements AgentProvider {
       }:
         yield AgentText(text);
       case {
-            'type': 'stream_event',
-            'event': {
-              'type': 'content_block_start',
-              'index': final int index,
-              'content_block': {'type': 'text'},
-            },
-          }
-          when index > 0:
+        'type': 'stream_event',
+        'event': {
+          'type': 'content_block_start',
+          'content_block': {'type': 'text'},
+        },
+      }:
         yield AgentText('\n\n');
     }
   }

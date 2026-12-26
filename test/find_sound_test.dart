@@ -22,8 +22,12 @@ class _NoDisk extends ProjectStore {
   @override
   Future<void> saveHistory(String id, Map<String, Object?> history) async {}
   @override
-  Future<String> importFile(String id, File source, String name) async =>
-      '/project/$name';
+  Future<String> importFile(
+    String id,
+    File source,
+    String name, {
+    bool keepSource = false,
+  }) async => '/project/$name';
 }
 
 class _Fake implements AudioSourceProvider {

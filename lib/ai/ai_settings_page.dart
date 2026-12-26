@@ -9,16 +9,6 @@ import '../widgets/scene_icons.dart';
 import 'ai_session.dart';
 import 'pair_page.dart';
 
-String effortLabel(String effort) => switch (effort) {
-  'none' => 'None',
-  'low' => 'Low',
-  'medium' => 'Medium',
-  'high' => 'High',
-  'xhigh' => 'Very high',
-  'max' => 'Highest',
-  _ => effort,
-};
-
 /// Which computer and which AI do the work.
 class AiSettingsPage extends StatelessWidget {
   const AiSettingsPage({super.key, required this.session});
@@ -41,20 +31,29 @@ class AiSettingsPage extends StatelessWidget {
         children: [
           _title(context, 'Computer'),
           ..._computer(context),
-          if (session.provider case final tool?) ...[
+          if (session.providers.isNotEmpty) ...[
             _title(context, 'AI'),
             ChoiceRow([
               for (final t in session.providers.values)
                 ChoiceChip(
                   label: Text(t.label),
                   showCheckmark: false,
-                  selected: t.id == tool.id,
-                  onSelected: session.busy
+                  selected: t.id == session.provider?.id,
+                  onSelected: session.busy || t.problem != null
                       ? null
                       : (_) => session.chooseProvider(t.id),
                 ),
             ]),
-            ..._choices(context, tool),
+            for (final t in session.providers.values)
+              if (t.problem case final problem?) _note('$problem.'),
+            _note(
+              session.busy
+                  ? 'You can change this when the AI has finished.'
+                  : 'You can change AI and model at any time, also within a '
+                        'chat. The next one is told what was said before.',
+            ),
+            if (session.provider case final tool? when tool.problem == null)
+              ..._choices(context, tool),
           ],
         ],
       ),
@@ -134,7 +133,8 @@ class AiSettingsPage extends StatelessWidget {
         ),
       ];
     }
-    if (tool.models.isEmpty) return [_note('Asking for its models…')];
+    if (!tool.ready) return [_note('Asking for its models…')];
+    if (tool.models.isEmpty) return const [];
     final (:model, :effort) = session.choiceFor(tool);
     final efforts =
         tool.models.where((m) => m.id == model).firstOrNull?.efforts ??

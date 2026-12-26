@@ -14,6 +14,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.util.Log
 import com.example.single_scene.engine.Compositor
+import com.example.single_scene.engine.DocumentText
 import com.example.single_scene.engine.EncoderChoice
 import com.example.single_scene.engine.ExportSettings
 import com.example.single_scene.engine.Exporter
@@ -24,6 +25,7 @@ import com.example.single_scene.engine.Lut
 import com.example.single_scene.engine.NoiseProfile
 import com.example.single_scene.engine.Onsets
 import com.example.single_scene.engine.OriginalCopy
+import com.example.single_scene.engine.PdfPages
 import com.example.single_scene.engine.PreviewPlayer
 import com.example.single_scene.engine.Scene
 import com.example.single_scene.engine.SceneClip
@@ -55,6 +57,7 @@ class EngineChannel(
     private val thumbnails = Executors.newSingleThreadExecutor()
     private val exports = Executors.newSingleThreadExecutor()
     private val waveforms = Executors.newSingleThreadExecutor()
+    private val picks = Executors.newSingleThreadExecutor()
     private val voice = VoiceRecorder(context)
     private val player = SoundPlayer()
     private val speech = SpeechToText(context)
@@ -66,11 +69,22 @@ class EngineChannel(
 
     init {
         channel.setMethodCallHandler(this)
+        picks.execute { PickedFiles.clear(context) }
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "probe" -> background(files, result) { probeMedia(call.argument<String>("path")!!)?.toMap() }
+            "pickFiles" -> MainActivity.pickFiles(call.argument<List<String>>("types")!!) { chosen ->
+                background(picks, result) { chosen.map { PickedFiles.copy(context, it) } }
+            }
+            "pdfPages" -> background(files, result) {
+                val pages = PdfPages.of(
+                    call.argument<String>("path")!!, call.argument<Int>("first")!!, call.argument<Int>("count")!!,
+                )
+                mapOf("count" to pages.count, "pictures" to pages.pictures)
+            }
+            "documentText" -> background(files, result) { DocumentText.of(File(call.argument<String>("path")!!)) }
             "thumbnail" -> background(thumbnails, result) {
                 thumbnailOf(
                     call.argument<String>("path")!!,

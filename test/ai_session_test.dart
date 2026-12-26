@@ -8,6 +8,7 @@ import 'package:scene_bridge/client.dart';
 import 'package:scene_bridge/server.dart';
 import 'package:scene_core/scene_core.dart';
 import 'package:single_scene/ai/ai_session.dart';
+import 'package:single_scene/ai/attachment.dart';
 import 'package:single_scene/ai/background.dart';
 import 'package:single_scene/ai/chat.dart';
 import 'package:single_scene/ai/edit_instructions.dart';
@@ -20,27 +21,46 @@ typedef Tool = Future<Map<String, Object?>> Function(String name, Map args);
 
 /// Stands in for Claude or Antigravity behind the real bridge.
 class FakeAi implements AgentProvider {
+  FakeAi([this.id = 'fake']);
+  var _made = 0;
+
+  /// Conversations it still has.
+  final kept = <String>{};
   final forgotten = <String>[];
   late Future<String> Function(AgentRequest request, Tool tool) answer;
   final requests = <AgentRequest>[];
 
   @override
-  String get id => 'fake';
+  final String id;
   @override
   String get label => 'Fake';
   @override
   Future<bool> isInstalled() async => true;
   @override
-  Future<List<AiModel>> models() async => const [
-    AiModel('small', 'Small', efforts: ['low', 'high']),
-  ];
+  Future<List<AiModel>> models() async {
+    if (problem case final problem?) throw AgentException(problem);
+    return const [
+      AiModel('small', 'Small', efforts: ['low', 'high']),
+    ];
+  }
+
+  String? problem;
   @override
-  Future<void> forget(String sessionId, Directory workDir) async =>
-      forgotten.add(sessionId);
+  Future<void> forget(String sessionId, Directory workDir) async {
+    kept.remove(sessionId);
+    forgotten.add(sessionId);
+  }
+
+  @override
+  Future<void> tidy(Directory workDir) async {}
   @override
   Stream<AgentEvent> run(AgentRequest request) async* {
     requests.add(request);
-    yield AgentSession('s1');
+    final known = request.sessionId;
+    if (known != null && !kept.contains(known)) throw AgentSessionLost();
+    final session = known ?? '$id${++_made}';
+    kept.add(session);
+    yield AgentSession(session);
     yield AgentText(await answer(request, (n, a) => _call(request, n, a)));
   }
 
@@ -74,6 +94,7 @@ void main() {
   late Identity identity;
   late Bridge bridge;
   late FakeAi fake;
+  late FakeAi other;
   late ProjectStore store;
   late AiSession ai;
   late EditorController c;
@@ -106,9 +127,15 @@ void main() {
       );
     }
     fake = FakeAi();
+    other = FakeAi('other');
+    for (final a in [fake, other]) {
+      a.answer = (_, _) async => 'Hi';
+    }
+    final chosen = File('${dir.path}/choices');
+    if (chosen.existsSync()) chosen.deleteSync();
     bridge = await Bridge.start(
       identity: identity,
-      providers: [fake],
+      providers: [fake, other],
       address: '127.0.0.1',
       port: 0,
     );
@@ -158,7 +185,7 @@ void main() {
   Future<Chat> ask(String text, {Chat? chat, bool copy = true}) async {
     await until(() => ai.connected && ai.providers.isNotEmpty);
     final used = chat ?? ai.chats.create();
-    ai.send(c, used, text, provider: 'fake', useCopy: copy);
+    ai.send(c, used, text, useCopy: copy);
     await until(() => !ai.busy);
     return used;
   }
@@ -196,7 +223,7 @@ void main() {
     fake.answer = (_, _) async => 'Hello';
     await ask('Thanks', chat: chat);
     expect(c.project.timelines, hasLength(2));
-    expect(fake.requests.last.sessionId, 's1');
+    expect(fake.requests.last.sessionId, 'fake1');
 
     c.undo();
     expect(c.project, same(before));
@@ -221,7 +248,7 @@ void main() {
     };
     await until(() => ai.providers.isNotEmpty);
     final id = c.project.id;
-    ai.send(c, ai.chats.create(), 'Go', provider: 'fake', useCopy: false);
+    ai.send(c, ai.chats.create(), 'Go', useCopy: false);
     ai.release(c);
     expect(ai.controllerFor(id), same(c));
     ai.release(c);
@@ -231,7 +258,8 @@ void main() {
     expect((await store.load(id)).name, 'Renamed by AI');
     final saved = (await ai.chats.list(id)).single;
     expect(saved.messages.last.text, 'Done');
-    expect(saved.sessionId, 's1');
+    expect(saved.memories.values.single.sessionId, 'fake1');
+    expect(saved.messages.last.ai, 'Fake');
   });
 
   test('stop ends the request and blocks later edits', () async {
@@ -244,7 +272,7 @@ void main() {
     };
     await until(() => ai.providers.isNotEmpty);
     final chat = ai.chats.create();
-    ai.send(c, chat, 'Go', provider: 'fake', useCopy: false);
+    ai.send(c, chat, 'Go', useCopy: false);
     await started.future;
     ai.stop();
     expect(ai.busy, isFalse);
@@ -292,30 +320,54 @@ void main() {
     expect('$silent', contains('no speech model'));
   });
 
-  test('references and instructions reach the AI', () async {
+  test('files and instructions reach the AI', () async {
     final chat = ai.chats.create();
     final picked = File('${dir.path}/look.MP4')..writeAsStringSync('film');
-    final path = await ai.chats.keepReference(
+    final path = await ai.chats.keepAttachment(
       c.project.id,
       chat.id,
       picked,
       'look.MP4',
     );
     expect(File(path).readAsStringSync(), 'film');
-    final video = MediaItem(
-      id: 'r1',
-      kind: MediaKind.video,
-      path: path,
-      name: 'look.MP4',
-      duration: 4 * ticksPerSecond,
-      width: 1920,
-      height: 1080,
+    final video = Attachment.ofMedia(
+      MediaItem(
+        id: 'r1',
+        kind: MediaKind.video,
+        path: path,
+        name: 'look.MP4',
+        duration: 4 * ticksPerSecond,
+        width: 1920,
+        height: 1080,
+      ),
     );
+    final script = File('${dir.path}/script')..writeAsStringSync('é' * 20005);
+    final notes = Attachment(
+      id: 'r3',
+      kind: await Attachment.kindOfFile(script),
+      path: script.path,
+      name: 'script.txt',
+      size: 1,
+    );
+    expect(notes.kind, AttachmentKind.text);
+    late Map<String, Object?> read;
+    late Map<String, Object?> rest;
+    late Map<String, Object?> used;
+    late Map<String, Object?> again;
+    late Map<String, Object?> useless;
     late Map<String, Object?> seen;
     late Map<String, Object?> unknown;
     fake.answer = (_, tool) async {
-      seen = await tool('view_reference', {'referenceId': 'r1', 'count': 2});
-      unknown = await tool('view_reference', {'referenceId': 'r2'});
+      seen = await tool('open_attachment', {'attachmentId': 'r1', 'count': 2});
+      unknown = await tool('open_attachment', {'attachmentId': 'r2'});
+      read = await tool('open_attachment', {'attachmentId': 'r3'});
+      rest = await tool('open_attachment', {
+        'attachmentId': 'r3',
+        'fromCharacter': 20000,
+      });
+      used = await tool('attachment_to_project', {'attachmentId': 'r1'});
+      again = await tool('attachment_to_project', {'attachmentId': 'r1'});
+      useless = await tool('attachment_to_project', {'attachmentId': 'r3'});
       return 'Seen';
     };
     await until(() => ai.connected && ai.providers.isNotEmpty);
@@ -324,31 +376,44 @@ void main() {
       c,
       chat,
       '',
-      provider: 'fake',
       useCopy: true,
       instructions: [editInstructions['Colour grade']!.first],
-      references: [video],
+      attachments: [video, notes],
     );
     await until(() => !ai.busy);
     final prompt = fake.requests.last.prompt;
-    expect(prompt, contains('r1 (video, 4.0 s)'));
+    expect(prompt, contains('r1 "look.MP4" (video, 4.0 s)'));
     expect(prompt, contains('Natural and clean: First make all shots match'));
     expect(((seen['content']! as List)[1] as Map)['data'], 'BAUG');
     expect(asked['timesUs'], [1000000, 3000000]);
     expect('${asked['scene']}', contains(path));
     expect(unknown['isError'], isTrue);
-    expect(c.project, same(before), reason: 'it is not part of the project');
+    String said(Map<String, Object?> result) =>
+        ((result['content']! as List).first as Map)['text'] as String;
+    expect(said(read), 'é' * 20000);
+    expect('$read', contains('fromCharacter 20000'));
+    expect(said(rest), 'é' * 5);
+    expect(useless['isError'], isTrue);
+    final media = jsonDecode(said(used)) as Map;
+    expect((jsonDecode(said(again)) as Map)['mediaId'], media['mediaId']);
+    final item = c.project.media.last;
+    expect(item.id, media['mediaId']);
+    expect(item.path, isNot(path), reason: 'the chat can be deleted');
+    expect(File(item.path).readAsStringSync(), 'film');
+    expect(c.project.media, hasLength(before.media.length + 1));
+    c.undo();
+    expect(c.project, same(before));
 
     // It is still there after a restart, and gone with the chat.
     await until(() => background.contains('end'));
     final saved = (await ai.chats.list(c.project.id)).single;
     expect(saved.title, 'Natural and clean');
-    expect(saved.references.single.path, path);
-    expect(saved.messages.first.references, ['r1']);
+    expect(saved.attachments.first.path, path);
+    expect(saved.messages.first.attachments, ['r1', 'r3']);
     await ai.deleteChat(c.project.id, saved);
     expect(File(path).existsSync(), isFalse);
     await until(() => fake.forgotten.isNotEmpty);
-    expect(fake.forgotten, ['s1']);
+    expect(fake.forgotten, ['fake1']);
   });
 
   test('the AI can place sound effects', () async {
@@ -411,10 +476,15 @@ void main() {
     expect(fake.requests.last.effort, 'low');
     expect(ai.computer, isNotEmpty);
 
-    chat.computer = 'another';
+    // As if it had been written with another computer.
+    final memory = chat.memories.values.single;
+    chat.memories
+      ..clear()
+      ..[('another', 'fake')] = memory;
     await ask('Two', chat: chat);
     expect(fake.requests.last.sessionId, isNull);
     expect(fake.requests.last.prompt, contains('User: One'));
+    expect(chat.memories, hasLength(2));
 
     final again = AiSession(
       chats: ai.chats,
@@ -482,15 +552,11 @@ void main() {
 
     await until(() => ai.providers.containsKey(desktopProvider));
     final original = c.timeline;
+    await ai.chooseProvider(desktopProvider);
     final chat = ai.chats.create();
-    ai.send(
-      c,
-      chat,
-      'Let desktop apps edit',
-      provider: desktopProvider,
-      useCopy: true,
-    );
-    await until(() => chat.sessionId != null);
+    ai.send(c, chat, 'Let desktop apps edit', useCopy: true);
+    await until(() => File('${folder.path}/desktop.json').existsSync());
+    await until(() => File('${folder.path}/desktop.json').lengthSync() > 0);
     final read = '${await tool('get_project')}';
     expect(read, contains('id ${c.timeline.id}'));
     expect(read, contains('copy made for you'));
@@ -519,11 +585,196 @@ void main() {
     await served;
   });
 
-  test('another AI gets the earlier conversation as text', () async {
+  test('a chat goes on with another AI, and back', () async {
     fake.answer = (_, _) async => 'It is blue';
-    final chat = await ask('What colour?');
-    chat.sessionId = null;
-    await ask('And now?', chat: chat);
-    expect(fake.requests.last.prompt, contains('You: It is blue'));
+    other.answer = (_, _) async => 'It is green';
+    final chat = await ask('One');
+    await ai.chooseProvider('other');
+    await ask('Two', chat: chat);
+    expect(fake.requests, hasLength(1));
+    var prompt = other.requests.single.prompt;
+    expect(other.requests.single.sessionId, isNull);
+    expect(prompt, contains('User: One'));
+    expect(prompt, contains('AI: It is blue'));
+
+    // The first AI still knows its part, and hears only of the rest.
+    await ai.chooseProvider('fake');
+    await ask('Three', chat: chat);
+    prompt = fake.requests.last.prompt;
+    expect(fake.requests.last.sessionId, 'fake1');
+    expect(prompt, isNot(contains('User: One')));
+    expect(prompt, contains('User: Two'));
+    expect(prompt, contains('AI: It is green'));
+    await ask('Four', chat: chat);
+    expect(fake.requests.last.prompt, isNot(contains('User: ')));
+    expect(chat.messages.where((m) => !m.fromUser).map((m) => m.ai), [
+      'Fake', 'Fake', 'Fake', 'Fake', //
+    ]);
+
+    // Everything is there after a restart, and gone from both with the chat.
+    await until(() => background.where((b) => b == 'end').length == 4);
+    final saved = (await ai.chats.list(c.project.id)).single;
+    expect(saved.messages, hasLength(8));
+    await ai.deleteChat(c.project.id, saved);
+    await until(() => other.forgotten.isNotEmpty && fake.forgotten.isNotEmpty);
+    expect(fake.kept, isEmpty);
+    expect(other.kept, isEmpty);
+  });
+
+  test('another model goes on with the same conversation', () async {
+    await until(() => ai.providers['fake']?.ready ?? false);
+    final chat = await ask('One');
+    await ai.choose('fake', (model: 'small', effort: 'high'));
+    await ask('Two', chat: chat);
+    expect(fake.requests.last.sessionId, 'fake1');
+    expect(fake.requests.last.model, 'small');
+    expect(chat.messages.last.ai, 'Fake · Small · High');
+  });
+
+  test('a conversation that the computer lost starts anew by itself', () async {
+    fake.answer = (_, tool) async {
+      await tool('project_rename', {'name': 'New name'});
+      return 'It is blue';
+    };
+    final chat = await ask('One', copy: false);
+    fake.kept.clear();
+    await ask('Two', chat: chat, copy: false);
+    expect(fake.requests.map((r) => r.sessionId), [null, 'fake1', null]);
+    expect(fake.requests.last.prompt, contains('AI: It is blue'));
+    expect(chat.messages, hasLength(4));
+    expect(chat.messages.last.error, isNull);
+    expect(chat.messages.last.text, 'It is blue');
+    expect(c.editor.lastGroup, chat.messages.last.turnId);
+    expect(chat.memories.values.single.sessionId, 'fake2');
+  });
+
+  test('stopping keeps the memory, a failure starts anew', () async {
+    final chat = await ask('One');
+    final started = Completer<void>();
+    fake.answer = (_, _) {
+      started.complete();
+      return Completer<String>().future;
+    };
+    ai.send(c, chat, 'Two', useCopy: true);
+    await started.future;
+    // The phone has to hear of the conversation first.
+    await until(() => chat.memories.values.single.seen == 4);
+    ai.stop();
+    fake.answer = (_, _) async => throw AgentException('Limit reached');
+    await ask('Three', chat: chat);
+    expect(fake.requests.last.sessionId, 'fake1');
+    expect(chat.messages.last.error, 'Limit reached');
+    expect(chat.memories, isEmpty);
+    fake.answer = (_, _) async => 'Fine';
+    await ask('Four', chat: chat);
+    expect(fake.requests.last.sessionId, isNull);
+    expect(fake.requests.last.prompt, contains('User: Three'));
+  });
+
+  test('an old memory is not used, and long chats are cut', () async {
+    final chat = await ask('First words');
+    final key = chat.memories.keys.single;
+    chat.memories[key] = AiMemory(
+      'fake1',
+      seen: 2,
+      used: DateTime.now().subtract(sessionLife),
+    );
+    fake.answer = (_, _) async => 'x' * 30000;
+    await ask('Two', chat: chat);
+    expect(fake.requests.last.sessionId, isNull);
+    chat.memories.clear();
+    await ask('Three', chat: chat);
+    final prompt = fake.requests.last.prompt;
+    expect(prompt.length, lessThan(25000));
+    expect(prompt, contains('3 older messages are left out'));
+    expect(prompt, endsWith('Three'));
+  });
+
+  test('an AI with a problem is never used', () async {
+    other.problem = 'Not signed in';
+    await bridge.close();
+    bridge = await Bridge.start(
+      identity: identity,
+      providers: [other, fake],
+      address: '127.0.0.1',
+      port: 0,
+    );
+    await ai.pair(
+      Pairing(
+        hosts: ['127.0.0.1'],
+        port: bridge.port,
+        token: identity.token,
+        fingerprint: identity.certificateFingerprint,
+      ).encode(),
+    );
+    await until(() => ai.providers['other']?.problem != null);
+    expect(ai.provider!.id, 'fake');
+    await ai.chooseProvider('other');
+    expect(ai.canSend, isFalse);
+    ai.send(c, ai.chats.create(), 'Go', useCopy: false);
+    expect(ai.busy, isFalse);
+
+    // Signing in is noticed when the phone connects again.
+    other.problem = null;
+    await ai.pair(ai.pairing!.encode());
+    await until(() => ai.canSend);
+  });
+
+  test('chats from before can go on, and unsent files are deleted', () async {
+    final chats = Directory('${dir.path}/projects/${c.project.id}/chats')
+      ..createSync(recursive: true);
+    final sent = File('${chats.path}/old/a.jpg')..createSync(recursive: true);
+    final unsent = File('${chats.path}/old/b.jpg')..createSync();
+    final alone = File('${chats.path}/new/c.jpg')..createSync(recursive: true);
+    final photo = MediaItem(
+      id: 'r',
+      kind: MediaKind.image,
+      path: sent.path,
+      name: 'a.jpg',
+    );
+    Map<String, Object?> message(bool fromUser) => {
+      'fromUser': fromUser,
+      'turnId': 't',
+      'text': 'Old',
+      'edits': 0,
+      'done': true,
+      if (fromUser) 'references': ['r'],
+    };
+    File('${chats.path}/old.json').writeAsStringSync(
+      jsonEncode({
+        'id': 'old',
+        'updated': '${DateTime.now()}',
+        'provider': 'fake',
+        'sessionId': 'fake7',
+        'computer': identity.certificateFingerprint,
+        'references': [photo.toJson()],
+        'timelineIds': <String>[],
+        'messages': [message(true), message(false)],
+      }),
+    );
+    await ai.chats.tidy(c.project.id);
+    expect(sent.existsSync(), isTrue);
+    expect(unsent.existsSync(), isFalse);
+    expect(alone.parent.existsSync(), isFalse);
+
+    final chat = (await ai.chats.list(c.project.id)).single;
+    expect(chat.messages.first.attachments, ['r']);
+    expect(chat.attachments.single.kind, AttachmentKind.photo);
+    fake.kept.add('fake7');
+    await ask('Go on', chat: chat);
+    expect(fake.requests.single.sessionId, 'fake7');
+    expect(fake.requests.single.prompt, isNot(contains('User: Old')));
+  });
+
+  test('files are told apart by what is in them', () async {
+    Future<AttachmentKind> kindOf(List<int> bytes) =>
+        Attachment.kindOfFile(File('${dir.path}/any')..writeAsBytesSync(bytes));
+    expect(await kindOf(utf8.encode('%PDF-1.7')), AttachmentKind.pdf);
+    expect(await kindOf([80, 75, 3, 4, 0]), AttachmentKind.document);
+    expect(await kindOf([1, 2, 0, 255]), AttachmentKind.other);
+    expect(await kindOf([0xff, 0xfe, 65, 0]), AttachmentKind.text);
+    expect(await kindOf(utf8.encode('ü' * 70000)), AttachmentKind.text);
+    expect(await kindOf(latin1.encode('für')), AttachmentKind.text);
+    expect(await kindOf([]), AttachmentKind.text);
   });
 }

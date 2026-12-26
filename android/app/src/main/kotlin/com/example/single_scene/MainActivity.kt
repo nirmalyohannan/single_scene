@@ -2,6 +2,7 @@ package com.example.single_scene
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -52,8 +53,45 @@ class MainActivity : FlutterActivity() {
         answer?.invoke(results.firstOrNull() == PackageManager.PERMISSION_GRANTED)
     }
 
+    @Deprecated("The replacement needs another kind of activity")
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        if (code != PICK) return super.onActivityResult(code, result, data)
+        val answer = onPicked
+        onPicked = null
+        val several = data?.clipData
+        answer?.invoke(
+            when {
+                result != RESULT_OK || data == null -> emptyList()
+                several != null -> (0 until several.itemCount).map { several.getItemAt(it).uri }
+                else -> listOfNotNull(data.data)
+            },
+        )
+    }
+
     companion object {
         private const val RECORD = 2
+        private const val PICK = 4711
+        private var onPicked: ((List<Uri>) -> Unit)? = null
+
+        /** Shows the phone's files. [types] are MIME types; none allows all. */
+        fun pickFiles(types: List<String>, then: (List<Uri>) -> Unit) {
+            val activity = visible?.get() ?: return then(emptyList())
+            onPicked?.invoke(emptyList())
+            onPicked = then
+            val open = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            if (types.isNotEmpty()) open.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+            try {
+                @Suppress("DEPRECATION")
+                activity.startActivityForResult(open, PICK)
+            } catch (e: ActivityNotFoundException) {
+                onPicked = null
+                then(emptyList())
+            }
+        }
+
         private var onRecordAnswer: ((Boolean) -> Unit)? = null
 
         /** Calls [then] with whether the microphone may be used, asking if needed. */

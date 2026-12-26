@@ -1,6 +1,6 @@
 # Current State
 
-> **Last updated:** 2026-12-26 · **Observed at commit:** `37e3b4a` and the Auto Edit commit after it · **Updated by:** Find X9 session
+> **Last updated:** 2026-12-26 · **Observed at commit:** `fd2fa9f` and the commit after it · **Updated by:** Find X9 session
 
 ## Snapshot
 
@@ -73,6 +73,15 @@ Built on 2026-12-26, asked for by the owner after trying the app.
 - One bridge serves one phone at a time: two running apps paired with it keep taking the connection from each other.
 - The theme makes the icons of all icon buttons white. Filled ones need `onWhiteButton`.
 - A method channel cannot return Kotlin's `Unit`; it crashes the app.
+
+## Files in chats and changing AI
+
+Built on 2026-12-26, asked for by the owner.
+
+- Emulator, real AIs: Claude (Haiku) followed a text file, took a colour from a PDF, and used an attached song and `.cube` look. In the same chat Antigravity then knew what Claude did, and Claude knew what was only told to Antigravity. That was also after restarting the app and the bridge. Deleting the chat left no files of either conversation on the Mac.
+- `live_check.dart` passes with both AIs, including another model within a conversation and a lost conversation.
+- Find X9: `FilesTest` (PDF, Word, PowerPoint, Excel, zip) passes.
+- `file_selector` reads whole files into memory, so large videos are picked with `MainActivity.pickFiles` instead. It is still used for subtitles, fonts and looks.
 
 ## Look, large picture and hand checks
 

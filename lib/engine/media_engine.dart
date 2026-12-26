@@ -26,6 +26,14 @@ class MediaFacts {
   final bool isHdr;
 }
 
+/// A file from the phone's file browser: a copy at [path], or the [problem].
+class PickedFile {
+  const PickedFile(this.name, {this.path, this.problem});
+  final String name;
+  final String? path;
+  final String? problem;
+}
+
 /// How much room an export takes. The bit rates are in EncoderChoice.kt.
 enum ExportQuality {
   small('Smaller'),
@@ -106,6 +114,43 @@ class MediaEngine {
       isHdr: map['isHdr'] as bool? ?? false,
     );
   }
+
+  /// Lets the user pick files and copies them to temporary places. [types] are
+  /// MIME types; none allows all.
+  Future<List<PickedFile>> pickFiles({List<String> types = const []}) async => [
+    for (final f
+        in await _channel.invokeListMethod<Map>('pickFiles', {
+              'types': types,
+            }) ??
+            const <Map>[])
+      PickedFile(
+        f['name'] as String,
+        path: f['path'] as String?,
+        problem: f['error'] as String?,
+      ),
+  ];
+
+  /// Pages of a PDF as JPEG pictures, from [first], which counts from 0. Throws
+  /// a [PlatformException] if it cannot be opened.
+  Future<({int count, List<Uint8List> pictures})> pdfPages(
+    String path, {
+    int first = 0,
+    required int count,
+  }) async {
+    final map = (await _channel.invokeMapMethod<String, Object?>('pdfPages', {
+      'path': path,
+      'first': first,
+      'count': count,
+    }))!;
+    return (
+      count: map['count']! as int,
+      pictures: (map['pictures']! as List).cast<Uint8List>(),
+    );
+  }
+
+  /// The words in an office document, or null if it cannot be read.
+  Future<String?> documentText(String path) =>
+      _channel.invokeMethod('documentText', {'path': path});
 
   Future<Uint8List?> thumbnail(String path, int ticks, int height) =>
       _channel.invokeMethod('thumbnail', {

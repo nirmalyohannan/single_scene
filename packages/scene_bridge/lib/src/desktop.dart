@@ -30,6 +30,8 @@ class DesktopProvider implements AgentProvider {
   Future<List<AiModel>> models() async => const [];
   @override
   Future<void> forget(String sessionId, Directory workDir) async {}
+  @override
+  Future<void> tidy(Directory workDir) async {}
 
   @override
   Stream<AgentEvent> run(AgentRequest request) {

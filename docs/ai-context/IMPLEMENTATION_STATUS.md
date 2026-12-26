@@ -7,7 +7,7 @@
 | Research and plan | Approved 2026-12-25 | [plan](../IMPLEMENTATION_PLAN.md) |
 | Command core | Built and tested | `packages/scene_core/test/` |
 | AI bridge | Built; tested with a stand-in for the phone | `packages/scene_bridge/test/` |
-| Auto Edit (AI) in the app | Pairing, chat, history, references, instructions, model and effort, copy by default, background service; run with both real AIs | `test/ai_session_test.dart`, `test/auto_edit_page_test.dart` |
+| Auto Edit (AI) in the app | Pairing, chat, history, files of any kind, instructions, changing AI, model and effort, copy by default, background service; run with both real AIs | `test/ai_session_test.dart`, `test/auto_edit_page_test.dart` |
 | Media engine | Layers, cuts, images, rotation, sound, preview and export, in normal colours and HDR (HLG) | `android/app/src/androidTest/kotlin/com/example/single_scene/engine/` |
 | YouTube audio | Spike: update, search and fetch work on the emulator | `android/app/src/androidTest/kotlin/com/example/single_scene/youtube/YoutubeTest.kt` |
 | Project storage | Atomic autosave; media copied into the project | `test/project_store_test.dart` |

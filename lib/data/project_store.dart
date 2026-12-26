@@ -164,7 +164,12 @@ class ProjectStore {
 
   /// Copies picked media into the project without changing it, because the
   /// picker's own file is temporary.
-  Future<String> importFile(String projectId, File source, String name) async {
+  Future<String> importFile(
+    String projectId,
+    File source,
+    String name, {
+    bool keepSource = false,
+  }) async {
     final folder = Directory('${_folder(projectId).path}/media');
     await folder.create(recursive: true);
     final dot = name.lastIndexOf('.');
@@ -172,6 +177,10 @@ class ProjectStore {
         ? ''
         : name.substring(dot).replaceAll(RegExp('[^A-Za-z0-9.]'), '');
     final target = File('${folder.path}/${randomId()}$extension');
+    if (keepSource) {
+      await source.copy(target.path);
+      return target.path;
+    }
     try {
       await source.rename(target.path);
     } on FileSystemException {

@@ -33,6 +33,9 @@ abstract final class SceneIcons {
   /// magic-wand
   static const auto = IconData(0xe6b6, fontFamily: _lines);
 
+  /// paperclip
+  static const attach = IconData(0xe39a, fontFamily: _lines);
+
   /// arrow-left
   static const back = IconData(0xe058, fontFamily: _lines);
 
@@ -101,6 +104,9 @@ abstract final class SceneIcons {
 
   /// backspace
   static const eraseLast = IconData(0xe0ae, fontFamily: _lines);
+
+  /// file-text
+  static const file = IconData(0xe23a, fontFamily: _lines);
 
   /// folder-open
   static const files = IconData(0xe256, fontFamily: _lines);

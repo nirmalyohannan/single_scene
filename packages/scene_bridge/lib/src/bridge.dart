@@ -35,8 +35,8 @@ class Bridge {
     _server.listen(_onRequest);
     unawaited(_loadModels());
     _clearLeftovers();
-    unawaited(_forgetOld());
-    _daily = Timer.periodic(const Duration(days: 1), (_) => _forgetOld());
+    unawaited(_cleanUp());
+    _daily = Timer.periodic(const Duration(days: 1), (_) => _cleanUp());
   }
 
   static const _maxEvents = 20000;
@@ -46,7 +46,9 @@ class Bridge {
   final McpServer _mcp;
   final Map<String, AgentProvider> _providers;
   final YouTubeOnComputer _youtube;
-  final _models = <String, List<AiModel>>{};
+  final _aiTools = <String, AiTool>{};
+  Future<void>? _loading;
+  DateTime? _loaded;
   late final _sessions = Sessions(File('${_identity.dir.path}/sessions.json'));
   late final _workDir = Directory('${_identity.dir.path}/work');
   late final Timer _daily;
@@ -89,22 +91,44 @@ class Bridge {
   int get port => _server.port;
   Iterable<AgentProvider> get providers => _providers.values;
 
-  Future<void> _loadModels() async {
-    await Future.wait([
-      for (final p in _providers.values)
-        p.models().then<void>((m) => _models[p.id] = m, onError: (Object _) {}),
-    ]);
+  /// Asks the AI tools what they offer. The phone hears about each at once.
+  Future<void> _loadModels() => _loading ??=
+      Future.wait([for (final p in _providers.values) _loadModelsOf(p)])
+          .whenComplete(() {
+            _loading = null;
+            _loaded = DateTime.now();
+          });
+
+  Future<void> _loadModelsOf(AgentProvider p) async {
+    var models = const <AiModel>[];
+    String? problem;
+    try {
+      models = await p.models();
+    } on AgentException catch (e) {
+      problem = e.message;
+    } catch (_) {
+      problem = '${p.label} could not be started on the computer';
+    }
+    _aiTools[p.id] = AiTool(
+      id: p.id,
+      label: p.label,
+      models: models,
+      problem: problem,
+    );
     final phone = _phone;
-    if (phone != null) _sendTo(phone, {'t': 'tools', 'tools': _aiTools()});
+    if (phone != null) _sendTo(phone, {'t': 'tools', 'tools': _toolsJson()});
   }
 
-  List<Object?> _aiTools() => [
+  /// The user may have signed in, or updated a tool, since the last time.
+  bool get _modelsAreOld =>
+      _loaded != null &&
+      (_aiTools.values.any((t) => t.problem != null) ||
+          DateTime.now().difference(_loaded!) > const Duration(hours: 1));
+
+  List<Object?> _toolsJson() => [
     for (final p in _providers.values)
-      AiTool(
-        id: p.id,
-        label: p.label,
-        models: _models[p.id] ?? const [],
-      ).toJson(),
+      (_aiTools[p.id] ?? AiTool(id: p.id, label: p.label, ready: false))
+          .toJson(),
   ];
 
   /// Deletes files left when the bridge was ended during its work.
@@ -116,10 +140,19 @@ class Bridge {
     }
   }
 
-  /// Deletes conversations not used for a long time, which would pile up.
-  Future<void> _forgetOld() async {
+  /// Deletes old logs, and conversations not used for a long time. Both would
+  /// pile up.
+  Future<void> _cleanUp() async {
     for (final (provider, id) in _sessions.unusedFor(sessionLife)) {
       await _forget(provider, id);
+    }
+    for (final p in _providers.values) {
+      if (_turn != null) return; // Its logs are in use.
+      try {
+        await p.tidy(_workDir);
+      } on IOException {
+        // Tried again on another day.
+      }
     }
   }
 
@@ -245,8 +278,9 @@ class Bridge {
       'instance': instance,
       'activeTurn': _turn?.id,
       'computer': Platform.localHostname.replaceFirst(RegExp(r'\.local$'), ''),
-      'providers': _aiTools(),
+      'providers': _toolsJson(),
     });
+    if (_modelsAreOld) unawaited(_loadModels());
     final last = m['instance'] == instance ? m['lastSeq'] as int : 0;
     for (final e in _events) {
       if ((e['seq'] as int) > last) _sendTo(socket, e);
@@ -276,7 +310,7 @@ class Bridge {
     _workDir.createSync(recursive: true);
     // These become words of a command, so they must not look like options.
     String? choice(String name) => switch (m[name]) {
-      final String s when RegExp(r'^\w[\w.-]*$').hasMatch(s) => s,
+      final String s when RegExp(r'^\w[\w.\[\]-]*$').hasMatch(s) => s,
       _ => null,
     };
     void remember(String id) {
@@ -307,13 +341,14 @@ class Bridge {
               AgentSession(:final id) => {'kind': 'session', 'id': id},
             });
           },
-          onError: (Object e) => _finish(turn, error: '$e'),
+          onError: (Object e) =>
+              _finish(turn, error: '$e', lost: e is AgentSessionLost),
           onDone: () => _finish(turn),
         );
     turn.revoke = () => _mcp.revoke(token);
   }
 
-  void _finish(_Turn turn, {String? error}) {
+  void _finish(_Turn turn, {String? error, bool lost = false}) {
     if (turn.finished) return;
     turn.finished = true;
     turn.revoke?.call();
@@ -322,7 +357,7 @@ class Bridge {
       _openCalls.remove(id);
       _calls.remove(id)?.complete(_failure('The request ended'));
     }
-    _emit(turn.id, {'kind': 'done', 'error': ?error});
+    _emit(turn.id, {'kind': 'done', 'error': ?error, if (lost) 'lost': true});
   }
 
   Future<Map<String, Object?>> _callPhone(

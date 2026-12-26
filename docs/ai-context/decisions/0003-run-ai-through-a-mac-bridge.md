@@ -26,9 +26,10 @@ We will build a Dart bridge that starts `claude` or `agy` headless and exposes a
 
 ## Update, 2026-12-26 (Auto Edit)
 
-- The chat is called Auto Edit. Its settings choose the AI, model and effort. The bridge tells the phone what can be chosen; Claude Code cannot list its models, so its four names are fixed in `claude_provider.dart`.
-- References (photos and videos) stay on the phone, in the chat's folder. The AI gets small pictures of them through the tool `view_reference`, like footage. So both AIs work the same way, and no file is copied to the Mac.
-- The bridge lists the conversations it began in `sessions.json` and deletes only those: when the chat or project is deleted on the phone, or 30 days after the last use. Claude Code has no command for this, so its files are deleted by name; `test/live_check.dart` notices if a new version changes that.
+- The chat is called Auto Edit. Its settings choose the AI, model and effort. The bridge tells the phone what can be chosen. Claude Code lists its models in reply to the `initialize` control request of its stream-json input, which costs nothing. An AI tool that cannot be used, for example signed out, is shown with the reason and cannot be chosen.
+- Attached files stay on the phone, in the chat's folder. The AI opens them with the tool `open_attachment`, as pictures or text, and can copy media, looks and fonts into the project with `attachment_to_project`. So both AIs work the same way, and no file is copied to the Mac.
+- The bridge lists the conversations it began in `sessions.json` and deletes only those: when the chat or project is deleted on the phone, or 30 days after the last use. Claude Code has no command for this, so its files are deleted by name; `test/live_check.dart` notices if a new version changes that. Antigravity's own command leaves the conversation's `brain` folder, so that is deleted too.
+- The phone keeps the whole chat. Each AI on each computer has its own memory of it (`AiMemory`): the tool's conversation id, and how many messages it knows. On the next request it gets the messages it missed as text. If the computer lost the conversation (`AgentSessionLost`), the app asks again by itself in a new one.
 
 ## Consequences
 

@@ -53,16 +53,25 @@ class AgentException implements Exception {
   String toString() => message;
 }
 
+/// Thrown when the tool no longer has the conversation to continue.
+class AgentSessionLost extends AgentException {
+  AgentSessionLost() : super('The AI no longer has this conversation');
+}
+
 abstract interface class AgentProvider {
   String get id;
   String get label;
   Future<bool> isInstalled();
 
-  /// What the user can choose from. Can take some seconds.
+  /// What the user can choose from. Can take some seconds. Throws an
+  /// [AgentException] if the tool cannot be used, for example signed out.
   Future<List<AiModel>> models();
 
   /// Deletes what the tool keeps of a conversation that ran in [workDir].
   Future<void> forget(String sessionId, Directory workDir);
+
+  /// Deletes logs of earlier runs in [workDir]. Only called between runs.
+  Future<void> tidy(Directory workDir);
 
   /// Runs one prompt. Cancelling the subscription stops the AI tool.
   Stream<AgentEvent> run(AgentRequest request);
