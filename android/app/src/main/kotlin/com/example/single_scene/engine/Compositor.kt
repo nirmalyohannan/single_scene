@@ -186,9 +186,10 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glUniform1f(at("uFrameHeight"), height.toFloat())
         setMask(look, ::at)
         setKey(look.key, ::at)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE6)
+        // 6 belongs to the FootageConverter.
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE7)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, look.people?.texture?.get(0) ?: 0)
-        GLES30.glUniform1i(at("uPeople"), 6)
+        GLES30.glUniform1i(at("uPeople"), 7)
         GLES30.glUniform1i(at("uOnlyPeople"), if (look.people == null) 0 else 1)
         setGrade(look.grade, ::at)
         GLES30.glBindVertexArray(vertices[0])

@@ -39,6 +39,8 @@ class PersonFinder : AutoCloseable {
     )
     private val input = floats(3)
     private val output = floats(1)
+    private val colors = FloatArray(SIZE * SIZE * 3)
+    private val answers = FloatArray(SIZE * SIZE)
     private val upload = ByteBuffer.allocateDirect(SIZE * SIZE * 4)
 
     private fun floats(channels: Int) =
@@ -49,17 +51,17 @@ class PersonFinder : AutoCloseable {
         small.begin()
         small.draw(picture, LayerLook(footage = footage))
         val pixels = small.pixels(SIZE, SIZE, forScreen = false)
-        input.rewind()
-        for (i in 0 until SIZE * SIZE) {
-            for (c in 0..2) input.putFloat((pixels[i * 4 + c].toInt() and 255) / 255f)
+        var at = 0
+        for (i in 0 until SIZE * SIZE * 4) {
+            if (i and 3 != 3) colors[at++] = LEVELS[pixels[i].toInt() and 255]
         }
-        input.rewind()
+        // Whole arrays at once, because single values are slow to copy.
+        input.asFloatBuffer().put(colors)
         output.rewind()
         model.run(input, output)
         output.rewind()
-        for (i in 0 until SIZE * SIZE) {
-            pixels[i * 4 + 3] = (output.getFloat(i * 4).coerceIn(0f, 1f) * 255 + 0.5f).toInt().toByte()
-        }
+        output.asFloatBuffer().get(answers)
+        for (i in 0 until SIZE * SIZE) pixels[i * 4 + 3] = (answers[i] * 255 + 0.5f).toInt().toByte()
         upload.clear()
         upload.put(pixels).flip()
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
@@ -77,5 +79,6 @@ class PersonFinder : AutoCloseable {
 
     private companion object {
         const val SIZE = PersonMask.SIZE
+        val LEVELS = FloatArray(256) { it / 255f }
     }
 }
