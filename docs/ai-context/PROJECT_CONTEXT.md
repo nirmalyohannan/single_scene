@@ -2,7 +2,7 @@
 
 > **Last reviewed:** 2026-12-25 · **Baseline commit:** `no-git` · **Scope:** full
 
-Single Scene is planned as a mobile video editor and colour-grading app. The reference is Instagram Edits, limited to its editing features. Today a basic editor works on Android; see `docs/ai-context/IMPLEMENTATION_STATUS.md` for what exists.
+Single Scene is a mobile video editor and colour-grading app. The reference is Instagram Edits, limited to its editing features. It works on Android; see `docs/ai-context/IMPLEMENTATION_STATUS.md` for what exists.
 
 ## Requirements from the owner (2026-12-25)
 
@@ -20,8 +20,8 @@ Details: [feature tasks](../FEATURE_TASKS.md), [implementation plan](../IMPLEMEN
 | Item | Value | Source |
 |---|---|---|
 | Flutter / Dart | 3.47.8 / 3.13.7 installed; SDK constraint `^3.13.7` | `flutter --version`, `pubspec.yaml` |
-| Dependencies | `cupertino_icons`, `flutter_lints` | `pubspec.yaml` |
-| Android | Gradle 9.3.1, AGP 9.1.0, Kotlin 2.4.0, Java 17; SDK levels from Flutter defaults (min 24, target 36) | `android/settings.gradle.kts`, `android/app/build.gradle.kts` |
+| Dependencies | `file_selector`, `image_picker`, `path_provider`; LiteRT and `youtubedl-android` in the engine | `pubspec.yaml` |
+| Android | Gradle 9.3.1, AGP 9.1.0, Kotlin 2.4.0, Java 17; min SDK 29, target from Flutter | `android/settings.gradle.kts`, `android/app/build.gradle.kts` |
 | iOS | Deployment target 15.0 | `ios/Runner.xcodeproj/project.pbxproj` |
 | Platform folders | Android, iOS, macOS, Linux, Windows, web | Repository root |
 
@@ -29,4 +29,4 @@ The application ID is still the placeholder `com.example.single_scene`, and rele
 
 ## Maturity
 
-Planning. No product feature exists.
+Early but usable on Android. Nearly all planned features are built; see `docs/FEATURE_TASKS.md`. The project is public on GitHub under GPL-3.0, which `youtubedl-android` requires.

@@ -1,17 +1,115 @@
-# single_scene
+<p align="center"><img src="assets/branding/logo_256.png" width="128" alt="Single Scene logo"></p>
 
-A new Flutter project.
+<h1 align="center">Single Scene</h1>
 
-## Getting Started
+<p align="center">A video editor and colour grading app for Android, with several timelines per project and an AI that can see your footage and edit it.</p>
 
-This project is a starting point for a Flutter application.
+> **Status:** early, but usable. It is developed and tested mainly on one phone (OPPO Find X9, Android 17) and an emulator. There is no Play Store version; you build and install it yourself.
 
-A few resources to get you started if this is your first Flutter project:
+## What it does
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+**Editing**
+- Main track with overlay, sound and text tracks; trim, split, ripple, roll, slip and slide; speed curves, reverse, freeze frames
+- Several timelines per project: clone, compare, nest, and change the shape for another platform
+- Keyframes, transitions, masks, blend modes, green screen, cutting out people, effects, stickers and drawings
+- Undo that survives closing the app
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+**Colour**
+- Wheels, curves, HSL, white balance, filters, `.cube` looks, adjustment layers, and grading of a chosen colour range
+- Histogram, waveform, parade and vectorscope
+- Camera log footage (O-Log, S-Log3, V-Log, C-Log3, LogC and others), HLG, HDR10 and Dolby Vision recordings that are HLG based
+
+**Sound and text**
+- Voice-over, noise reduction, ducking, beat markers, cutting silences, sound effects
+- Finding and importing sound from YouTube
+- Captions made on the phone, with the phone's own speech model; SRT and WebVTT files
+
+**Export**
+- Up to 4K, SDR or 10-bit HDR, in the background, with no watermark
+- An untouched clip is copied without encoding it again
+
+The full list, with what is still open, is in [docs/FEATURE_TASKS.md](docs/FEATURE_TASKS.md).
+
+## Editing with AI
+
+Ask for an edit in the app's chat, "Auto Edit". The AI looks at pictures of your footage, reads the words said in it, and edits the timeline with the same commands as you. By default it works on a copy, and one undo takes back a whole request.
+
+There is no server and no API key in the app. The AI runs on your own Mac, through tools you have installed and signed in to: [Claude Code](https://claude.com/claude-code) or Antigravity. A small Mac app in the menu bar links them to your phone. AI apps that support MCP can also edit the project that is open on the phone.
+
+<p align="center">
+  <img src="docs/images/mac-menu.png" width="260" alt="The Mac app's menu: a running job, a connected phone and the use of the Claude plan">
+  <img src="docs/images/mac-usage.png" width="520" alt="The Mac app's window with AI usage">
+</p>
+<p align="center"><sub>The Mac app, with example data</sub></p>
+
+**What leaves the phone:** your request, the layout of the project, small pictures of the footage, the words said in it and files that you attach go to your Mac, and from there to the AI service that you chose. The video files themselves stay on the phone, unless you attach one. Without Auto Edit, the app only goes online for YouTube: to search, to fetch sound and to update yt-dlp. More in [docs/DESKTOP_AI.md](docs/DESKTOP_AI.md).
+
+## Install
+
+### Phone
+
+You need [Flutter](https://docs.flutter.dev/get-started/install) (Dart 3.13.7 or newer), the Android SDK, and a 64-bit ARM phone with Android 10 or newer.
+
+```bash
+git clone https://github.com/nirmalyohannan/single_scene.git
+cd single_scene
+flutter pub get
+flutter build apk --release --target-platform android-arm64
+adb install -r build/app/outputs/flutter-apk/app-release.apk
+```
+
+The build is signed with the debug key of your computer. Use a key of your own before you pass the app on.
+
+### Mac app, only for AI editing
+
+You need Xcode besides Flutter, and macOS 14 or newer (tried on macOS 27 only).
+
+```bash
+desktop/build.sh --install
+```
+
+Open "Phones" in it, scan the code with the phone's camera, and press "Allow and connect". The phone and the Mac must be on the same Wi-Fi, or both on Tailscale (not tried yet).
+
+## How it is built
+
+| Folder | Content |
+|---|---|
+| `lib/` | The Flutter app |
+| `android/` | The media engine in Kotlin: decoding, OpenGL rendering, sound and export |
+| `packages/scene_core/` | Project model, commands, undo and AI tools; pure Dart |
+| `packages/scene_bridge/` | The link between the phone and the AI tools; pure Dart |
+| `desktop/` | The Mac app, in Swift |
+| `docs/` | Features, plan, architecture and decisions |
+
+Start with [the architecture](docs/ai-context/ARCHITECTURE.md) and [the decisions](docs/ai-context/decisions/README.md). The folders for iOS, web and other systems are Flutter's templates and do not work.
+
+## Tests
+
+```bash
+flutter analyze && flutter test
+(cd packages/scene_core && dart test)
+(cd packages/scene_bridge && dart test)
+(cd desktop && swift test)
+tool/check_export.sh   # engine and export quality; needs a device and ffmpeg with libvmaf
+```
+
+## Contributing
+
+Issues and pull requests are welcome. Please run the tests above and add some for changed behaviour. By contributing you agree that your work is under the licence below.
+
+## Use of YouTube
+
+Only import sound that you have the right to use. You are responsible for following YouTube's terms and the law where you live.
+
+## Licence
+
+Single Scene is free software under the [GNU General Public License, version 3](LICENSE). You may use, study, change and share it; if you share a changed version, its source must be available under the same licence. It comes without any warranty.
+
+It contains or uses, among others:
+
+- [youtubedl-android](https://github.com/JunkFood02/youtubedl-android) (GPL-3.0), with [yt-dlp](https://github.com/yt-dlp/yt-dlp)
+- MediaPipe's selfie segmentation model ([Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)), converted by `tool/person_model/convert.py`
+- [LiteRT](https://github.com/google-ai-edge/LiteRT) (Apache-2.0)
+- [Phosphor icons](https://phosphoricons.com) ([MIT](assets/icons/LICENSE.txt))
+
+Single Scene is an independent project. It is not connected to Instagram, YouTube, Google, Anthropic or any other company named here.
