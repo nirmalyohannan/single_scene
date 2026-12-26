@@ -5,6 +5,7 @@ import 'package:scene_core/scene_core.dart';
 import 'package:single_scene/editor/export_sheet.dart';
 import 'package:single_scene/editor/tool_search.dart';
 import 'package:single_scene/engine/media_engine.dart';
+import 'package:single_scene/widgets/scene_icons.dart';
 
 void main() {
   final calls = <Map<Object?, Object?>>[];
@@ -152,7 +153,7 @@ void main() {
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
     await tester.timedDrag(
-      find.byIcon(Icons.drag_handle).first,
+      find.byIcon(SceneIcons.drag).first,
       const Offset(0, 90),
       const Duration(milliseconds: 500),
     );

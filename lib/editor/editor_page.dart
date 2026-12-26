@@ -10,6 +10,7 @@ import '../data/project_store.dart';
 import '../engine/media_engine.dart';
 import '../widgets/name_dialog.dart';
 import '../grading/grade_panel.dart';
+import '../widgets/scene_icons.dart';
 import 'clip_panel.dart';
 import 'draw_panel.dart';
 import '../audio/audio_source.dart';
@@ -151,7 +152,7 @@ class _EditorPageState extends State<EditorPage>
           header: _Header(
             large: _large,
             title: _c.project.name,
-            onChat: () => Navigator.push(
+            onAi: () => Navigator.push(
               context,
               MaterialPageRoute<void>(
                 builder: (_) => ChatPage(session: widget.ai, controller: _c),
@@ -203,52 +204,45 @@ class _EditorPageState extends State<EditorPage>
   );
 }
 
-/// Only the export button stays over a large picture.
 class _Header extends StatelessWidget {
   const _Header({
     required this.large,
     required this.title,
-    required this.onChat,
+    required this.onAi,
     required this.onExport,
   });
   final Animation<double> large;
   final String title;
-  final VoidCallback onChat;
+  final VoidCallback onAi;
   final VoidCallback? onExport;
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: AnimatedBuilder(
-          animation: large,
-          builder: (_, child) =>
-              FadedPart(opacity: 1 - large.value * 2, child: child!),
-          child: Row(
-            children: [
-              const BackButton(),
-              Expanded(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              IconButton(
-                tooltip: 'AI chat',
-                onPressed: onChat,
-                icon: const Icon(Icons.auto_awesome_outlined),
-              ),
-            ],
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: large,
+    builder: (_, child) =>
+        FadedPart(opacity: 1 - large.value * 2, child: child!),
+    child: Row(
+      children: [
+        const BackButton(),
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleMedium,
           ),
         ),
-      ),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: FilledButton(onPressed: onExport, child: const Text('Export')),
-      ),
-    ],
+        IconButton(
+          tooltip: 'Auto Edit',
+          onPressed: onAi,
+          icon: const Icon(SceneIcons.ai),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: FilledButton(onPressed: onExport, child: const Text('Export')),
+        ),
+      ],
+    ),
   );
 }
 
@@ -302,7 +296,7 @@ class _TimelineTabs extends StatelessWidget {
         ),
         PopupMenuButton<VoidCallback>(
           tooltip: 'Timelines',
-          icon: const Icon(Icons.add_to_photos_outlined),
+          icon: const Icon(SceneIcons.timelineAdd),
           onSelected: (action) => action(),
           itemBuilder: (_) => [
             PopupMenuItem(
@@ -432,7 +426,7 @@ class _Transport extends StatelessWidget {
                       ? null
                       : controller.togglePlay,
                   icon: Icon(
-                    controller.playing ? Icons.pause : Icons.play_arrow,
+                    controller.playing ? SceneIcons.pause : SceneIcons.play,
                   ),
                 ),
                 Expanded(
@@ -457,7 +451,9 @@ class _Transport extends StatelessWidget {
                         : 'Other tracks stay in place',
                     onPressed: controller.toggleLinked,
                     isSelected: controller.linked,
-                    icon: Icon(controller.linked ? Icons.link : Icons.link_off),
+                    icon: Icon(
+                      controller.linked ? SceneIcons.link : SceneIcons.unlink,
+                    ),
                   ),
                 ),
                 usual(
@@ -468,7 +464,7 @@ class _Transport extends StatelessWidget {
                     onPressed: controller.toggleSnapping,
                     isSelected: controller.snapping,
                     icon: Icon(
-                      Icons.align_horizontal_center,
+                      SceneIcons.snap,
                       color: controller.snapping ? null : SceneColors.muted,
                     ),
                   ),
@@ -476,12 +472,12 @@ class _Transport extends StatelessWidget {
                 IconButton(
                   tooltip: 'Undo',
                   onPressed: controller.editor.canUndo ? controller.undo : null,
-                  icon: const Icon(Icons.undo),
+                  icon: const Icon(SceneIcons.undo),
                 ),
                 IconButton(
                   tooltip: 'Redo',
                   onPressed: controller.editor.canRedo ? controller.redo : null,
-                  icon: const Icon(Icons.redo),
+                  icon: const Icon(SceneIcons.redo),
                 ),
               ],
             ),
@@ -494,7 +490,7 @@ class _Transport extends StatelessWidget {
                   child: const Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.keyboard_arrow_up, size: 20),
+                      Icon(SceneIcons.up, size: 20),
                       Text('Edit', style: TextStyle(height: 1)),
                     ],
                   ),
@@ -542,19 +538,19 @@ class _Tools extends StatelessWidget {
         child: ListView(
           scrollDirection: Axis.horizontal,
           children: [
-            _Tool(Icons.close, '${marked.length} selected', c.stopMarking),
+            _Tool(SceneIcons.close, '${marked.length} selected', c.stopMarking),
             _Tool(
-              Icons.control_point_duplicate,
+              SceneIcons.duplicate,
               'Duplicate',
               any ? () => c.editMarked('clip_duplicate') : null,
             ),
             _Tool(
-              Icons.volume_off_outlined,
+              SceneIcons.mute,
               'Silence',
               any ? () => c.editMarked('clip_set', {'volume': 0}) : null,
             ),
             _Tool(
-              Icons.delete_outline,
+              SceneIcons.delete,
               'Delete',
               any ? () => c.editMarked('clip_delete') : null,
             ),
@@ -564,38 +560,34 @@ class _Tools extends StatelessWidget {
     }
     final hasClips = c.timeline.duration > 0;
     final usual = [
-      ToolItem(Icons.content_cut, 'Split', hasClips ? c.split : null),
+      ToolItem(SceneIcons.split, 'Split', hasClips ? c.split : null),
       if (selected case (final track, final clip)) ...[
         if (panel != null)
-          ToolItem(
-            Icons.view_timeline_outlined,
-            'Timeline',
-            () => onPanel(null),
-          ),
+          ToolItem(SceneIcons.timeline, 'Timeline', () => onPanel(null)),
         if (panel != _Panel.text && clip.text != null)
-          ToolItem(Icons.text_fields, 'Edit text', () => onPanel(_Panel.text)),
-        if (panel != _Panel.adjust)
-          ToolItem(Icons.tune, 'Adjust', () => onPanel(_Panel.adjust)),
-        if (panel != _Panel.grade && track.kind == TrackKind.video)
           ToolItem(
-            Icons.palette_outlined,
-            'Colour',
-            () => onPanel(_Panel.grade),
+            SceneIcons.editText,
+            'Edit text',
+            () => onPanel(_Panel.text),
           ),
+        if (panel != _Panel.adjust)
+          ToolItem(SceneIcons.adjust, 'Adjust', () => onPanel(_Panel.adjust)),
+        if (panel != _Panel.grade && track.kind == TrackKind.video)
+          ToolItem(SceneIcons.colour, 'Colour', () => onPanel(_Panel.grade)),
         if (c.ripples(track))
-          ToolItem(Icons.layers_outlined, 'Overlay', c.moveToOverlay),
+          ToolItem(SceneIcons.overlay, 'Overlay', c.moveToOverlay),
         if (c.selectedSounds) ...[
           if (c.selectedHasBeats)
-            ToolItem(Icons.music_off_outlined, 'Clear beats', c.clearBeats)
+            ToolItem(SceneIcons.clearBeats, 'Clear beats', c.clearBeats)
           else
             ToolItem(
-              Icons.graphic_eq,
+              SceneIcons.beats,
               c.listening ? 'Listening…' : 'Beats',
               c.listening ? null : c.markBeats,
               id: 'Beats',
             ),
           ToolItem(
-            Icons.voice_over_off_outlined,
+            SceneIcons.muteOriginal,
             'Cut silences',
             () => showModalBottomSheet<void>(
               context: context,
@@ -604,15 +596,15 @@ class _Tools extends StatelessWidget {
           ),
         ],
         if (c.selectedNested case final inside?)
-          ToolItem(Icons.open_in_new, 'Open', () => c.openTimeline(inside.id)),
-        ToolItem(Icons.copy_outlined, 'Copy', c.copy),
+          ToolItem(SceneIcons.open, 'Open', () => c.openTimeline(inside.id)),
+        ToolItem(SceneIcons.copy, 'Copy', c.copy),
         ToolItem(
-          Icons.control_point_duplicate,
+          SceneIcons.duplicate,
           'Duplicate',
           () => c.edit('clip_duplicate', {'clipId': clip.id}),
         ),
         ToolItem(
-          Icons.delete_outline,
+          SceneIcons.delete,
           'Delete',
           () => c.edit('clip_delete', {
             'clipId': clip.id,
@@ -621,13 +613,13 @@ class _Tools extends StatelessWidget {
         ),
       ],
       ToolItem(
-        Icons.add_photo_alternate_outlined,
+        SceneIcons.media,
         c.importing ? 'Adding…' : 'Media',
         c.importing ? null : c.importMedia,
         id: 'Media',
       ),
       ToolItem(
-        Icons.photo_camera_outlined,
+        SceneIcons.camera,
         'Camera',
         c.importing
             ? null
@@ -638,8 +630,8 @@ class _Tools extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       for (final (icon, label, video) in const [
-                        (Icons.videocam_outlined, 'Record a video', true),
-                        (Icons.photo_camera_outlined, 'Take a photo', false),
+                        (SceneIcons.video, 'Record a video', true),
+                        (SceneIcons.camera, 'Take a photo', false),
                       ])
                         ListTile(
                           leading: Icon(icon),
@@ -654,21 +646,12 @@ class _Tools extends StatelessWidget {
                 ),
               ),
       ),
-      ToolItem(
-        Icons.folder_open_outlined,
-        'Files',
-        c.importing ? null : c.importFiles,
-      ),
+      ToolItem(SceneIcons.files, 'Files', c.importing ? null : c.importFiles),
       c.recording
-          ? ToolItem(
-              Icons.stop_circle_outlined,
-              'Stop',
-              c.stopVoice,
-              id: 'Voice',
-            )
-          : ToolItem(Icons.mic_none, 'Voice', c.startVoice),
+          ? ToolItem(SceneIcons.stopRecording, 'Stop', c.stopVoice, id: 'Voice')
+          : ToolItem(SceneIcons.microphone, 'Voice', c.startVoice),
       ToolItem(
-        Icons.library_music_outlined,
+        SceneIcons.sounds,
         'Sounds',
         () => showModalBottomSheet<void>(
           context: context,
@@ -676,7 +659,7 @@ class _Tools extends StatelessWidget {
         ),
       ),
       ToolItem(
-        Icons.travel_explore,
+        SceneIcons.youtube,
         'YouTube',
         () => Navigator.push(
           context,
@@ -693,7 +676,7 @@ class _Tools extends StatelessWidget {
       ),
       if (c.nestable.isNotEmpty)
         ToolItem(
-          Icons.account_tree_outlined,
+          SceneIcons.nested,
           'Add timeline',
           () => showModalBottomSheet<void>(
             context: context,
@@ -707,7 +690,7 @@ class _Tools extends StatelessWidget {
                   ),
                   for (final t in c.nestable)
                     ListTile(
-                      leading: const Icon(Icons.view_timeline_outlined),
+                      leading: const Icon(SceneIcons.timeline),
                       title: Text(t.name),
                       onTap: () {
                         Navigator.pop(sheet);
@@ -719,10 +702,14 @@ class _Tools extends StatelessWidget {
             ),
           ),
         ),
-      ToolItem(Icons.title, 'Text', hasClips ? () => _addText(context) : null),
-      ToolItem(Icons.brush_outlined, 'Draw', hasClips ? c.startDrawing : null),
       ToolItem(
-        Icons.emoji_emotions_outlined,
+        SceneIcons.text,
+        'Text',
+        hasClips ? () => _addText(context) : null,
+      ),
+      ToolItem(SceneIcons.draw, 'Draw', hasClips ? c.startDrawing : null),
+      ToolItem(
+        SceneIcons.stickers,
         'Stickers',
         hasClips
             ? () => showModalBottomSheet<void>(
@@ -732,7 +719,7 @@ class _Tools extends StatelessWidget {
             : null,
       ),
       ToolItem(
-        Icons.filter_b_and_w_outlined,
+        SceneIcons.adjustmentLayer,
         'Colour layer',
         hasClips
             ? () {
@@ -741,10 +728,10 @@ class _Tools extends StatelessWidget {
               }
             : null,
       ),
-      if (c.canPaste) ToolItem(Icons.content_paste, 'Paste', c.paste),
+      if (c.canPaste) ToolItem(SceneIcons.paste, 'Paste', c.paste),
       if (hasClips) ...[
-        ToolItem(Icons.checklist, 'Select', c.startMarking),
-        ToolItem(Icons.bookmark_add_outlined, 'Marker', c.addMarker),
+        ToolItem(SceneIcons.select, 'Select', c.startMarking),
+        ToolItem(SceneIcons.markerAdd, 'Marker', c.addMarker),
       ],
     ];
     final tools = arranged(usual, c.toolOrder, (t) => t.id);
@@ -755,7 +742,7 @@ class _Tools extends StatelessWidget {
         children: [
           for (final tool in tools) _Tool(tool.icon, tool.label, tool.onTap),
           _Tool(
-            Icons.search,
+            SceneIcons.search,
             'Find tool',
             () => showModalBottomSheet<void>(
               context: context,

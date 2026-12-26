@@ -37,6 +37,9 @@ abstract interface class AudioSourceProvider {
   Future<String> download(FoundSound sound);
   Future<void> cancel(FoundSound sound);
 
+  /// Deletes the fetched files that were not imported.
+  Future<void> clear();
+
   /// The id of a sound and how much of it has arrived, 0 to 1.
   Stream<(String, double)> get progress;
 }
@@ -85,4 +88,7 @@ class YouTubeOnPhone implements AudioSourceProvider {
   @override
   Future<void> cancel(FoundSound sound) =>
       _channel.invokeMethod('cancel', sound.id);
+
+  @override
+  Future<void> clear() => _channel.invokeMethod('clear');
 }

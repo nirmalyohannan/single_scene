@@ -6,6 +6,7 @@ import 'package:scene_core/scene_core.dart';
 
 import '../grading/scopes.dart';
 import '../widgets/choice_row.dart';
+import '../widgets/scene_icons.dart';
 import 'editor_controller.dart';
 import 'placement.dart';
 
@@ -173,7 +174,7 @@ class _PreviewViewState extends State<PreviewView> {
                   child: Center(
                     child: TextButton.icon(
                       onPressed: _c.importMedia,
-                      icon: const Icon(Icons.add),
+                      icon: const Icon(SceneIcons.add),
                       label: const Text('Add media'),
                     ),
                   ),
@@ -284,7 +285,7 @@ class _PreviewViewState extends State<PreviewView> {
                               tooltip: 'Large picture',
                               onPressed: widget.onLarge,
                               icon: const Icon(
-                                Icons.keyboard_arrow_down,
+                                SceneIcons.down,
                                 shadows: [Shadow(blurRadius: 6)],
                               ),
                             ),

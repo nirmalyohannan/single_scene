@@ -20,6 +20,8 @@ class _BrokenPhone implements AudioSourceProvider {
   @override
   Future<void> cancel(FoundSound sound) async {}
   @override
+  Future<void> clear() async {}
+  @override
   Stream<(String, double)> get progress => const Stream.empty();
 }
 

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:scene_bridge/client.dart';
 
 import '../editor/editor_controller.dart';
+import '../widgets/scene_icons.dart';
 import 'ai_session.dart';
 import 'chat.dart';
 import 'pair_page.dart';
@@ -115,13 +116,13 @@ class _ChatPageState extends State<ChatPage> {
             IconButton(
               tooltip: 'New chat',
               onPressed: _newChat,
-              icon: const Icon(Icons.add_comment_outlined),
+              icon: const Icon(SceneIcons.newChat),
             ),
             Builder(
               builder: (context) => IconButton(
                 tooltip: 'Chat history',
                 onPressed: () => Scaffold.of(context).openEndDrawer(),
-                icon: const Icon(Icons.history),
+                icon: const Icon(SceneIcons.history),
               ),
             ),
           ],
@@ -145,13 +146,13 @@ class _ChatPageState extends State<ChatPage> {
                 children: [
                   if (!_mayRunInBackground)
                     _notice(
-                      Icons.battery_alert_outlined,
+                      SceneIcons.battery,
                       'Your phone may pause the AI when the screen is off',
                       _s.askToRunInBackground,
                     ),
                   if (_needsSpeech)
                     _notice(
-                      Icons.hearing_outlined,
+                      SceneIcons.hearing,
                       'To know what is said in your videos, the AI needs the '
                       'microphone permission. It never records',
                       widget.controller.askToReadSpeech,
@@ -230,7 +231,7 @@ class _ChatPageState extends State<ChatPage> {
               if (!_s.connected)
                 TextButton.icon(
                   onPressed: _s.retryNow,
-                  icon: const Icon(Icons.cloud_off_outlined),
+                  icon: const Icon(SceneIcons.notConnected),
                   label: const Text('Computer not reached. Retry'),
                 ),
             ],
@@ -250,14 +251,14 @@ class _ChatPageState extends State<ChatPage> {
               child: runningHere
                   ? FilledButton.icon(
                       onPressed: _s.stop,
-                      icon: const Icon(Icons.stop),
+                      icon: const Icon(SceneIcons.stop),
                       label: const Text('Stop desktop apps'),
                     )
                   : FilledButton.icon(
                       onPressed: _s.busy || !_s.connected
                           ? null
                           : () => _send('Let desktop apps edit'),
-                      icon: const Icon(Icons.desktop_mac_outlined),
+                      icon: const Icon(SceneIcons.computer),
                       label: const Text('Let desktop apps edit'),
                     ),
             )
@@ -272,7 +273,6 @@ class _ChatPageState extends State<ChatPage> {
                     textCapitalization: TextCapitalization.sentences,
                     decoration: const InputDecoration(
                       hintText: 'Describe an edit',
-                      border: OutlineInputBorder(),
                     ),
                   ),
                 ),
@@ -281,7 +281,7 @@ class _ChatPageState extends State<ChatPage> {
                   IconButton.filled(
                     tooltip: 'Stop',
                     onPressed: _s.stop,
-                    icon: const Icon(Icons.stop),
+                    icon: const Icon(SceneIcons.stop),
                   )
                 else
                   IconButton.filled(
@@ -289,7 +289,7 @@ class _ChatPageState extends State<ChatPage> {
                     onPressed: _s.busy || !_s.connected
                         ? null
                         : () => _send(_input.text.trim()),
-                    icon: const Icon(Icons.arrow_upward),
+                    icon: const Icon(SceneIcons.send),
                   ),
               ],
             ),
@@ -323,13 +323,13 @@ class _ChatPageState extends State<ChatPage> {
                 onPressed: _s.busyChatId == chat.id
                     ? null
                     : () => _delete(chat),
-                icon: const Icon(Icons.delete_outline),
+                icon: const Icon(SceneIcons.delete),
               ),
             ),
           if (_s.paired) ...[
             const Divider(),
             ListTile(
-              leading: const Icon(Icons.link_off),
+              leading: const Icon(SceneIcons.unlink),
               title: const Text('Disconnect this computer'),
               onTap: () {
                 Navigator.pop(context);

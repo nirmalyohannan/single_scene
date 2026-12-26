@@ -149,7 +149,7 @@ void main() {
     expect(width(), 360);
     expect(height(), greaterThan(small * 1.6));
     expect(find.text('Split').hitTestable(), findsNothing);
-    expect(find.text('Export').hitTestable(), findsOneWidget);
+    expect(find.text('Export').hitTestable(), findsNothing);
     expect(find.byTooltip('Play').hitTestable(), findsOneWidget);
     expect(sizes, [1080]);
 

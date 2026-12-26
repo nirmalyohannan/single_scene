@@ -9,6 +9,7 @@ import '../data/project_store.dart';
 import '../editor/editor_page.dart';
 import '../engine/media_engine.dart';
 import '../widgets/name_dialog.dart';
+import '../widgets/scene_icons.dart';
 import '../widgets/wordmark.dart';
 
 class ProjectsPage extends StatefulWidget {
@@ -131,7 +132,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
       appBar: AppBar(title: const Wordmark()),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _create,
-        icon: const Icon(Icons.add),
+        icon: const Icon(SceneIcons.add),
         label: const Text('New project'),
       ),
       body: projects == null
@@ -143,7 +144,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
               children: [
                 for (final item in projects)
                   ListTile(
-                    leading: const Icon(Icons.movie_outlined),
+                    leading: const Icon(SceneIcons.movie),
                     title: Text(item.name),
                     subtitle: Text(
                       MaterialLocalizations.of(context)
@@ -151,6 +152,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
                     ),
                     onTap: () async => _open(await widget.store.load(item.id)),
                     trailing: PopupMenuButton<VoidCallback>(
+                      icon: const Icon(SceneIcons.more),
                       onSelected: (action) => action(),
                       itemBuilder: (_) => [
                         PopupMenuItem(

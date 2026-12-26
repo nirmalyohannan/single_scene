@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:scene_core/scene_core.dart';
 
+import '../widgets/scene_icons.dart';
 import 'editor_controller.dart';
 
 Color markerColor(MarkerColor color) => switch (color) {
@@ -70,7 +71,7 @@ class _MarkerDialogState extends State<_MarkerDialog> {
                 onPressed: () => setState(() => _color = color),
                 color: markerColor(color),
                 icon: Icon(
-                  _color == color ? Icons.check_circle : Icons.circle,
+                  _color == color ? SceneIcons.checkCircle : SceneIcons.dot,
                   color: markerColor(color),
                 ),
               ),

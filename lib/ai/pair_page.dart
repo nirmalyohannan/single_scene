@@ -50,7 +50,6 @@ class _PairPageState extends State<PairPage> {
           decoration: InputDecoration(
             labelText: 'Pairing code',
             hintText: 'singlescene://pair…',
-            border: const OutlineInputBorder(),
             errorText: _error,
           ),
         ),

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/scene_icons.dart';
+
 /// A button of the toolbar. Without [onTap] it cannot be used now.
 class ToolItem {
   const ToolItem(this.icon, this.label, this.onTap, {String? id})
@@ -75,8 +77,7 @@ class _ToolSearchState extends State<ToolSearch> {
                   autofocus: true,
                   decoration: const InputDecoration(
                     hintText: 'Find a tool',
-                    prefixIcon: Icon(Icons.search),
-                    border: OutlineInputBorder(),
+                    prefixIcon: Icon(SceneIcons.search),
                   ),
                   onChanged: (v) =>
                       setState(() => _words = v.trim().toLowerCase()),
@@ -101,7 +102,7 @@ class _ToolSearchState extends State<ToolSearch> {
                               tool,
                               handle: ReorderableDragStartListener(
                                 index: i,
-                                child: const Icon(Icons.drag_handle),
+                                child: const Icon(SceneIcons.drag),
                               ),
                             ),
                         ],

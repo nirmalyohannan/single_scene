@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../theme.dart';
+import '../widgets/scene_icons.dart';
 import 'editor_controller.dart';
 import 'marker_dialog.dart';
 import 'timeline_math.dart';
@@ -174,7 +175,7 @@ class _TimelineViewState extends State<TimelineView>
                           width: 28,
                           height: 24,
                           child: Icon(
-                            Icons.bookmark,
+                            SceneIcons.marker,
                             size: 18,
                             color: markerColor(marker.color),
                             semanticLabel: 'Marker ${marker.name}',
@@ -278,7 +279,7 @@ class _CutButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(6),
         ),
         child: Icon(
-          clip.transition == null ? Icons.add : Icons.compare,
+          clip.transition == null ? SceneIcons.add : SceneIcons.transition,
           size: 16,
           color: clip.transition == null
               ? null
@@ -331,14 +332,14 @@ class _TrackMenu extends StatelessWidget {
         alignment: Alignment.center,
         child: Icon(
           track.locked
-              ? Icons.lock_outline
+              ? SceneIcons.lock
               : track.hidden
-              ? Icons.visibility_off_outlined
+              ? SceneIcons.hidden
               : track.muted
-              ? Icons.volume_off_outlined
+              ? SceneIcons.mute
               : video
-              ? Icons.movie_outlined
-              : Icons.music_note_outlined,
+              ? SceneIcons.movie
+              : SceneIcons.music,
           size: 16,
         ),
       ),
@@ -571,7 +572,7 @@ class _ClipBoxState extends State<_ClipBox> {
                         left: (at - _newStart) / widget.ticksPerPixel - 6,
                         bottom: 2,
                         child: const IgnorePointer(
-                          child: Icon(Icons.diamond, size: 12),
+                          child: Icon(SceneIcons.keyframe, size: 12),
                         ),
                       ),
                 if (_c.marked?.contains(_clip.id) ?? false)
@@ -583,7 +584,7 @@ class _ClipBoxState extends State<_ClipBox> {
                         border: Border.all(color: colors.primary, width: 2),
                         borderRadius: BorderRadius.circular(6),
                       ),
-                      child: const Icon(Icons.check, size: 20),
+                      child: const Icon(SceneIcons.check, size: 20),
                     ),
                   ),
                 if (selected && !widget.track.locked) ...[

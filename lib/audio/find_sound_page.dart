@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../editor/editor_controller.dart';
+import '../theme.dart';
+import '../widgets/scene_icons.dart';
 import 'audio_source.dart';
 
 /// "3:07" or "1:02:03".
@@ -41,17 +43,9 @@ class _FindSoundPageState extends State<FindSoundPage> {
   /// Counts searches, so that a slow old one cannot replace a newer one.
   var _search = 0;
 
-  /// What is heard, and whether it is still on its way.
-  FoundSound? _heard;
-  var _opening = false;
-
-  FoundSound? _fetching;
-
   @override
   void dispose() {
-    if (_fetching case final sound?) unawaited(widget.source.cancel(sound));
-    _stopFetchingHeard();
-    unawaited(widget.controller.stopListening());
+    unawaited(widget.source.clear());
     _words.dispose();
     super.dispose();
   }
@@ -81,75 +75,27 @@ class _FindSoundPageState extends State<FindSoundPage> {
     });
   }
 
-  void _stopFetchingHeard() {
-    final heard = _heard;
-    if (heard == null || !_opening || heard.id == _fetching?.id) return;
-    unawaited(widget.source.cancel(heard));
-  }
-
-  Future<void> _hear(FoundSound sound) async {
-    _stopFetchingHeard();
-    if (_heard?.id == sound.id) {
-      setState(() => _heard = null);
-      return widget.controller.stopListening();
-    }
-    setState(() {
-      _heard = sound;
-      _opening = true;
-    });
-    try {
-      await widget.controller.stopListening();
-      final file = await widget.source.download(sound);
-      if (!mounted || _heard != sound) return;
-      await widget.controller.listen(file);
-      if (mounted && _heard == sound) setState(() => _opening = false);
-    } on PlatformException catch (e) {
-      if (!mounted || _heard != sound) return;
-      setState(() => _heard = null);
-      if (e.code == 'cancelled') return;
-      _say(e.message ?? 'Could not play');
-    }
-  }
-
-  Future<void> _add(FoundSound sound) async {
-    if (_fetching != null) return;
-    // Before it stops being heard, so that what it is fetching goes on.
-    _fetching = sound;
-    _stopFetchingHeard();
-    setState(() => _heard = null);
-    unawaited(widget.controller.stopListening());
-    String? path;
-    try {
-      path = await widget.source.download(sound);
-    } on PlatformException catch (e) {
-      if (mounted && e.code != 'cancelled') {
-        _say(e.message ?? 'The import failed');
-      }
-    }
-    if (!mounted) return;
-    setState(() => _fetching = null);
-    if (path == null) return;
-    final part = await showModalBottomSheet<(int, int)>(
+  Future<void> _open(FoundSound sound) async {
+    final part = await showModalBottomSheet<SoundPart>(
       context: context,
       isScrollControlled: true,
-      builder: (_) =>
-          PartSheet(controller: widget.controller, path: path!, sound: sound),
+      builder: (_) => PartSheet(
+        controller: widget.controller,
+        source: widget.source,
+        sound: sound,
+      ),
     );
     if (part == null || !mounted) return;
     final added = await widget.controller.addFoundSound(
-      path,
+      part.path,
       title: sound.title,
       author: sound.author,
       address: sound.address,
-      from: part.$1,
-      length: part.$2 - part.$1,
+      from: part.from,
+      length: part.to - part.from,
     );
     if (added && mounted) Navigator.pop(context);
   }
-
-  void _say(String message) =>
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -167,7 +113,7 @@ class _FindSoundPageState extends State<FindSoundPage> {
       actions: [
         IconButton(
           tooltip: 'Search',
-          icon: const Icon(Icons.search),
+          icon: const Icon(SceneIcons.search),
           onPressed: () => unawaited(_find()),
         ),
       ],
@@ -186,101 +132,49 @@ class _FindSoundPageState extends State<FindSoundPage> {
             ),
           )
         : ListView(children: [for (final sound in _found!) _row(sound)]),
-    bottomNavigationBar: _fetching == null ? null : _progressBar(),
   );
 
-  Widget _row(FoundSound sound) {
-    final heard = _heard?.id == sound.id;
-    return ListTile(
-      leading: SizedBox(
+  Widget _row(FoundSound sound) => ListTile(
+    leading: ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: SizedBox(
         width: 80,
         height: 45,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (sound.picture case final picture?)
-              Image.network(
-                picture,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => const SizedBox(),
-              ),
-            const ColoredBox(color: Colors.black38),
-            if (heard && _opening)
-              const Center(
-                child: SizedBox.square(
-                  dimension: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              )
-            else
-              Icon(
-                heard ? Icons.stop : Icons.play_arrow,
-                semanticLabel: heard ? 'Stop' : 'Listen',
-              ),
-          ],
-        ),
-      ),
-      title: Text(sound.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        [?sound.author, clockTime(sound.duration)].join(' · '),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      trailing: IconButton(
-        tooltip: 'Add',
-        icon: const Icon(Icons.add),
-        onPressed: _fetching == null ? () => unawaited(_add(sound)) : null,
-      ),
-      onTap: () => unawaited(_hear(sound)),
-    );
-  }
-
-  Widget _progressBar() => SafeArea(
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: StreamBuilder(
-              stream: widget.source.progress.where(
-                (p) => p.$1 == _fetching?.id,
-              ),
-              builder: (_, progress) => Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _fetching!.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 8),
-                  // YouTube needs some seconds before the first part arrives.
-                  LinearProgressIndicator(value: progress.data?.$2),
-                ],
-              ),
-            ),
+        child: switch (sound.picture) {
+          null => const ColoredBox(color: SceneColors.track),
+          final picture => Image.network(
+            picture,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) =>
+                const ColoredBox(color: SceneColors.track),
           ),
-          TextButton(
-            onPressed: () => unawaited(widget.source.cancel(_fetching!)),
-            child: const Text('Cancel'),
-          ),
-        ],
+        },
       ),
     ),
+    title: Text(sound.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+    subtitle: Text(
+      [?sound.author, clockTime(sound.duration)].join(' · '),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    ),
+    onTap: () => unawaited(_open(sound)),
   );
 }
 
-/// Chooses which part of a sound to add. Returns its start and end in ticks.
+/// The file of a sound, and the start and end of the wanted part in ticks.
+typedef SoundPart = ({String path, int from, int to});
+
+/// Fetches a sound, plays it, and lets the user choose which part to add.
+/// Returns a [SoundPart].
 class PartSheet extends StatefulWidget {
   const PartSheet({
     super.key,
     required this.controller,
-    required this.path,
+    required this.source,
     required this.sound,
   });
   final EditorController controller;
-  final String path;
+  final AudioSourceProvider source;
   final FoundSound sound;
 
   @override
@@ -288,7 +182,10 @@ class PartSheet extends StatefulWidget {
 }
 
 class _PartSheetState extends State<PartSheet> {
-  late final Future<Uint8List?> _peaks = widget.controller.peaksOf(widget.path);
+  /// Null until the sound has arrived.
+  String? _path;
+  String? _problem;
+  Future<Uint8List?>? _peaks;
   late RangeValues _part;
   var _playing = false;
 
@@ -304,10 +201,34 @@ class _PartSheetState extends State<PartSheet> {
       0,
       room >= ticksPerSecond ? min(room.toDouble(), _length) : _length,
     );
+    unawaited(_fetch());
+  }
+
+  Future<void> _fetch() async {
+    try {
+      final path = await widget.source.download(widget.sound);
+      if (!mounted) return;
+      setState(() {
+        _path = path;
+        _peaks = widget.controller.peaksOf(path);
+      });
+      await _listen();
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      setState(() => _problem = e.message ?? 'The sound could not be fetched');
+    }
+  }
+
+  void _retry() {
+    setState(() => _problem = null);
+    unawaited(_fetch());
   }
 
   @override
   void dispose() {
+    if (_path == null && _problem == null) {
+      unawaited(widget.source.cancel(widget.sound));
+    }
     unawaited(widget.controller.stopListening());
     super.dispose();
   }
@@ -333,7 +254,7 @@ class _PartSheetState extends State<PartSheet> {
 
   void _listenAgain() {
     if (!_playing) return;
-    unawaited(widget.controller.listen(widget.path, from: _part.start.round()));
+    unawaited(widget.controller.listen(_path!, from: _part.start.round()));
   }
 
   Future<void> _listen() async {
@@ -343,11 +264,33 @@ class _PartSheetState extends State<PartSheet> {
     }
     setState(() => _playing = true);
     try {
-      await widget.controller.listen(widget.path, from: _part.start.round());
+      await widget.controller.listen(_path!, from: _part.start.round());
     } on PlatformException {
       if (mounted) setState(() => _playing = false);
     }
   }
+
+  Widget _waiting() => switch (_problem) {
+    null => StreamBuilder(
+      stream: widget.source.progress.where((p) => p.$1 == widget.sound.id),
+      // YouTube needs some seconds before the first part arrives.
+      builder: (_, progress) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: LinearProgressIndicator(
+          value: progress.data?.$2,
+          borderRadius: BorderRadius.circular(2),
+        ),
+      ),
+    ),
+    final problem => Row(
+      children: [
+        Expanded(
+          child: Text(problem, maxLines: 3, overflow: TextOverflow.ellipsis),
+        ),
+        TextButton(onPressed: _retry, child: const Text('Try again')),
+      ],
+    ),
+  };
 
   @override
   Widget build(BuildContext context) => SafeArea(
@@ -364,30 +307,33 @@ class _PartSheetState extends State<PartSheet> {
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 16),
-          FutureBuilder(
-            future: _peaks,
-            builder: (_, peaks) => LayoutBuilder(
-              builder: (_, box) => GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapUp: (d) {
-                  _moveTo(d.localPosition.dx, box.maxWidth);
-                  _listenAgain();
-                },
-                onHorizontalDragUpdate: (d) =>
-                    _moveTo(d.localPosition.dx, box.maxWidth),
-                onHorizontalDragEnd: (_) => _listenAgain(),
-                child: CustomPaint(
-                  size: Size(box.maxWidth, 56),
-                  painter: _PartPainter(
-                    peaks.data,
-                    _part.start / _length,
-                    _part.end / _length,
-                    Theme.of(context).colorScheme.primary,
+          if (_path == null)
+            SizedBox(height: 56, child: Center(child: _waiting()))
+          else
+            FutureBuilder(
+              future: _peaks,
+              builder: (_, peaks) => LayoutBuilder(
+                builder: (_, box) => GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: (d) {
+                    _moveTo(d.localPosition.dx, box.maxWidth);
+                    _listenAgain();
+                  },
+                  onHorizontalDragUpdate: (d) =>
+                      _moveTo(d.localPosition.dx, box.maxWidth),
+                  onHorizontalDragEnd: (_) => _listenAgain(),
+                  child: CustomPaint(
+                    size: Size(box.maxWidth, 56),
+                    painter: _PartPainter(
+                      peaks.data,
+                      _part.start / _length,
+                      _part.end / _length,
+                      Theme.of(context).colorScheme.primary,
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
           RangeSlider(
             values: _part,
             max: _length,
@@ -402,8 +348,8 @@ class _PartSheetState extends State<PartSheet> {
             children: [
               IconButton(
                 tooltip: _playing ? 'Stop' : 'Listen from the start',
-                icon: Icon(_playing ? Icons.stop : Icons.play_arrow),
-                onPressed: () => unawaited(_listen()),
+                icon: Icon(_playing ? SceneIcons.stop : SceneIcons.play),
+                onPressed: _path == null ? null : () => unawaited(_listen()),
               ),
               Expanded(
                 child: Text(
@@ -412,11 +358,14 @@ class _PartSheetState extends State<PartSheet> {
                 ),
               ),
               FilledButton(
-                onPressed: _part.end - _part.start < ticksPerSecond ~/ 10
+                onPressed:
+                    _path == null ||
+                        _part.end - _part.start < ticksPerSecond ~/ 10
                     ? null
-                    : () => Navigator.pop(context, (
-                        _part.start.round(),
-                        _part.end.round(),
+                    : () => Navigator.pop<SoundPart>(context, (
+                        path: _path!,
+                        from: _part.start.round(),
+                        to: _part.end.round(),
                       )),
                 child: const Text('Add'),
               ),

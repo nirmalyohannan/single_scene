@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'widgets/scene_icons.dart';
+
 /// Black and white, so that only the footage and the clips have colour.
 abstract final class SceneColors {
   static const background = Color(0xFF0C1014);
@@ -55,6 +57,15 @@ ThemeData sceneTheme() {
       : other;
   return ThemeData(
     colorScheme: colors,
+    actionIconTheme: ActionIconThemeData(
+      backButtonIconBuilder: (_) => const Icon(SceneIcons.back),
+      closeButtonIconBuilder: (_) => const Icon(SceneIcons.close),
+    ),
+    inputDecorationTheme: InputDecorationThemeData(
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(20)),
+    ),
     iconButtonTheme: IconButtonThemeData(
       style: ButtonStyle(
         iconColor: WidgetStateProperty.resolveWith(

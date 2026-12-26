@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../widgets/choice_row.dart';
+import '../widgets/scene_icons.dart';
 import '../widgets/setting_slider.dart';
 import 'editor_controller.dart';
 
@@ -42,7 +43,7 @@ class DrawPanel extends StatelessWidget {
               IconButton(
                 tooltip: 'Remove last stroke',
                 onPressed: any ? c.undoStroke : null,
-                icon: const Icon(Icons.backspace_outlined),
+                icon: const Icon(SceneIcons.eraseLast),
               ),
               const SizedBox(width: 8),
               FilledButton(

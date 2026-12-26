@@ -88,6 +88,12 @@ class YouTubeAudio(private val context: Context) {
         }
     }
 
+    /** Deletes the sounds that were fetched but not imported. */
+    fun clear() {
+        File(context.cacheDir, "youtube").listFiles()
+            ?.filter { it.name.substringBefore('.') !in coming }?.forEach { it.delete() }
+    }
+
     fun cancel(id: String) {
         if (coming.remove(id)) tool.destroyProcessById(id)
     }

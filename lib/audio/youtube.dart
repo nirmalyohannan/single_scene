@@ -11,7 +11,10 @@ import 'audio_source.dart';
 /// YouTube, read by the paired computer. It must be running the bridge.
 class YouTubeOnComputer implements AudioSourceProvider {
   YouTubeOnComputer(this._pairing, {Directory? folder})
-    : _folder = folder ?? Directory('${Directory.systemTemp.path}/youtube');
+    : _folder = folder ?? defaultFolder;
+
+  static Directory get defaultFolder =>
+      Directory('${Directory.systemTemp.path}/youtube');
 
   final Pairing _pairing;
   final Directory _folder;
@@ -87,6 +90,13 @@ class YouTubeOnComputer implements AudioSourceProvider {
   @override
   Future<void> cancel(FoundSound sound) async =>
       _coming.remove(sound.id)?.close(force: true);
+
+  @override
+  Future<void> clear() => _clear(_folder);
+
+  static Future<void> _clear(Directory folder) async {
+    if (folder.existsSync()) await folder.delete(recursive: true);
+  }
 
   Future<HttpClientResponse> _ask(
     HttpClient client,
@@ -166,5 +176,13 @@ class YouTube implements AudioSourceProvider {
     _cancelled.add(sound.id);
     await phone.cancel(sound);
     await computer?.cancel(sound);
+  }
+
+  @override
+  Future<void> clear() async {
+    await phone.clear();
+    // Also when the computer was disconnected since.
+    await (computer?.clear() ??
+        YouTubeOnComputer._clear(YouTubeOnComputer.defaultFolder));
   }
 }

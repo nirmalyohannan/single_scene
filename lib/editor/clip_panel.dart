@@ -4,6 +4,7 @@ import 'package:flutter/material.dart' hide Easing;
 import 'package:scene_core/scene_core.dart';
 
 import '../widgets/choice_row.dart';
+import '../widgets/scene_icons.dart';
 import '../widgets/setting_slider.dart';
 import 'editor_controller.dart';
 import 'speed_sheet.dart';
@@ -198,7 +199,7 @@ class _ClipPanelState extends State<ClipPanel> {
               spacing: 8,
               children: [
                 ActionChip(
-                  avatar: const Icon(Icons.show_chart, size: 18),
+                  avatar: const Icon(SceneIcons.curve, size: 18),
                   label: const Text('Speed curve'),
                   onPressed: () => showModalBottomSheet<void>(
                     context: context,
@@ -227,7 +228,7 @@ class _ClipPanelState extends State<ClipPanel> {
                   ),
                 if (picture)
                   ActionChip(
-                    avatar: const Icon(Icons.ac_unit, size: 18),
+                    avatar: const Icon(SceneIcons.freeze, size: 18),
                     label: const Text('Freeze here'),
                     onPressed:
                         _c.position.value >= clip.start &&
@@ -245,7 +246,7 @@ class _ClipPanelState extends State<ClipPanel> {
               spacing: 8,
               children: [
                 ActionChip(
-                  avatar: const Icon(Icons.speed, size: 18),
+                  avatar: const Icon(SceneIcons.speed, size: 18),
                   label: Text(_c.listening ? 'Listening…' : 'Match loudness'),
                   onPressed: _c.listening || !media.kind.isFile
                       ? null
@@ -253,7 +254,7 @@ class _ClipPanelState extends State<ClipPanel> {
                 ),
                 if (picture)
                   ActionChip(
-                    avatar: const Icon(Icons.graphic_eq, size: 18),
+                    avatar: const Icon(SceneIcons.beats, size: 18),
                     label: const Text('Extract sound'),
                     onPressed: () =>
                         _c.edit('clip_extract_audio', {'clipId': clip.id}),
@@ -568,7 +569,7 @@ class _ClipPanelState extends State<ClipPanel> {
             : 'Delete $label keyframe',
         onPressed: () => _c.toggleKeyframe(prop),
         icon: Icon(
-          here == null ? Icons.diamond_outlined : Icons.diamond,
+          here == null ? SceneIcons.keyframeAdd : SceneIcons.keyframe,
           size: 18,
           color: clip.prop(prop).moves
               ? Theme.of(context).colorScheme.primary

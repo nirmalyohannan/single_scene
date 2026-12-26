@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../engine/media_engine.dart';
+import '../widgets/scene_icons.dart';
 
 /// Exports a timeline to the gallery, and others with the same choices.
 class ExportSheet extends StatefulWidget {
@@ -285,7 +286,7 @@ class _ExportSheetState extends State<ExportSheet> {
           padding: const EdgeInsets.only(top: 8),
           child: Row(
             children: [
-              const Icon(Icons.info_outline, size: 18),
+              const Icon(SceneIcons.info, size: 18),
               const SizedBox(width: 8),
               Expanded(child: Text(loss, style: small)),
             ],
@@ -361,7 +362,7 @@ class _ExportSheetState extends State<ExportSheet> {
                 if (_saved case final saved?) ...[
                   OutlinedButton.icon(
                     onPressed: () => unawaited(widget.engine.share(saved)),
-                    icon: const Icon(Icons.share),
+                    icon: const Icon(SceneIcons.share),
                     label: const Text('Share'),
                   ),
                   const SizedBox(height: 8),

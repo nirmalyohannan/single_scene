@@ -33,6 +33,10 @@ class YouTubeChannel(context: Context, messenger: BinaryMessenger) : MethodChann
                 youtube.cancel(call.arguments as String)
                 result.success(null)
             }
+            "clear" -> run(result) {
+                youtube.clear()
+                null // Flutter cannot read Unit.
+            }
             else -> result.notImplemented()
         }
     }

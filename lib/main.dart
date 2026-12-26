@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker_android/image_picker_android.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:path_provider/path_provider.dart';
@@ -10,6 +12,8 @@ import 'ai/ai_session.dart';
 import 'ai/background.dart';
 import 'ai/chat.dart';
 import 'ai/pair_page.dart';
+import 'audio/audio_source.dart';
+import 'audio/youtube.dart';
 import 'data/project_store.dart';
 import 'engine/media_engine.dart';
 import 'projects/projects_page.dart';
@@ -21,6 +25,18 @@ Future<void> main() async {
   if (ImagePickerPlatform.instance case final ImagePickerAndroid picker) {
     picker.useAndroidPhotoPicker = true;
   }
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks([
+      'Phosphor Icons',
+    ], await rootBundle.loadString('assets/icons/LICENSE.txt'));
+  });
+  // Left over if the app was ended during a search.
+  unawaited(
+    YouTube(
+      YouTubeOnPhone(),
+      null,
+    ).clear().onError<PlatformException>((_, _) {}),
+  );
   final documents = await getApplicationDocumentsDirectory();
   final projects = Directory('${documents.path}/projects');
   final background = Background();

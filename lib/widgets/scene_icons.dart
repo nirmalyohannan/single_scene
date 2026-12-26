@@ -1,0 +1,266 @@
+import 'package:flutter/widgets.dart';
+
+/// The app's icons: Phosphor Icons 2, whose lines have round ends. The licence
+/// is in assets/icons. The build keeps only the ones named here.
+abstract final class SceneIcons {
+  static const _lines = 'PhosphorBold';
+  static const _filled = 'PhosphorFill';
+
+  /// plus
+  static const add = IconData(0xe3d4, fontFamily: _lines);
+
+  /// sliders-horizontal
+  static const adjust = IconData(0xe434, fontFamily: _lines);
+
+  /// circle-half
+  static const adjustmentLayer = IconData(0xe18c, fontFamily: _lines);
+
+  /// sparkle
+  static const ai = IconData(0xe6a2, fontFamily: _filled);
+
+  /// text-align-center
+  static const alignCenter = IconData(0xe480, fontFamily: _lines);
+
+  /// text-align-left
+  static const alignLeft = IconData(0xe484, fontFamily: _lines);
+
+  /// text-align-right
+  static const alignRight = IconData(0xe486, fontFamily: _lines);
+
+  /// checks
+  static const applyToAll = IconData(0xe53a, fontFamily: _lines);
+
+  /// magic-wand
+  static const auto = IconData(0xe6b6, fontFamily: _lines);
+
+  /// arrow-left
+  static const back = IconData(0xe058, fontFamily: _lines);
+
+  /// battery-warning
+  static const battery = IconData(0xe0c8, fontFamily: _lines);
+
+  /// waveform
+  static const beats = IconData(0xe802, fontFamily: _lines);
+
+  /// camera
+  static const camera = IconData(0xe10e, fontFamily: _lines);
+
+  /// target
+  static const changedDot = IconData(0xe47c, fontFamily: _lines);
+
+  /// check
+  static const check = IconData(0xe182, fontFamily: _lines);
+
+  /// check-circle
+  static const checkCircle = IconData(0xe184, fontFamily: _filled);
+
+  /// radio-button
+  static const chosenDot = IconData(0xeb08, fontFamily: _filled);
+
+  /// waveform-slash
+  static const clearBeats = IconData(0xe800, fontFamily: _lines);
+
+  /// x
+  static const close = IconData(0xe4f6, fontFamily: _lines);
+
+  /// palette
+  static const colour = IconData(0xe6c8, fontFamily: _lines);
+
+  /// desktop
+  static const computer = IconData(0xe560, fontFamily: _lines);
+
+  /// copy
+  static const copy = IconData(0xe1ca, fontFamily: _lines);
+
+  /// chart-line
+  static const curve = IconData(0xe154, fontFamily: _lines);
+
+  /// trash
+  static const delete = IconData(0xe4a6, fontFamily: _lines);
+
+  /// circle
+  static const dot = IconData(0xe18a, fontFamily: _filled);
+
+  /// caret-down
+  static const down = IconData(0xe136, fontFamily: _lines);
+
+  /// dots-six
+  static const drag = IconData(0xe794, fontFamily: _lines);
+
+  /// paint-brush
+  static const draw = IconData(0xe6f0, fontFamily: _lines);
+
+  /// copy-simple
+  static const duplicate = IconData(0xe1cc, fontFamily: _lines);
+
+  /// pencil-simple
+  static const edit = IconData(0xe3b4, fontFamily: _lines);
+
+  /// text-aa
+  static const editText = IconData(0xe6ee, fontFamily: _lines);
+
+  /// backspace
+  static const eraseLast = IconData(0xe0ae, fontFamily: _lines);
+
+  /// folder-open
+  static const files = IconData(0xe256, fontFamily: _lines);
+
+  /// snowflake
+  static const freeze = IconData(0xe5aa, fontFamily: _lines);
+
+  /// ear
+  static const hearing = IconData(0xe70c, fontFamily: _lines);
+
+  /// eye-slash
+  static const hidden = IconData(0xe224, fontFamily: _lines);
+
+  /// clock-counter-clockwise
+  static const history = IconData(0xe1a0, fontFamily: _lines);
+
+  /// info
+  static const info = IconData(0xe2ce, fontFamily: _lines);
+
+  /// list-bullets
+  static const instructions = IconData(0xe2f2, fontFamily: _lines);
+
+  /// diamond
+  static const keyframe = IconData(0xe1ec, fontFamily: _filled);
+
+  /// diamond
+  static const keyframeAdd = IconData(0xe1ec, fontFamily: _lines);
+
+  /// link-simple
+  static const link = IconData(0xe2e6, fontFamily: _lines);
+
+  /// lock-simple
+  static const lock = IconData(0xe308, fontFamily: _lines);
+
+  /// bookmark-simple
+  static const marker = IconData(0xe0ea, fontFamily: _filled);
+
+  /// bookmark-simple
+  static const markerAdd = IconData(0xe0ea, fontFamily: _lines);
+
+  /// image
+  static const media = IconData(0xe2ca, fontFamily: _lines);
+
+  /// microphone
+  static const microphone = IconData(0xe326, fontFamily: _lines);
+
+  /// dots-three-vertical
+  static const more = IconData(0xe208, fontFamily: _lines);
+
+  /// film-slate
+  static const movie = IconData(0xe8c2, fontFamily: _lines);
+
+  /// music-note
+  static const music = IconData(0xe33c, fontFamily: _lines);
+
+  /// speaker-slash
+  static const mute = IconData(0xe45a, fontFamily: _lines);
+
+  /// microphone-slash
+  static const muteOriginal = IconData(0xe328, fontFamily: _lines);
+
+  /// tree-structure
+  static const nested = IconData(0xe67c, fontFamily: _lines);
+
+  /// note-pencil
+  static const newChat = IconData(0xe34c, fontFamily: _lines);
+
+  /// cloud-slash
+  static const notConnected = IconData(0xe1b6, fontFamily: _lines);
+
+  /// arrow-square-out
+  static const open = IconData(0xe5de, fontFamily: _lines);
+
+  /// stack
+  static const overlay = IconData(0xe466, fontFamily: _lines);
+
+  /// clipboard-text
+  static const paste = IconData(0xe198, fontFamily: _lines);
+
+  /// pause
+  static const pause = IconData(0xe39e, fontFamily: _filled);
+
+  /// play
+  static const play = IconData(0xe3d0, fontFamily: _filled);
+
+  /// play-circle
+  static const playCircle = IconData(0xe3d2, fontFamily: _lines);
+
+  /// arrow-u-up-right
+  static const redo = IconData(0xe08c, fontFamily: _lines);
+
+  /// arrow-counter-clockwise
+  static const reset = IconData(0xe038, fontFamily: _lines);
+
+  /// floppy-disk
+  static const save = IconData(0xe248, fontFamily: _lines);
+
+  /// chart-bar
+  static const scopes = IconData(0xe150, fontFamily: _lines);
+
+  /// magnifying-glass
+  static const search = IconData(0xe30c, fontFamily: _lines);
+
+  /// list-checks
+  static const select = IconData(0xeadc, fontFamily: _lines);
+
+  /// arrow-up
+  static const send = IconData(0xe08e, fontFamily: _lines);
+
+  /// gear-six
+  static const settings = IconData(0xe272, fontFamily: _lines);
+
+  /// share-network
+  static const share = IconData(0xe408, fontFamily: _lines);
+
+  /// magnet-straight
+  static const snap = IconData(0xe682, fontFamily: _lines);
+
+  /// music-notes
+  static const sounds = IconData(0xe340, fontFamily: _lines);
+
+  /// gauge
+  static const speed = IconData(0xe628, fontFamily: _lines);
+
+  /// scissors
+  static const split = IconData(0xeae0, fontFamily: _lines);
+
+  /// smiley
+  static const stickers = IconData(0xe436, fontFamily: _lines);
+
+  /// stop
+  static const stop = IconData(0xe46c, fontFamily: _filled);
+
+  /// stop-circle
+  static const stopRecording = IconData(0xe46e, fontFamily: _filled);
+
+  /// text-t
+  static const text = IconData(0xe48a, fontFamily: _lines);
+
+  /// rows
+  static const timeline = IconData(0xe5a2, fontFamily: _lines);
+
+  /// stack-plus
+  static const timelineAdd = IconData(0xedf6, fontFamily: _lines);
+
+  /// square-split-horizontal
+  static const transition = IconData(0xe870, fontFamily: _lines);
+
+  /// arrow-u-up-left
+  static const undo = IconData(0xe08a, fontFamily: _lines);
+
+  /// link-break
+  static const unlink = IconData(0xe2e4, fontFamily: _lines);
+
+  /// caret-up
+  static const up = IconData(0xe13c, fontFamily: _lines);
+
+  /// video-camera
+  static const video = IconData(0xe4da, fontFamily: _lines);
+
+  /// youtube-logo
+  static const youtube = IconData(0xe4fc, fontFamily: _lines);
+}

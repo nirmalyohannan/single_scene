@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../widgets/scene_icons.dart';
 import 'editor_controller.dart';
 
 /// Made by tool/make_sounds.py. The keys are file names.
@@ -53,12 +54,12 @@ class _SoundsSheetState extends State<SoundsSheet> {
               for (final MapEntry(key: file, value: name)
                   in soundEffects.entries)
                 ListTile(
-                  leading: const Icon(Icons.play_circle_outline),
+                  leading: const Icon(SceneIcons.playCircle),
                   title: Text(name),
                   onTap: () => widget.controller.listenToEffect(file),
                   trailing: IconButton(
                     tooltip: 'Add $name',
-                    icon: const Icon(Icons.add),
+                    icon: const Icon(SceneIcons.add),
                     onPressed: () {
                       unawaited(widget.controller.addEffect(file, name));
                       Navigator.pop(context);

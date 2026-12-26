@@ -5,6 +5,7 @@ import 'package:scene_core/scene_core.dart';
 
 import '../editor/editor_controller.dart';
 import '../widgets/name_dialog.dart';
+import '../widgets/scene_icons.dart';
 import '../widgets/setting_slider.dart';
 import 'color_wheel.dart';
 import 'curve_editor.dart';
@@ -163,7 +164,7 @@ class _GradePanelState extends State<GradePanel> {
       const Spacer(),
       PopupMenuButton<int>(
         tooltip: 'Scopes',
-        icon: const Icon(Icons.insights),
+        icon: const Icon(SceneIcons.scopes),
         onSelected: (i) => _c.scope.value = i < 0 ? null : Scope.values[i],
         itemBuilder: (_) => [
           const PopupMenuItem(value: -1, child: Text('No scope')),
@@ -178,14 +179,14 @@ class _GradePanelState extends State<GradePanel> {
       IconButton(
         tooltip: 'Use on all clips',
         onPressed: () => _c.editGrade('grade_copy'),
-        icon: const Icon(Icons.library_add_check_outlined),
+        icon: const Icon(SceneIcons.applyToAll),
       ),
       IconButton(
         tooltip: 'Remove the grade',
         onPressed: grade.isNone && grade.range == null
             ? null
             : () => _c.editGrade('grade_reset'),
-        icon: const Icon(Icons.restart_alt),
+        icon: const Icon(SceneIcons.reset),
       ),
     ],
   );
@@ -198,7 +199,7 @@ class _GradePanelState extends State<GradePanel> {
         children: [
           if (_c.project.mediaById(_c.selected!.$2.mediaId).kind.isFile)
             ActionChip(
-              avatar: const Icon(Icons.auto_fix_high, size: 18),
+              avatar: const Icon(SceneIcons.auto, size: 18),
               label: const Text('Auto'),
               onPressed: _c.autoCorrect,
             ),
@@ -216,7 +217,7 @@ class _GradePanelState extends State<GradePanel> {
             ),
           if (!grade.isNone)
             ActionChip(
-              avatar: const Icon(Icons.save_outlined, size: 18),
+              avatar: const Icon(SceneIcons.save, size: 18),
               label: const Text('Save this grade'),
               onPressed: () async {
                 final name = await showNameDialog(
@@ -268,7 +269,7 @@ class _GradePanelState extends State<GradePanel> {
                 onSelected: (_) => set(lut.id),
               ),
             ActionChip(
-              avatar: const Icon(Icons.add, size: 18),
+              avatar: const Icon(SceneIcons.add, size: 18),
               label: const Text('Add .cube file'),
               onPressed: _c.importLut,
             ),
@@ -323,7 +324,7 @@ class _GradePanelState extends State<GradePanel> {
               ),
             if (others.length > 1)
               ActionChip(
-                avatar: const Icon(Icons.library_add_check_outlined, size: 18),
+                avatar: const Icon(SceneIcons.applyToAll, size: 18),
                 label: const Text('Same for all videos'),
                 onPressed: () => _c.setLog(media.log, everywhere: true),
               ),
@@ -368,10 +369,10 @@ class _GradePanelState extends State<GradePanel> {
                   onPressed: () => setState(() => _band = band),
                   icon: Icon(
                     _band == band
-                        ? Icons.radio_button_checked
+                        ? SceneIcons.chosenDot
                         : grade.hsl.containsKey(band)
-                        ? Icons.adjust
-                        : Icons.circle,
+                        ? SceneIcons.changedDot
+                        : SceneIcons.dot,
                     color: color,
                   ),
                 ),
@@ -527,10 +528,10 @@ class _GradePanelState extends State<GradePanel> {
                 onPressed: () => setState(() => _channel = channel),
                 icon: Icon(
                   _channel == channel
-                      ? Icons.radio_button_checked
+                      ? SceneIcons.chosenDot
                       : grade.curves.containsKey(channel)
-                      ? Icons.adjust
-                      : Icons.circle,
+                      ? SceneIcons.changedDot
+                      : SceneIcons.dot,
                   color: color,
                 ),
               ),
@@ -559,7 +560,7 @@ class _GradePanelState extends State<GradePanel> {
                   'points': const <Object?>[],
                 })
               : null,
-          icon: const Icon(Icons.restart_alt),
+          icon: const Icon(SceneIcons.reset),
         ),
       ],
     ),

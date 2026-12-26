@@ -3,6 +3,7 @@ import 'package:scene_core/scene_core.dart';
 
 import '../widgets/choice_row.dart';
 import '../widgets/name_dialog.dart';
+import '../widgets/scene_icons.dart';
 import '../widgets/setting_slider.dart';
 import 'editor_controller.dart';
 
@@ -69,7 +70,7 @@ class _TextPanelState extends State<TextPanel> {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
-            trailing: const Icon(Icons.edit_outlined),
+            trailing: const Icon(SceneIcons.edit),
             onTap: () => _editWords(clip),
           ),
           ChoiceRow([
@@ -96,7 +97,7 @@ class _TextPanelState extends State<TextPanel> {
                 onSelected: (_) => set('fontId', font.id),
               ),
             ActionChip(
-              avatar: const Icon(Icons.add, size: 18),
+              avatar: const Icon(SceneIcons.add, size: 18),
               label: const Text('Add font'),
               onPressed: _c.importFont,
             ),
@@ -119,9 +120,9 @@ class _TextPanelState extends State<TextPanel> {
               onSelected: (v) => set('shadow', v),
             ),
             for (final (side, icon) in const [
-              (TextSide.left, Icons.format_align_left),
-              (TextSide.center, Icons.format_align_center),
-              (TextSide.right, Icons.format_align_right),
+              (TextSide.left, SceneIcons.alignLeft),
+              (TextSide.center, SceneIcons.alignCenter),
+              (TextSide.right, SceneIcons.alignRight),
             ])
               ChoiceChip(
                 showCheckmark: false,
@@ -167,7 +168,7 @@ class _TextPanelState extends State<TextPanel> {
           Align(
             alignment: Alignment.centerLeft,
             child: ActionChip(
-              avatar: const Icon(Icons.library_add_check_outlined, size: 18),
+              avatar: const Icon(SceneIcons.applyToAll, size: 18),
               label: const Text('Use this style on all text'),
               onPressed: () => _c.styleAllText(text),
             ),

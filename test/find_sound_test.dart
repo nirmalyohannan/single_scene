@@ -32,6 +32,7 @@ class _Fake implements AudioSourceProvider {
   // Made during the test, so that it follows the test's clock.
   late Completer<String> done;
   var cancelled = 0;
+  var cleared = 0;
   PlatformException? problem;
 
   @override
@@ -61,6 +62,9 @@ class _Fake implements AudioSourceProvider {
     cancelled++;
     done.completeError(PlatformException(code: 'cancelled'));
   }
+
+  @override
+  Future<void> clear() async => cleared++;
 }
 
 void main() {
@@ -120,17 +124,15 @@ void main() {
     expect(find.text('A band · 3:20'), findsOneWidget);
 
     await t.tap(find.text('A song'));
-    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    final add = find.widgetWithText(FilledButton, 'Add');
+    expect(t.widget<FilledButton>(add).enabled, isFalse, reason: 'on its way');
     source.done.complete(source.file);
     await t.pumpAndSettle();
+    // It plays without being asked to.
     final listen = calls.lastWhere((m) => m.method == 'listen');
     expect((listen.arguments as Map)['path'], source.file);
-
-    await t.tap(find.byTooltip('Add').first);
-    await t.pump();
-    expect(find.text('Cancel'), findsOneWidget);
-    source.done.complete(source.file);
-    await t.pumpAndSettle();
+    expect(find.byTooltip('Stop'), findsOneWidget);
     expect(find.text('0:00 to 3:20'), findsOneWidget);
 
     // Halve it at the end, then put its middle in the middle.
@@ -157,38 +159,48 @@ void main() {
     c.dispose();
   });
 
-  testWidgets('a download can be cancelled, also by leaving', (t) async {
+  testWidgets('closing the sheet stops fetching or playing', (t) async {
     await open(t);
-    await t.tap(find.byTooltip('Add').first);
-    await t.pump();
-    await t.tap(find.text('Cancel'));
+    await t.tap(find.text('A song'));
+    await t.pump(const Duration(seconds: 1));
+    await t.tapAt(const Offset(10, 10));
     await t.pumpAndSettle();
+    expect(find.byType(PartSheet), findsNothing);
     expect(source.cancelled, 1);
-    expect(find.byType(SnackBar), findsNothing);
-    await t.tap(find.byTooltip('Add').first);
-    await t.pump();
+
+    await t.tap(find.text('Another song'));
+    await t.pump(const Duration(seconds: 1));
+    source.done.complete(source.file);
+    await t.pumpAndSettle();
+    calls.clear();
+    await t.tapAt(const Offset(10, 10));
+    await t.pumpAndSettle();
+    expect(calls.map((m) => m.method), contains('stopListening'));
+    expect(source.cancelled, 1);
+    expect(source.cleared, 0, reason: 'it may be opened again');
     await t.tap(find.byType(BackButton));
     await t.pumpAndSettle();
-    expect(source.cancelled, 2);
+    expect(source.cleared, 1);
     expect(c.project.media, isEmpty);
     c.dispose();
   });
 
-  testWidgets('hearing another sound stops fetching the first', (t) async {
+  testWidgets('a failed download can be tried again', (t) async {
     await open(t);
     await t.tap(find.text('A song'));
+    await t.pump(const Duration(seconds: 1));
+    source.done.completeError(
+      PlatformException(code: 'failed', message: 'No internet'),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('No internet'), findsOneWidget);
+    await t.tap(find.text('Try again'));
     await t.pump();
-    await t.tap(find.text('Another song'));
-    await t.pump();
-    expect(source.cancelled, 1);
-    // Adding what is being fetched to hear it goes on with that.
-    await t.tap(find.byTooltip('Add').last);
-    await t.pump();
-    expect(source.cancelled, 1);
     source.done.complete(source.file);
     await t.pumpAndSettle();
-    expect(find.byType(PartSheet), findsOneWidget);
+    expect(find.byTooltip('Stop'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
+    expect(source.cancelled, 0);
     c.dispose();
   });
 
