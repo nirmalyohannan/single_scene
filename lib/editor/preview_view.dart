@@ -28,7 +28,7 @@ class _PreviewViewState extends State<PreviewView> {
   /// The selected clip, if it is a picture at the playhead that can be edited.
   Clip? get _target {
     final selected = _c.selected;
-    if (selected == null) return null;
+    if (selected == null || _c.shown != _c.timeline) return null;
     final (track, clip) = selected;
     final at = _c.position.value;
     final visible = at >= clip.start && at <= clip.end && !track.hidden;
@@ -139,7 +139,7 @@ class _PreviewViewState extends State<PreviewView> {
 
   @override
   Widget build(BuildContext context) {
-    final timeline = _c.timeline;
+    final timeline = _c.shown;
     final texture = _c.textureId;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),

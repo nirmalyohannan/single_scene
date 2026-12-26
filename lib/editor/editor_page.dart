@@ -23,6 +23,7 @@ import 'speech_sheet.dart';
 import 'sticker_sheet.dart';
 import 'text_panel.dart';
 import 'timeline_view.dart';
+import 'tool_search.dart';
 
 class EditorPage extends StatefulWidget {
   const EditorPage({
@@ -191,11 +192,16 @@ class _TimelineTabs extends StatelessWidget {
               for (final t in controller.project.timelines)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(t.name),
-                    showCheckmark: false,
-                    selected: t.id == controller.timeline.id,
-                    onSelected: (_) => controller.openTimeline(t.id),
+                  child: GestureDetector(
+                    onLongPressStart: (_) => controller.compare(t.id),
+                    onLongPressEnd: (_) => controller.compare(null),
+                    onLongPressCancel: () => controller.compare(null),
+                    child: ChoiceChip(
+                      label: Text(t.name),
+                      showCheckmark: false,
+                      selected: t.id == controller.shown.id,
+                      onSelected: (_) => controller.openTimeline(t.id),
+                    ),
                   ),
                 ),
             ],
@@ -214,6 +220,14 @@ class _TimelineTabs extends StatelessWidget {
               value: () => controller.addTimeline(clone: false),
               child: const Text('New empty timeline'),
             ),
+            if (controller.project.timelines.length > 1)
+              PopupMenuItem(
+                value: () => controller.report(
+                  'Hold the name of another timeline to see it at the same '
+                  'moment',
+                ),
+                child: const Text('Compare timelines'),
+              ),
             PopupMenuItem(
               value: () => _rename(context, controller.timeline),
               child: const Text('Rename'),
@@ -390,123 +404,135 @@ class _Tools extends StatelessWidget {
       );
     }
     final hasClips = c.timeline.duration > 0;
+    final tools = [
+      ToolItem(Icons.content_cut, 'Split', hasClips ? c.split : null),
+      if (selected case (final track, final clip)) ...[
+        if (panel != null)
+          ToolItem(
+            Icons.view_timeline_outlined,
+            'Timeline',
+            () => onPanel(null),
+          ),
+        if (panel != _Panel.text && clip.text != null)
+          ToolItem(Icons.text_fields, 'Edit text', () => onPanel(_Panel.text)),
+        if (panel != _Panel.adjust)
+          ToolItem(Icons.tune, 'Adjust', () => onPanel(_Panel.adjust)),
+        if (panel != _Panel.grade && track.kind == TrackKind.video)
+          ToolItem(
+            Icons.palette_outlined,
+            'Colour',
+            () => onPanel(_Panel.grade),
+          ),
+        if (c.ripples(track))
+          ToolItem(Icons.layers_outlined, 'Overlay', c.moveToOverlay),
+        if (c.selectedSounds) ...[
+          if (c.selectedHasBeats)
+            ToolItem(Icons.music_off_outlined, 'Clear beats', c.clearBeats)
+          else
+            ToolItem(
+              Icons.graphic_eq,
+              c.listening ? 'Listening…' : 'Beats',
+              c.listening ? null : c.markBeats,
+            ),
+          ToolItem(
+            Icons.voice_over_off_outlined,
+            'Cut silences',
+            () => showModalBottomSheet<void>(
+              context: context,
+              builder: (_) => SilenceSheet(controller: c, clip: clip),
+            ),
+          ),
+        ],
+        ToolItem(Icons.copy_outlined, 'Copy', c.copy),
+        ToolItem(
+          Icons.control_point_duplicate,
+          'Duplicate',
+          () => c.edit('clip_duplicate', {'clipId': clip.id}),
+        ),
+        ToolItem(
+          Icons.delete_outline,
+          'Delete',
+          () => c.edit('clip_delete', {
+            'clipId': clip.id,
+            'ripple': c.ripples(track),
+          }),
+        ),
+      ],
+      ToolItem(
+        Icons.add_photo_alternate_outlined,
+        c.importing ? 'Adding…' : 'Media',
+        c.importing ? null : c.importMedia,
+      ),
+      ToolItem(
+        Icons.folder_open_outlined,
+        'Files',
+        c.importing ? null : c.importFiles,
+      ),
+      c.recording
+          ? ToolItem(Icons.stop_circle_outlined, 'Stop', c.stopVoice)
+          : ToolItem(Icons.mic_none, 'Voice', c.startVoice),
+      ToolItem(
+        Icons.library_music_outlined,
+        'Sounds',
+        () => showModalBottomSheet<void>(
+          context: context,
+          builder: (_) => SoundsSheet(controller: c),
+        ),
+      ),
+      ToolItem(
+        Icons.travel_explore,
+        'YouTube',
+        () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                FindSoundPage(controller: c, source: YouTubeOnPhone()),
+          ),
+        ),
+      ),
+      ToolItem(Icons.title, 'Text', hasClips ? () => _addText(context) : null),
+      ToolItem(Icons.brush_outlined, 'Draw', hasClips ? c.startDrawing : null),
+      ToolItem(
+        Icons.emoji_emotions_outlined,
+        'Stickers',
+        hasClips
+            ? () => showModalBottomSheet<void>(
+                context: context,
+                builder: (_) => StickerSheet(controller: c),
+              )
+            : null,
+      ),
+      ToolItem(
+        Icons.filter_b_and_w_outlined,
+        'Colour layer',
+        hasClips
+            ? () {
+                c.addColorLayer();
+                onPanel(_Panel.grade);
+              }
+            : null,
+      ),
+      if (c.canPaste) ToolItem(Icons.content_paste, 'Paste', c.paste),
+      if (hasClips) ...[
+        ToolItem(Icons.checklist, 'Select', c.startMarking),
+        ToolItem(Icons.bookmark_add_outlined, 'Marker', c.addMarker),
+      ],
+    ];
     return SizedBox(
       height: 68,
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
-          _Tool(Icons.content_cut, 'Split', hasClips ? c.split : null),
-          if (selected case (final track, final clip)) ...[
-            if (panel != null)
-              _Tool(
-                Icons.view_timeline_outlined,
-                'Timeline',
-                () => onPanel(null),
-              ),
-            if (panel != _Panel.text && clip.text != null)
-              _Tool(Icons.text_fields, 'Edit text', () => onPanel(_Panel.text)),
-            if (panel != _Panel.adjust)
-              _Tool(Icons.tune, 'Adjust', () => onPanel(_Panel.adjust)),
-            if (panel != _Panel.grade && track.kind == TrackKind.video)
-              _Tool(
-                Icons.palette_outlined,
-                'Colour',
-                () => onPanel(_Panel.grade),
-              ),
-            if (c.ripples(track))
-              _Tool(Icons.layers_outlined, 'Overlay', c.moveToOverlay),
-            if (c.selectedSounds) ...[
-              if (c.selectedHasBeats)
-                _Tool(Icons.music_off_outlined, 'Clear beats', c.clearBeats)
-              else
-                _Tool(
-                  Icons.graphic_eq,
-                  c.listening ? 'Listening…' : 'Beats',
-                  c.listening ? null : c.markBeats,
-                ),
-              _Tool(
-                Icons.voice_over_off_outlined,
-                'Cut silences',
-                () => showModalBottomSheet<void>(
-                  context: context,
-                  builder: (_) => SilenceSheet(controller: c, clip: clip),
-                ),
-              ),
-            ],
-            _Tool(Icons.copy_outlined, 'Copy', c.copy),
-            _Tool(
-              Icons.control_point_duplicate,
-              'Duplicate',
-              () => c.edit('clip_duplicate', {'clipId': clip.id}),
-            ),
-            _Tool(
-              Icons.delete_outline,
-              'Delete',
-              () => c.edit('clip_delete', {
-                'clipId': clip.id,
-                'ripple': c.ripples(track),
-              }),
-            ),
-          ],
+          for (final tool in tools) _Tool(tool.icon, tool.label, tool.onTap),
           _Tool(
-            Icons.add_photo_alternate_outlined,
-            c.importing ? 'Adding…' : 'Media',
-            c.importing ? null : c.importMedia,
-          ),
-          _Tool(
-            Icons.folder_open_outlined,
-            'Files',
-            c.importing ? null : c.importFiles,
-          ),
-          c.recording
-              ? _Tool(Icons.stop_circle_outlined, 'Stop', c.stopVoice)
-              : _Tool(Icons.mic_none, 'Voice', c.startVoice),
-          _Tool(
-            Icons.library_music_outlined,
-            'Sounds',
+            Icons.search,
+            'Find tool',
             () => showModalBottomSheet<void>(
               context: context,
-              builder: (_) => SoundsSheet(controller: c),
+              isScrollControlled: true,
+              builder: (_) => ToolSearch(tools: tools),
             ),
           ),
-          _Tool(
-            Icons.travel_explore,
-            'YouTube',
-            () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (_) =>
-                    FindSoundPage(controller: c, source: YouTubeOnPhone()),
-              ),
-            ),
-          ),
-          _Tool(Icons.title, 'Text', hasClips ? () => _addText(context) : null),
-          _Tool(Icons.brush_outlined, 'Draw', hasClips ? c.startDrawing : null),
-          _Tool(
-            Icons.emoji_emotions_outlined,
-            'Stickers',
-            hasClips
-                ? () => showModalBottomSheet<void>(
-                    context: context,
-                    builder: (_) => StickerSheet(controller: c),
-                  )
-                : null,
-          ),
-          _Tool(
-            Icons.filter_b_and_w_outlined,
-            'Colour layer',
-            hasClips
-                ? () {
-                    c.addColorLayer();
-                    onPanel(_Panel.grade);
-                  }
-                : null,
-          ),
-          if (c.canPaste) _Tool(Icons.content_paste, 'Paste', c.paste),
-          if (hasClips) ...[
-            _Tool(Icons.checklist, 'Select', c.startMarking),
-            _Tool(Icons.bookmark_add_outlined, 'Marker', c.addMarker),
-          ],
         ],
       ),
     );

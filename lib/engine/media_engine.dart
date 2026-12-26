@@ -275,14 +275,17 @@ class MediaEngine {
 
   /// Saves a video to the gallery and returns its address there. Throws
   /// [PlatformException] with the code "cancelled" after [cancelExport].
+  /// With [more] the next export must follow, unless this one fails.
   Future<String> export(
     Map<String, Object?> scene,
     String name,
-    ExportSettings settings,
-  ) async => (await _channel.invokeMethod<String>('export', {
+    ExportSettings settings, {
+    bool more = false,
+  }) async => (await _channel.invokeMethod<String>('export', {
     'scene': scene,
     'name': name,
     'settings': settings.toMap(),
+    'more': more,
   }))!;
 
   /// Whether [part] of a file can be copied without encoding it again.
@@ -290,11 +293,15 @@ class MediaEngine {
       await _channel.invokeMethod<bool>('canCopy', part.toMap()) ?? false;
 
   /// Like [export], but the picture and sound stay exactly as recorded.
-  Future<String> copyOriginal(OriginalPart part, String name) async =>
-      (await _channel.invokeMethod<String>('copyOriginal', {
-        ...part.toMap(),
-        'name': name,
-      }))!;
+  Future<String> copyOriginal(
+    OriginalPart part,
+    String name, {
+    bool more = false,
+  }) async => (await _channel.invokeMethod<String>('copyOriginal', {
+    ...part.toMap(),
+    'name': name,
+    'more': more,
+  }))!;
 
   /// Offers a saved video to other apps.
   Future<void> share(String address) =>

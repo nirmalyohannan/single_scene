@@ -6,7 +6,7 @@ import 'package:scene_core/scene_core.dart';
 
 import '../engine/media_engine.dart';
 
-/// Exports one timeline to the gallery.
+/// Exports a timeline to the gallery, and others with the same choices.
 class ExportSheet extends StatefulWidget {
   const ExportSheet({
     super.key,
@@ -33,7 +33,13 @@ class _ExportSheetState extends State<ExportSheet> {
   OriginalPart? _original;
   var _copies = false;
 
-  /// Where the finished video is in the gallery.
+  /// Other timelines to export after this one.
+  final _also = <String>{};
+
+  /// The timeline being exported, when there are several.
+  String? _current;
+
+  /// Where the only finished video is in the gallery.
   String? _saved;
 
   /// What this device can do for each size. Null while it is being checked.
@@ -95,39 +101,109 @@ class _ExportSheetState extends State<ExportSheet> {
       _message = null;
       _saved = null;
     });
-    final (width, height) = scaledSize(widget.timeline, _size);
-    final name = '${widget.project.name} - ${widget.timeline.name}'.replaceAll(
-      RegExp(r'[\\/:*?"<>|]'),
-      '_',
-    );
+    final timelines = [
+      widget.timeline,
+      for (final t in widget.project.timelines)
+        if (_also.contains(t.id)) t,
+    ];
+    final several = timelines.length > 1;
+    var done = 0;
     String? message;
     String? saved;
     try {
-      saved = _copies
-          ? await widget.engine.copyOriginal(_original!, name)
-          : await widget.engine.export(
-              sceneOf(
-                widget.project,
-                widget.timeline,
-                width: width,
-                height: height,
-              ),
-              name,
-              _settings,
-            );
-      message = 'Saved to Movies/Single Scene';
+      // Checked before the first, so that it does not end halfway.
+      for (final t in timelines.skip(1)) {
+        final (width, height) = scaledSize(t, _size);
+        final encoder = await widget.engine.encoderFor(
+          width,
+          height,
+          t.frameRate,
+          hdr: t.hdr,
+          settings: _settingsFor(t),
+        );
+        if (encoder == null) {
+          throw PlatformException(
+            code: 'failed',
+            message: 'this device cannot export ${t.name} in this size',
+          );
+        }
+      }
+      for (final t in timelines) {
+        if (several && mounted) {
+          setState(
+            () => _current = '${t.name}, ${done + 1} of ${timelines.length}',
+          );
+        }
+        saved = await _exportOne(t, more: t != timelines.last);
+        done++;
+      }
+      message = several
+          ? 'Saved $done videos to Movies/Single Scene'
+          : 'Saved to Movies/Single Scene';
     } on PlatformException catch (e) {
-      message = e.code == 'cancelled'
-          ? 'Export cancelled'
-          : 'Export failed: ${e.message}';
+      message = [
+        if (e.code == 'cancelled')
+          'Export cancelled'
+        else
+          'Export failed: ${e.message}',
+        if (done > 0) '$done of ${timelines.length} were saved',
+      ].join('. ');
     }
     if (!mounted) return;
     setState(() {
       _running = false;
+      _current = null;
       _message = message;
-      _saved = saved;
+      _saved = several ? null : saved;
     });
   }
+
+  /// Phones play 10-bit video only as HEVC.
+  ExportSettings _settingsFor(Timeline t) => t.hdr && _settings.h264
+      ? ExportSettings(quality: _settings.quality)
+      : _settings;
+
+  Future<String> _exportOne(Timeline t, {required bool more}) {
+    final name = '${widget.project.name} - ${t.name}'.replaceAll(
+      RegExp(r'[\\/:*?"<>|]'),
+      '_',
+    );
+    if (_copies && t == widget.timeline) {
+      return widget.engine.copyOriginal(_original!, name, more: more);
+    }
+    final (width, height) = scaledSize(t, _size);
+    return widget.engine.export(
+      sceneOf(widget.project, t, width: width, height: height),
+      name,
+      _settingsFor(t),
+      more: more,
+    );
+  }
+
+  Widget _others(List<Timeline> others) => Padding(
+    padding: const EdgeInsets.only(top: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Also export', style: Theme.of(context).textTheme.titleSmall),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final t in others)
+              FilterChip(
+                label: Text(t.name),
+                selected: _also.contains(t.id),
+                onSelected: _running
+                    ? null
+                    : (v) => setState(
+                        () => v ? _also.add(t.id) : _also.remove(t.id),
+                      ),
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
 
   List<Widget> _choices(
     int width,
@@ -226,6 +302,10 @@ class _ExportSheetState extends State<ExportSheet> {
       for (final MapEntry(:key, :value) in _sizes.entries)
         if (_encoders != null && _encoders![key] == null) value,
     ];
+    final others = [
+      for (final t in widget.project.timelines)
+        if (t.id != widget.timeline.id && t.duration > 0) t,
+    ];
     return PopScope(
       canPop: !_running,
       child: SafeArea(
@@ -253,9 +333,16 @@ class _ExportSheetState extends State<ExportSheet> {
                       ? null
                       : (v) => setState(() => _copies = v),
                 ),
-              if (!_copies) ..._choices(width, height, encoder, missing),
+              if (!_copies || _also.isNotEmpty)
+                ..._choices(width, height, encoder, missing),
+              if (others.isNotEmpty) _others(others),
               const SizedBox(height: 16),
               if (_running) ...[
+                if (_current case final current?)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(current, textAlign: TextAlign.center),
+                  ),
                 StreamBuilder(
                   stream: widget.engine.exportProgress,
                   builder: (context, snapshot) =>

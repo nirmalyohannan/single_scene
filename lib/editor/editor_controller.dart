@@ -182,7 +182,8 @@ class EditorController extends ChangeNotifier {
 
   Future<void> _updatePreview() async {
     if (!_active || _disposed) return;
-    final size = scaledSize(timeline, _previewShortSide);
+    final shown = this.shown;
+    final size = scaledSize(shown, _previewShortSide);
     if (size != _previewSize) {
       _previewSize = size;
       final id = await _engine.openPreview(size.$1, size.$2);
@@ -190,10 +191,25 @@ class EditorController extends ChangeNotifier {
       textureId = id;
       notifyListeners();
     }
-    final scene = sceneOf(project, timeline, graded: !_original);
+    final scene = sceneOf(project, shown, graded: !_original);
     // The microphone would pick up the sound.
     if (recording) scene['audioClips'] = const <Object?>[];
     await _engine.setScene(scene, position.value);
+  }
+
+  /// The timeline in the preview: the open one, unless another is compared.
+  Timeline get shown =>
+      project.timelines.where((t) => t.id == _comparedId).firstOrNull ??
+      timeline;
+  String? _comparedId;
+
+  /// Shows another timeline at the same moment, or with null the open one.
+  void compare(String? timelineId) {
+    if (timelineId == _comparedId) return;
+    _comparedId = timelineId;
+    unawaited(_engine.pause());
+    notifyListeners();
+    unawaited(_updatePreview());
   }
 
   void seek(int ticks) {

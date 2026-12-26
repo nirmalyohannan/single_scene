@@ -62,6 +62,7 @@ class EngineChannel(
     private var preview: PreviewPlayer? = null
 
     @Volatile private var exportCancelled = false
+    @Volatile private var exportsFollow = false
 
     init {
         channel.setMethodCallHandler(this)
@@ -285,10 +286,14 @@ class EngineChannel(
         write: (path: String, onProgress: (Float) -> Boolean) -> Unit,
     ) {
         val name = call.argument<String>("name")!!
-        exportCancelled = false
+        // Android starts no service with the screen off, so it goes on until the
+        // last export. A cancel between two exports counts for the next one.
+        val more = call.argument<Boolean>("more") ?: false
+        if (!exportsFollow) exportCancelled = false
+        exportsFollow = false
         MainActivity.askToShowNotifications()
         ExportService.start(context) { exportCancelled = true }
-        background(exports, result, onDone = { ExportService.stop(context) }) {
+        background(exports, result, onDone = { if (!exportsFollow) ExportService.stop(context) }) {
             val file = File(context.cacheDir, "export.mp4")
             try {
                 var shown = -1
@@ -301,7 +306,7 @@ class EngineChannel(
                     }
                     !exportCancelled
                 }
-                saveToGallery(file, name)
+                saveToGallery(file, name).also { exportsFollow = more }
             } finally {
                 file.delete()
             }
