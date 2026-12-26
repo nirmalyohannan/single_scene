@@ -89,6 +89,22 @@ class FormatSheet extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 16),
+              Text('All pictures on the main track', style: title),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: [
+                  ActionChip(
+                    label: const Text('Fit inside'),
+                    onPressed: () => controller.fitAll(cover: false),
+                  ),
+                  ActionChip(
+                    label: const Text('Fill the frame'),
+                    onPressed: () => controller.fitAll(cover: true),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
               Text('Frames per second', style: title),
               const SizedBox(height: 8),
               Wrap(

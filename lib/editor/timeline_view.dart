@@ -377,6 +377,9 @@ class _ClipBoxState extends State<_ClipBox> {
 
   /// Where the clip is while it is being moved.
   int get _movedStart {
+    if (_c.marked?.contains(_clip.id) ?? false) {
+      return _clip.start + _c.markedShift;
+    }
     final raw = _clip.start + _ticks(_move);
     if (!_moving || _c.ripples(widget.track)) return raw;
     final byStart = _snap(raw);
@@ -400,7 +403,21 @@ class _ClipBoxState extends State<_ClipBox> {
     setState(() => _start = _end = 0);
   }
 
+  void _dragMarked(double pixels) {
+    final raw = _clip.start + _ticks(pixels);
+    final byStart = _snap(raw);
+    _c.dragMarked(
+      byStart != raw
+          ? byStart - _clip.start
+          : _snap(raw + _clip.duration) - _clip.end,
+    );
+  }
+
   void _finishMove() {
+    if (_c.marked != null) {
+      _c.dropMarked();
+      return setState(() => _moving = false);
+    }
     if (_c.ripples(widget.track)) {
       final index = dropIndex(widget.track.clips, _clip, _ticks(_move));
       if (index != widget.track.clips.indexOf(_clip)) {
@@ -440,13 +457,24 @@ class _ClipBoxState extends State<_ClipBox> {
                 ? _c.select(_clip.id)
                 : _c.toggleMarked(_clip.id),
             onLongPressStart: (_) {
-              if (widget.track.locked || _c.marked != null) return;
+              if (widget.track.locked) return;
+              if (_c.marked case final marked?) {
+                if (!marked.contains(_clip.id)) return;
+                if (!_c.canMoveMarked) {
+                  return _c.report(
+                    'Clips on the main track or a locked track cannot be '
+                    'moved together',
+                  );
+                }
+              }
               unawaited(HapticFeedback.mediumImpact());
-              _c.select(_clip.id);
+              if (_c.marked == null) _c.select(_clip.id);
               setState(() => _moving = true);
             },
             onLongPressMoveUpdate: (d) {
-              if (_moving) setState(() => _move = d.offsetFromOrigin.dx);
+              if (!_moving) return;
+              if (_c.marked != null) return _dragMarked(d.offsetFromOrigin.dx);
+              setState(() => _move = d.offsetFromOrigin.dx);
             },
             onLongPressEnd: (_) {
               if (_moving) _finishMove();

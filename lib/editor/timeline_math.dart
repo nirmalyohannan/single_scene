@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:scene_core/scene_core.dart';
 
 /// Moves [ticks] to the closest of [targets] within [reach], if there is one.
@@ -53,4 +55,24 @@ int dropIndex(List<Clip> clips, Clip clip, int offset) {
   // Whole frames inside the limits.
   final frame = rate.ticksPerFrame;
   return ((first / frame).ceil() * frame, (last / frame).floor() * frame);
+}
+
+/// Where [clip] can start when slid between its neighbours, as (earliest,
+/// latest). Null without a clip right before and right after it.
+(int, int)? slideLimits(
+  Track track,
+  Clip clip,
+  MediaItem Function(Clip) mediaOf,
+  FrameRate rate,
+) {
+  final before = track.clips.where((c) => c.end == clip.start).firstOrNull;
+  final after = track.clips.where((c) => c.start == clip.end).firstOrNull;
+  if (before == null || after == null) return null;
+  (int, int) reach(Clip c) =>
+      trimLimits(track, c, mediaOf(c), rate, ripple: true);
+  final frame = rate.ticksPerFrame;
+  return (
+    max(before.start + frame, reach(after).$1 - clip.duration),
+    min(reach(before).$2, after.end - frame - clip.duration),
+  );
 }

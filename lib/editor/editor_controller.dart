@@ -812,6 +812,47 @@ class EditorController extends ChangeNotifier {
     if (calls.isNotEmpty) run(calls);
   }
 
+  /// How far the marked clips are being dragged, in ticks.
+  int get markedShift => _markedShift;
+  int _markedShift = 0;
+
+  /// Whether the marked clips can be dragged. Those on the main track cannot,
+  /// because they follow one another without gaps.
+  bool get canMoveMarked => !timeline.tracks.any(
+    (t) =>
+        (t.locked || ripples(t)) && t.clips.any((k) => _marked!.contains(k.id)),
+  );
+
+  void dragMarked(int ticks) {
+    final first = [
+      for (final track in timeline.tracks)
+        for (final clip in track.clips)
+          if (_marked!.contains(clip.id)) clip.start,
+    ].reduce(min);
+    _markedShift = max(ticks, -first);
+    notifyListeners();
+  }
+
+  /// Moves the marked clips to where they were dragged, as one undo step.
+  void dropMarked() {
+    final rate = timeline.frameRate;
+    final frames = (_markedShift / rate.ticksPerFrame).round();
+    _markedShift = 0;
+    if (frames == 0) return notifyListeners();
+    run([
+      for (final track in timeline.tracks)
+        // The clip in front makes room for the next one.
+        for (final clip in frames > 0 ? track.clips.reversed : track.clips)
+          if (_marked!.contains(clip.id))
+            CommandCall('clip_move', {
+              'timelineId': _timelineId,
+              'clipId': clip.id,
+              'startFrame': rate.nearestFrame(clip.start) + frames,
+            }),
+    ]);
+    notifyListeners(); // Also after a refused move.
+  }
+
   // Markers
 
   void addMarker() => edit('marker_set', {'atFrame': _frame});
@@ -887,6 +928,34 @@ class EditorController extends ChangeNotifier {
           }),
     ], group: group);
   }
+
+  /// Moves a clip so that it starts at [ticks], between its neighbours.
+  void slide(Clip clip, int ticks, String group) {
+    final rate = timeline.frameRate;
+    final frames = rate.nearestFrame(ticks) - rate.nearestFrame(clip.start);
+    if (frames == 0) return;
+    edit('clip_slide', {'clipId': clip.id, 'frames': frames}, group: group);
+  }
+
+  /// Makes every picture on the main track cover the frame or fit inside it,
+  /// as after changing the shape. Clips with keyframes for this stay.
+  void fitAll({required bool cover}) => run([
+    for (final clip in mainTrack.clips)
+      if (project.mediaById(clip.mediaId) case final media
+          when media.width > 0 &&
+              ![
+                ClipProp.scale,
+                ClipProp.x,
+                ClipProp.y,
+              ].any((p) => clip.prop(p).moves))
+        CommandCall('clip_set', {
+          'timelineId': _timelineId,
+          'clipId': clip.id,
+          'scale': cover ? coverScale(clip, media, timeline) : 1,
+          'x': 0,
+          'y': 0,
+        }),
+  ]);
 
   /// Sizes the selected clip so that it covers or fits inside the frame.
   void fit({required bool cover}) {
@@ -991,7 +1060,7 @@ class EditorController extends ChangeNotifier {
       for (final m in timeline.markers) m.at,
       for (final track in timeline.tracks)
         for (final c in track.clips)
-          if (c.id != clipId) ...[
+          if (c.id != clipId && !(_marked?.contains(c.id) ?? false)) ...[
             c.start,
             c.end,
             ...c.beats(project.mediaById(c.mediaId)),

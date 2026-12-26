@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/scene_core.dart';
 import 'package:single_scene/data/project_store.dart';
 import 'package:single_scene/editor/editor_controller.dart';
+import 'package:single_scene/editor/timeline_math.dart';
 import 'package:single_scene/engine/media_engine.dart';
 import 'package:single_scene/grading/looks.dart';
 
@@ -410,6 +411,94 @@ void main() {
     c.editMarked('clip_delete');
     expect(spans(c.mainTrack), [(0, 2)]);
     expect(c.marked, isEmpty);
+    c.undo();
+    expect(c.project, same(before));
+  });
+
+  test('marked layers move together, one undo step, never before 0', () {
+    c.position.value = second;
+    c.addText('A');
+    c.position.value = 4 * second;
+    c.addText('B');
+    final track = c.selected!.$1;
+    expect(spans(track), [(1, 4), (4, 7)]);
+    final before = c.project;
+    List<(double, double)> now() =>
+        spans(c.timeline.tracks.firstWhere((t) => t.id == track.id));
+    c.startMarking();
+    c.toggleMarked(track.clips.first.id);
+    expect(c.canMoveMarked, isTrue);
+    c.dragMarked(second); // They touch, so the order of moving matters.
+    c.dropMarked();
+    expect(now(), [(2, 5), (5, 8)]);
+    c.dragMarked(-9 * second);
+    expect(c.markedShift, -2 * second);
+    c.dropMarked();
+    expect(now(), [(0, 3), (3, 6)]);
+    c.undo();
+    c.undo();
+    expect(c.project, same(before));
+    c.toggleMarked(c.mainTrack.clips.first.id);
+    expect(c.canMoveMarked, isFalse);
+  });
+
+  test('sliding stays within what the neighbours can give', () {
+    final clip = c.mainTrack.clips[1];
+    final (first, last) = slideLimits(
+      c.mainTrack,
+      clip,
+      (k) => c.project.mediaById(k.mediaId),
+      c.timeline.frameRate,
+    )!;
+    // The next clip starts at the start of its media, so it cannot grow.
+    expect(first, second);
+    expect(last, 4 * second - second ~/ 30);
+    c.slide(clip, last, 'g');
+    expect(c.mainTrack.clips[1].start, last);
+    expect(c.timeline.duration, 6 * second);
+    c.slide(c.mainTrack.clips[1], first, 'g');
+    expect(spans(c.mainTrack), [(0, 1), (1, 3), (3, 6)]);
+    expect(
+      slideLimits(
+        c.mainTrack,
+        c.mainTrack.clips.first,
+        (k) => c.project.mediaById(k.mediaId),
+        c.timeline.frameRate,
+      ),
+      isNull,
+    );
+  });
+
+  test('all pictures fill a new shape in one step', () {
+    final wide = c
+        .run([
+          const CommandCall('media_add', {
+            'kind': 'video',
+            'path': '/w',
+            'name': 'w',
+            'durationTicks': 10 * second,
+            'width': 1920,
+            'height': 1080,
+          }),
+        ])!
+        .createdIds
+        .single;
+    c
+      ..edit('clip_add', {'trackId': c.mainTrack.id, 'mediaId': wide})
+      ..edit('clip_add', {'trackId': c.mainTrack.id, 'mediaId': wide})
+      ..edit('timeline_set_format', {'width': 1080, 'height': 1920})
+      ..select(c.mainTrack.clips.last.id)
+      ..position.value = c.mainTrack.clips.last.start
+      ..toggleKeyframe(ClipProp.scale);
+    expect(c.keyframeHere(ClipProp.scale), isNotNull);
+    double scale(int i) => c.mainTrack.clips[i].valueAt(
+      ClipProp.scale,
+      c.mainTrack.clips[i].start,
+    );
+    final before = c.project;
+    c.fitAll(cover: true);
+    expect(scale(3), closeTo(16 / 9 * 16 / 9, 1e-6));
+    expect(scale(4), 1); // It has a keyframe.
     c.undo();
     expect(c.project, same(before));
   });

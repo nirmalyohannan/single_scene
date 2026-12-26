@@ -62,6 +62,7 @@ Every phase in order. The Find X9 is available since 2026-12-26 and may be used 
 
 ## Not verified
 
+- The "Slide" slider, dragging several marked layers, and "Fit inside" and "Fill the frame" for the whole main track: tested in Dart, not tried by hand.
 - The AI looking at frames (`view_frames`), its test `givesStillsAsPictures`, and the chat's battery notice: written and built, but not run on a phone.
 
 - The app with the real `agy`. The bridge was tested with it, and the app with the real `claude`.
@@ -76,7 +77,7 @@ Every phase in order. The Find X9 is available since 2026-12-26 and may be used 
 
 ## Next steps
 
-1. Leftovers of Phase 2: a touch control for sliding a clip (`clip_slide` exists for the AI), moving several clips at once, reframing a whole clone in one step.
+1. Run on the phone what is listed first under "Not verified".
 2. The rest of Phase 6 (AI), then Phase 7. The YouTube fallback through the Mac bridge, if the phone's own way turns out to fail often. Relinking is low priority because media is copied into the project.
 
 ## Handover history

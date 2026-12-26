@@ -7,6 +7,7 @@ import '../widgets/choice_row.dart';
 import '../widgets/setting_slider.dart';
 import 'editor_controller.dart';
 import 'speed_sheet.dart';
+import 'timeline_math.dart';
 
 /// Every setting of the selected clip, shown below the preview.
 class ClipPanel extends StatefulWidget {
@@ -167,6 +168,22 @@ class _ClipPanelState extends State<ClipPanel> {
                     (v * ticksPerSecond).round(),
                   ),
                 }, group: _group),
+              ),
+            // Moves the clip between its neighbours, which make room.
+            if (slideLimits(
+                  track,
+                  clip,
+                  (c) => _c.project.mediaById(c.mediaId),
+                  _c.timeline.frameRate,
+                )
+                case (final first, final last) when first < last)
+              _slider(
+                'Slide',
+                clip.start / ticksPerSecond,
+                first / ticksPerSecond,
+                last / ticksPerSecond,
+                (v) => '${v.toStringAsFixed(1)} s',
+                (v) => _c.slide(clip, (v * ticksPerSecond).round(), _group),
               ),
             Wrap(
               spacing: 8,

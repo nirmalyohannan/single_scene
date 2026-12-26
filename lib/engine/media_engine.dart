@@ -202,8 +202,7 @@ class MediaEngine {
         height: max(1, (timeline.height * shrink).round()),
       ),
       'timesUs': [
-        for (final f in frames)
-          ticksToMicros(timeline.frameRate.toTicks(f)),
+        for (final f in frames) ticksToMicros(timeline.frameRate.toTicks(f)),
       ],
     });
     return pictures!;
