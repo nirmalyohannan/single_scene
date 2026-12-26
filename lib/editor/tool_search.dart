@@ -2,16 +2,34 @@ import 'package:flutter/material.dart';
 
 /// A button of the toolbar. Without [onTap] it cannot be used now.
 class ToolItem {
-  const ToolItem(this.icon, this.label, this.onTap);
+  const ToolItem(this.icon, this.label, this.onTap, {String? id})
+    : id = id ?? label;
   final IconData icon;
   final String label;
+
+  /// Stays the same when the label changes.
+  final String id;
   final VoidCallback? onTap;
 }
 
-/// Finds a tool by its name and uses it.
+/// Puts the [items] that [order] names in that order. Others keep their place.
+List<T> arranged<T>(List<T> items, List<String> order, String Function(T) id) {
+  final known = [
+    for (final name in order) ...items.where((item) => id(item) == name),
+  ].iterator;
+  return [
+    for (final item in items)
+      order.contains(id(item)) ? (known..moveNext()).current : item,
+  ];
+}
+
+/// Finds a tool by its name and uses it. The list can be put in another order.
 class ToolSearch extends StatefulWidget {
-  const ToolSearch({super.key, required this.tools});
+  const ToolSearch({super.key, required this.tools, required this.onOrder});
   final List<ToolItem> tools;
+
+  /// Gets the ids of all [tools] after one was moved.
+  final ValueChanged<List<String>> onOrder;
 
   @override
   State<ToolSearch> createState() => _ToolSearchState();
@@ -19,11 +37,29 @@ class ToolSearch extends StatefulWidget {
 
 class _ToolSearchState extends State<ToolSearch> {
   var _words = '';
+  late final _tools = [...widget.tools];
+
+  void _move(int from, int to) {
+    setState(() => _tools.insert(to, _tools.removeAt(from)));
+    widget.onOrder([for (final t in _tools) t.id]);
+  }
+
+  Widget _row(ToolItem tool, {Widget? handle}) => ListTile(
+    key: ValueKey(tool.id),
+    leading: Icon(tool.icon),
+    title: Text(tool.label),
+    enabled: tool.onTap != null,
+    trailing: handle,
+    onTap: () {
+      Navigator.pop(context);
+      tool.onTap!();
+    },
+  );
 
   @override
   Widget build(BuildContext context) {
     final found = [
-      for (final tool in widget.tools)
+      for (final tool in _tools)
         if (tool.label.toLowerCase().contains(_words)) tool,
     ];
     return Padding(
@@ -55,20 +91,22 @@ class _ToolSearchState extends State<ToolSearch> {
                           textAlign: TextAlign.center,
                         ),
                       )
-                    : ListView(
+                    : _words.isEmpty
+                    ? ReorderableListView(
+                        buildDefaultDragHandles: false,
+                        onReorderItem: _move,
                         children: [
-                          for (final tool in found)
-                            ListTile(
-                              leading: Icon(tool.icon),
-                              title: Text(tool.label),
-                              enabled: tool.onTap != null,
-                              onTap: () {
-                                Navigator.pop(context);
-                                tool.onTap!();
-                              },
+                          for (final (i, tool) in _tools.indexed)
+                            _row(
+                              tool,
+                              handle: ReorderableDragStartListener(
+                                index: i,
+                                child: const Icon(Icons.drag_handle),
+                              ),
                             ),
                         ],
-                      ),
+                      )
+                    : ListView(children: [for (final t in found) _row(t)]),
               ),
             ],
           ),

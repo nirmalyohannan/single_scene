@@ -671,6 +671,73 @@ class SceneTest {
     }
 
     @Test
+    fun showsAndPlaysNestedTimelines() {
+        val inner = Scene(
+            640, 480, 25, 1,
+            listOf(
+                listOf(
+                    SceneClip(quarters(), 0, 1_000_000, id = "a", isImage = true),
+                    SceneClip(image(), 1_000_000, 1_000_000, id = "b", isImage = true),
+                ),
+            ),
+            listOf(SceneClip(clip("tone.mp4"), 500_000, 1_500_000)),
+        )
+        // Starts half a second into it, and is moved to the right half.
+        val outer = SceneClip(
+            "timeline:x", 1_000_000, 1_500_000, sourceInUs = 500_000, nested = inner,
+            scale = Animated(0.5), x = Animated(0.25),
+        )
+        rendered(scene(listOf(outer)), 1_100_000) { pixel ->
+            assertColor(Color.BLACK, pixel(60, 120), "beside it")
+            // The picture is square, so the nested frame has black sides.
+            for ((x, y, color) in listOf(
+                Triple(220, 90, Color.RED), Triple(260, 90, Color.GREEN),
+                Triple(220, 150, Color.BLUE), Triple(260, 150, Color.WHITE),
+            )) assertColor(color, pixel(x, y), "at $x, $y")
+        }
+        rendered(scene(listOf(outer)), 1_600_000) { assertColor(Color.rgb(20, 200, 90), it(240, 120), "later") }
+        // A timeline in a timeline in a timeline, with a grade on the way.
+        val invert = Grade(curves = FloatArray(768) { 1 - (it / 3) / 255f })
+        val middle = scene(listOf(SceneClip("timeline:x", 0, 2_000_000, nested = inner, grade = invert)))
+        rendered(scene(listOf(SceneClip("timeline:y", 0, 2_000_000, nested = middle)))) {
+            assertColor(Color.CYAN, it(100, 60), "twice nested")
+        }
+
+        fun heard(clip: SceneClip, first: Long) = FloatArray(9_600).also { out ->
+            AudioMixer(scene(emptyList(), listOf(clip))).use { it.mix(first, out) }
+        }
+        val plain = tone(heard(SceneClip(clip("tone.mp4"), 0, 1_500_000), 24_000), 1000.0)
+        assertEquals(plain, tone(heard(outer, 72_000), 1000.0), plain * 0.01)
+        assertEquals("over the end", 0.0, tone(heard(outer.copy(sourceInUs = 3_000_000), 72_000), 1000.0), 0.001)
+        val fast = outer.copy(speed = 2.0, durationUs = 700_000)
+        assertEquals("fast", plain, tone(heard(fast, 60_000), 2000.0), plain * 0.05)
+        assertEquals("same notes", plain, tone(heard(fast.copy(keepPitch = true), 60_000), 1000.0), plain * 0.1)
+    }
+
+    @Test
+    fun gradesOnlyAColourRange() {
+        val invert = FloatArray(768) { 1 - (it / 3) / 255f }
+        fun range(vararg v: Float) = Grade(curves = invert, range = v)
+        val blue = range(240f, 20f, 0f, 0.1f, 0f, 1f, 0f)
+        assertClose(Color.YELLOW, gradedColor(Color.BLUE, blue), "inside")
+        for (color in listOf(Color.RED, Color.GREEN, Color.WHITE, Color.rgb(90, 90, 90))) {
+            assertClose(color, gradedColor(color, blue), "outside")
+        }
+        // Red is at both ends of the circle of hues.
+        val red = range(355f, 20f, 0f, 0f, 0f, 1f, 0f)
+        assertClose(Color.CYAN, gradedColor(Color.RED, red), "across 0 degrees")
+        val others = range(240f, 20f, 0f, 0.1f, 0f, 1f, 1f)
+        assertClose(Color.BLUE, gradedColor(Color.BLUE, others), "inverted inside")
+        assertClose(Color.CYAN, gradedColor(Color.RED, others), "inverted outside")
+        val dark = range(0f, 180f, 0f, 0f, 0f, 0.4f, 0f)
+        assertClose(Color.rgb(205, 205, 205), gradedColor(Color.rgb(50, 50, 50), dark), "dark grey")
+        assertClose(Color.rgb(200, 200, 200), gradedColor(Color.rgb(200, 200, 200), dark), "light grey")
+        val shown = Grade(range = blue.range, showRange = true, strength = 0f)
+        assertClose(Color.BLUE, gradedColor(Color.BLUE, shown), "shown inside")
+        assertClose(Color.rgb(70, 70, 70), gradedColor(Color.rgb(200, 200, 200), shown), "shown outside")
+    }
+
+    @Test
     fun colourLayersGradeWhatIsBelow() {
         val invert = Grade(curves = FloatArray(768) { 1 - (it / 3) / 255f })
         val bottom = SceneClip(quarters(), 0, 1_000_000, isImage = true)

@@ -112,7 +112,7 @@ private class ClipSound(private val clip: SceneClip) : AutoCloseable {
     private val end = (clip.startUs + clip.durationUs) * AudioMixer.RATE / Scene.US
     private val fadeIn = clip.fadeInUs * AudioMixer.RATE / Scene.US
     private val fadeOut = clip.fadeOutUs * AudioMixer.RATE / Scene.US
-    private val reader = AudioReader(
+    private val reader: SoundReader = if (clip.nested != null) NestedSound(clip.nested) else AudioReader(
         clip.path,
         if ("sndClean" in clip.sounds) NoiseProfile.of(clip.path) else null,
     ) { seconds ->
@@ -184,7 +184,7 @@ private fun SceneClip.mediaSeconds(clockUs: Double) =
  * Changes how high a sound is without changing its speed, or the other way
  * round. Joins short pieces of the media where their waves match (WSOLA).
  */
-private class Stretcher(private val clip: SceneClip, private val reader: AudioReader) {
+private class Stretcher(private val clip: SceneClip, private val reader: SoundReader) {
     /** Pieces are two hops long and overlap by half. */
     private var hop = -1L
     private val now = FloatArray(HOP * 2)
@@ -284,7 +284,7 @@ private class AudioReader(
     private val noise: NoiseProfile? = null,
     /** How much of the noise to remove at a moment of the media, in seconds. */
     private val cleaning: (Double) -> Float = { 0f },
-) : AutoCloseable {
+) : SoundReader {
     private val extractor = MediaExtractor()
     private val codec: MediaCodec
     private val info = MediaCodec.BufferInfo()
@@ -342,13 +342,13 @@ private class AudioReader(
     }
 
     /** The result of [read]. */
-    var left = 0f
+    override var left = 0f
         private set
-    var right = 0f
+    override var right = 0f
         private set
 
     /** Reads both sides with a windowed sinc filter, which keeps high notes clean. */
-    fun read(seconds: Double, speed: Double, backwards: Boolean) {
+    override fun read(seconds: Double, speed: Double, backwards: Boolean) {
         val first = maxOf(0.0, seconds - TAPS.toDouble() / rate)
         // Decoders only go forward, so backwards works in pieces of a second.
         if (first < usableFrom) startAt(if (backwards) maxOf(0.0, first - 1) else first)

@@ -119,8 +119,16 @@ void main() {
     expect(find.text('Export cancelled. 1 of 3 were saved'), findsOneWidget);
   });
 
+  test('arranges only the tools that are known', () {
+    List<String> of(List<String> items, List<String> order) =>
+        arranged(items, order, (t) => t);
+    expect(of(['a', 'b', 'c', 'd'], []), ['a', 'b', 'c', 'd']);
+    expect(of(['a', 'b', 'c', 'd'], ['c', 'gone', 'a']), ['c', 'b', 'a', 'd']);
+  });
+
   testWidgets('finds a tool by name', (tester) async {
     var used = 0;
+    var order = <String>[];
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
@@ -128,6 +136,7 @@ void main() {
             onPressed: () => showModalBottomSheet<void>(
               context: context,
               builder: (_) => ToolSearch(
+                onOrder: (ids) => order = ids,
                 tools: [
                   ToolItem(Icons.abc, 'Split', () => used++),
                   ToolItem(Icons.abc, 'Stickers', () => used += 10),
@@ -142,6 +151,14 @@ void main() {
     );
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
+    await tester.timedDrag(
+      find.byIcon(Icons.drag_handle).first,
+      const Offset(0, 90),
+      const Duration(milliseconds: 500),
+    );
+    await tester.pumpAndSettle();
+    expect(order.first, 'Stickers');
+    expect(order.toSet(), {'Split', 'Stickers', 'Paste'});
     await tester.enterText(find.byType(TextField), 'stick');
     await tester.pump();
     expect(find.text('Split'), findsNothing);

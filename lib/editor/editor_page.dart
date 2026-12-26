@@ -404,7 +404,7 @@ class _Tools extends StatelessWidget {
       );
     }
     final hasClips = c.timeline.duration > 0;
-    final tools = [
+    final usual = [
       ToolItem(Icons.content_cut, 'Split', hasClips ? c.split : null),
       if (selected case (final track, final clip)) ...[
         if (panel != null)
@@ -433,6 +433,7 @@ class _Tools extends StatelessWidget {
               Icons.graphic_eq,
               c.listening ? 'Listening…' : 'Beats',
               c.listening ? null : c.markBeats,
+              id: 'Beats',
             ),
           ToolItem(
             Icons.voice_over_off_outlined,
@@ -443,6 +444,8 @@ class _Tools extends StatelessWidget {
             ),
           ),
         ],
+        if (c.selectedNested case final inside?)
+          ToolItem(Icons.open_in_new, 'Open', () => c.openTimeline(inside.id)),
         ToolItem(Icons.copy_outlined, 'Copy', c.copy),
         ToolItem(
           Icons.control_point_duplicate,
@@ -462,6 +465,35 @@ class _Tools extends StatelessWidget {
         Icons.add_photo_alternate_outlined,
         c.importing ? 'Adding…' : 'Media',
         c.importing ? null : c.importMedia,
+        id: 'Media',
+      ),
+      ToolItem(
+        Icons.photo_camera_outlined,
+        'Camera',
+        c.importing
+            ? null
+            : () => showModalBottomSheet<void>(
+                context: context,
+                builder: (sheet) => SafeArea(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final (icon, label, video) in const [
+                        (Icons.videocam_outlined, 'Record a video', true),
+                        (Icons.photo_camera_outlined, 'Take a photo', false),
+                      ])
+                        ListTile(
+                          leading: Icon(icon),
+                          title: Text(label),
+                          onTap: () {
+                            Navigator.pop(sheet);
+                            c.openCamera(video: video);
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              ),
       ),
       ToolItem(
         Icons.folder_open_outlined,
@@ -469,7 +501,12 @@ class _Tools extends StatelessWidget {
         c.importing ? null : c.importFiles,
       ),
       c.recording
-          ? ToolItem(Icons.stop_circle_outlined, 'Stop', c.stopVoice)
+          ? ToolItem(
+              Icons.stop_circle_outlined,
+              'Stop',
+              c.stopVoice,
+              id: 'Voice',
+            )
           : ToolItem(Icons.mic_none, 'Voice', c.startVoice),
       ToolItem(
         Icons.library_music_outlined,
@@ -490,6 +527,34 @@ class _Tools extends StatelessWidget {
           ),
         ),
       ),
+      if (c.nestable.isNotEmpty)
+        ToolItem(
+          Icons.account_tree_outlined,
+          'Add timeline',
+          () => showModalBottomSheet<void>(
+            context: context,
+            builder: (sheet) => SafeArea(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  const ListTile(
+                    title: Text('Show another timeline in this one'),
+                    subtitle: Text('Later changes to it appear here too'),
+                  ),
+                  for (final t in c.nestable)
+                    ListTile(
+                      leading: const Icon(Icons.view_timeline_outlined),
+                      title: Text(t.name),
+                      onTap: () {
+                        Navigator.pop(sheet);
+                        c.nest(t);
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ToolItem(Icons.title, 'Text', hasClips ? () => _addText(context) : null),
       ToolItem(Icons.brush_outlined, 'Draw', hasClips ? c.startDrawing : null),
       ToolItem(
@@ -518,6 +583,7 @@ class _Tools extends StatelessWidget {
         ToolItem(Icons.bookmark_add_outlined, 'Marker', c.addMarker),
       ],
     ];
+    final tools = arranged(usual, c.toolOrder, (t) => t.id);
     return SizedBox(
       height: 68,
       child: ListView(
@@ -530,7 +596,15 @@ class _Tools extends StatelessWidget {
             () => showModalBottomSheet<void>(
               context: context,
               isScrollControlled: true,
-              builder: (_) => ToolSearch(tools: tools),
+              builder: (_) => ToolSearch(
+                tools: tools,
+                // Tools that are not shown now keep their places.
+                onOrder: (ids) => c.saveToolOrder([
+                  ...arranged(c.toolOrder, ids, (id) => id),
+                  for (final id in ids)
+                    if (!c.toolOrder.contains(id)) id,
+                ]),
+              ),
             ),
           ),
         ],

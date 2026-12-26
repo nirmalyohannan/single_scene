@@ -284,7 +284,9 @@ final _specs = <CommandSpec>[
     },
     (p, a, _) {
       final media = p.mediaById(a.str('mediaId'));
-      if (!media.hasAudio) throw const EditException('It has no sound');
+      if (!media.hasAudio || !media.kind.isFile) {
+        throw const EditException('It has no sound of its own');
+      }
       final beats = {
         for (final s in a.opt<List<Object?>>('seconds')!)
           if (((s! as num) * ticksPerSecond).round() case final at
@@ -364,6 +366,11 @@ final _specs = <CommandSpec>[
     {'timelineId': _timelineId},
     (p, a, _) {
       final target = p.timelineById(a.str('timelineId'));
+      for (final t in p.timelines) {
+        if (t != target && p.contains(t.id, target.id)) {
+          throw EditException('"${target.name}" is used in "${t.name}"');
+        }
+      }
       return p.copyWith(
         timelines: [
           for (final t in p.timelines)
@@ -461,7 +468,10 @@ final _specs = <CommandSpec>[
   CommandSpec._('clip_add', 'Place media on a track', {
     'timelineId': _timelineId,
     'trackId': _trackId,
-    'mediaId': const Param(ParamType.string, 'Media id'),
+    'mediaId': const Param(
+      ParamType.string,
+      'Media id, or the id of another timeline to show it like a video',
+    ),
     'startFrame': _optional(ParamType.integer, 'Position. Default: track end'),
     'durationFrames': _optional(
       ParamType.integer,
@@ -668,6 +678,48 @@ final _specs = <CommandSpec>[
       'Before all other changes, for log footage. Default false: after them',
     ),
   }, _gradeSetLut),
+
+  CommandSpec._(
+    'grade_set_range',
+    "Limit a clip's grade to some colours, such as skin or sky. For a second "
+        'grade over the first, use this on a colour layer above the clip',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'hue': _optional(
+        ParamType.number,
+        'Middle, 0 to 360: 0 red, 25 skin, 120 green, 210 sky',
+      ),
+      'hueWidth': _optional(
+        ParamType.number,
+        'Degrees to each side, 1 to 180. 180, the default, is every hue',
+      ),
+      'saturationFrom': _optional(
+        ParamType.number,
+        'Leaves out weaker colours, 0 to 1. Default 0',
+      ),
+      'lightFrom': _optional(ParamType.number, '0 to 1. Default 0'),
+      'lightTo': _optional(ParamType.number, '0 to 1. Default 1'),
+      'softness': _optional(
+        ParamType.number,
+        'How gradually it ends, 0 to 1. Default 0.3',
+      ),
+      'invert': _optional(ParamType.boolean, 'Everything but these colours'),
+      'remove': _optional(ParamType.boolean, 'Grade all colours again'),
+    },
+    (p, a, _) => _onGrade(
+      p,
+      a,
+      (grade) => grade.withRange(
+        a.opt<bool>('remove') ?? false
+            ? null
+            : ColorRange.fromJson({
+                for (final key in const ColorRange().toJson().keys)
+                  key: a.opt<Object>(key),
+              }, grade.range ?? const ColorRange()),
+      ),
+    ),
+  ),
 
   CommandSpec._('grade_copy', "Give other clips this clip's whole grade", {
     'timelineId': _timelineId,
@@ -954,6 +1006,7 @@ Project _mediaAdd(Project p, _Args a, String Function() newId) {
 
 Project _mediaRemove(Project p, _Args a, String Function() _) {
   final media = p.mediaById(a.str('mediaId'));
+  if (!media.kind.isFile) throw const EditException('This is not a file');
   for (final timeline in p.timelines) {
     for (final track in timeline.tracks) {
       if (track.clips.any((c) => c.mediaId == media.id)) {
@@ -1021,7 +1074,7 @@ Clip _snapToGrid(Clip clip, FrameRate rate, MediaItem media) {
     start: rate.toTicks(first),
     duration: rate.toTicks(end - first),
   );
-  if (!clip.isStill(media)) {
+  if (!clip.isStill(media) && media.kind != MediaKind.timeline) {
     while (last > first + 1 && at(last).sourceOut > media.duration) {
       last--;
     }
@@ -1037,9 +1090,12 @@ Project _clipAdd(Project p, _Args a, String Function() newId) =>
       final sourceIn = rate.toTicks(a.opt<int>('sourceInFrame') ?? 0);
       final frames =
           a.opt<int>('durationFrames') ??
-          (media.kind != MediaKind.video && media.kind != MediaKind.audio
+          (!media.kind.plays
               ? rate.nearestFrame(3 * ticksPerSecond)
               : rate.floorFrame(media.duration - sourceIn));
+      if (media.kind == MediaKind.timeline && media.duration == 0) {
+        throw EditException('"${media.name}" is empty');
+      }
       final start = a.opt<int>('startFrame');
       final clip = Clip(
         id: newId(),
@@ -1594,6 +1650,7 @@ List<CommandCall> gradeCalls(Grade grade, String timelineId, String clipId) {
           for (final (x, y) in value) [x, y],
         ],
       }),
+    if (grade.range case final range?) call('grade_set_range', range.toJson()),
   ];
 }
 

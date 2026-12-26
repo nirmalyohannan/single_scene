@@ -95,11 +95,13 @@ data class SceneClip(
     val sounds: Map<String, Animated> = emptyMap(),
     /** Whether a change of speed leaves the notes as they are. */
     val keepPitch: Boolean = false,
+    /** Another timeline that is shown or heard instead of a file. */
+    val nested: Scene? = null,
 ) {
     /** Changes when its open picture can no longer be used. */
-    val pictureKey: Any get() = text ?: drawing ?: path
+    val pictureKey: Any get() = text ?: drawing ?: nested?.let { "$path ${it.width} ${it.height}" } ?: path
 
-    val isVideo get() = !isImage && !isAdjustment && text == null && drawing == null
+    val isVideo get() = !isImage && !isAdjustment && text == null && drawing == null && nested == null
 
     /** Whether [next] shows the footage that follows this clip, as after a split. */
     fun continuesIn(next: SceneClip) = next.pictureKey == pictureKey && !reversed && !next.reversed &&
@@ -176,6 +178,7 @@ data class SceneClip(
             effects = amounts(props, "fx"),
             sounds = amounts(props, "snd"),
             keepPitch = map["keepPitch"] as Boolean? ?: false,
+            nested = (map["nested"] as Map<*, *>?)?.let(Scene::fromMap),
             )
         }
     }

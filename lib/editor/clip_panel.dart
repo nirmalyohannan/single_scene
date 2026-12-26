@@ -207,14 +207,15 @@ class _ClipPanelState extends State<ClipPanel> {
                     selected: !clip.pitchFollowsSpeed,
                     onSelected: (v) => _set(clip, {'pitchFollowsSpeed': !v}),
                   ),
-                FilterChip(
-                  label: const Text('Reverse'),
-                  selected: clip.reversed,
-                  onSelected: (v) => _c.edit('clip_reverse', {
-                    'clipId': clip.id,
-                    'reversed': v,
-                  }),
-                ),
+                if (media.kind.isFile)
+                  FilterChip(
+                    label: const Text('Reverse'),
+                    selected: clip.reversed,
+                    onSelected: (v) => _c.edit('clip_reverse', {
+                      'clipId': clip.id,
+                      'reversed': v,
+                    }),
+                  ),
                 if (picture)
                   ActionChip(
                     avatar: const Icon(Icons.ac_unit, size: 18),
@@ -237,7 +238,9 @@ class _ClipPanelState extends State<ClipPanel> {
                 ActionChip(
                   avatar: const Icon(Icons.speed, size: 18),
                   label: Text(_c.listening ? 'Listening…' : 'Match loudness'),
-                  onPressed: _c.listening ? null : _c.matchLoudness,
+                  onPressed: _c.listening || !media.kind.isFile
+                      ? null
+                      : _c.matchLoudness,
                 ),
                 if (picture)
                   ActionChip(
@@ -247,16 +250,17 @@ class _ClipPanelState extends State<ClipPanel> {
                         _c.edit('clip_extract_audio', {'clipId': clip.id}),
                   ),
                 for (final p in _soundEffects)
-                  FilterChip(
-                    showCheckmark: false,
-                    label: Text(_effectName(p)),
-                    selected: clip.props.containsKey(p),
-                    onSelected: _c.listening
-                        ? null
-                        : (on) => on && p == ClipProp.sndClean
-                              ? _c.cleanSound()
-                              : _set(clip, {p.name: on ? 0.6 : 0}),
-                  ),
+                  if (p != ClipProp.sndClean || media.kind.isFile)
+                    FilterChip(
+                      showCheckmark: false,
+                      label: Text(_effectName(p)),
+                      selected: clip.props.containsKey(p),
+                      onSelected: _c.listening
+                          ? null
+                          : (on) => on && p == ClipProp.sndClean
+                                ? _c.cleanSound()
+                                : _set(clip, {p.name: on ? 0.6 : 0}),
+                    ),
               ],
             ),
             ..._amounts(clip, _soundEffects),
@@ -278,7 +282,7 @@ class _ClipPanelState extends State<ClipPanel> {
           ],
         if (picture) 'Effects': _effects(clip),
         if (picture) _maskTab: _mask(clip),
-        if (picture && !clip.isBuiltIn) _keyTab: _key(clip),
+        if (picture && media.kind.isFile) _keyTab: _key(clip),
       };
       final tab = tabs.containsKey(_tab) ? _tab : tabs.keys.first;
       return Column(

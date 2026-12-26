@@ -148,6 +148,18 @@ class ProjectStore {
     await next.rename(_looks.path);
   }
 
+  File get _tools => File('${_root.path}/tools.json');
+
+  /// The order of the toolbar that the user chose, or nothing.
+  Future<List<String>> loadToolOrder() async => _tools.existsSync()
+      ? (jsonDecode(await _tools.readAsString()) as List).cast()
+      : const [];
+
+  Future<void> saveToolOrder(List<String> order) async {
+    await _root.create(recursive: true);
+    await _tools.writeAsString(jsonEncode(order), flush: true);
+  }
+
   Future<void> delete(String id) => _folder(id).delete(recursive: true);
 
   /// Copies picked media into the project without changing it, because the

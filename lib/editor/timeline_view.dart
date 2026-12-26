@@ -672,7 +672,9 @@ class _Filmstrip extends StatelessWidget {
     if (!media.kind.isFile) {
       final words = clip.text?.text.replaceAll('\n', ' ');
       return ColoredBox(
-        color: words == null
+        color: media.kind == MediaKind.timeline
+            ? const Color(0xFF3F6B45)
+            : words == null
             ? const Color(0xFF2B5D7E)
             : const Color(0xFF8A5A1C),
         child: Padding(

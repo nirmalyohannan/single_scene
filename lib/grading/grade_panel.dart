@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:scene_core/scene_core.dart';
 
@@ -9,7 +11,7 @@ import 'curve_editor.dart';
 import 'looks.dart';
 import 'scopes.dart';
 
-enum _Tab { looks, luts, log, light, color, hues, wheels, curves }
+enum _Tab { looks, luts, log, light, color, hues, wheels, curves, range }
 
 /// Colour controls of the selected clip, shown below the preview.
 class GradePanel extends StatefulWidget {
@@ -67,6 +69,24 @@ class _GradePanelState extends State<GradePanel> {
   EditorController get _c => widget.controller;
   void _start() => _group = randomId();
 
+  void _open(_Tab tab) {
+    setState(() => _tab = tab);
+    final range = tab == _Tab.range;
+    _c.touch.value = range ? PreviewTouch.rangeColor : PreviewTouch.clip;
+    if (!range) _c.showRange = false;
+  }
+
+  @override
+  void dispose() {
+    // The preview cannot rebuild while widgets are being removed.
+    final c = _c;
+    scheduleMicrotask(() {
+      c.touch.value = PreviewTouch.clip;
+      c.showRange = false;
+    });
+    super.dispose();
+  }
+
   static String _percent(double v) => '${(v * 100).round()}';
 
   @override
@@ -101,9 +121,10 @@ class _GradePanelState extends State<GradePanel> {
                         _Tab.hues => 'Hues',
                         _Tab.wheels => 'Wheels',
                         _Tab.curves => 'Curves',
+                        _Tab.range => 'Only some colours',
                       }),
                       selected: _tab == tab,
-                      onSelected: (_) => setState(() => _tab = tab),
+                      onSelected: (_) => _open(tab),
                     ),
                   ),
               ],
@@ -119,6 +140,7 @@ class _GradePanelState extends State<GradePanel> {
               _Tab.hues => _hues(grade),
               _Tab.wheels => _wheels(grade),
               _Tab.curves => _curves(grade),
+              _Tab.range => _range(grade),
             },
           ),
         ],
@@ -160,7 +182,9 @@ class _GradePanelState extends State<GradePanel> {
       ),
       IconButton(
         tooltip: 'Remove the grade',
-        onPressed: grade.isNone ? null : () => _c.editGrade('grade_reset'),
+        onPressed: grade.isNone && grade.range == null
+            ? null
+            : () => _c.editGrade('grade_reset'),
         icon: const Icon(Icons.restart_alt),
       ),
     ],
@@ -172,7 +196,7 @@ class _GradePanelState extends State<GradePanel> {
       Wrap(
         spacing: 8,
         children: [
-          if (!_c.selected!.$2.isBuiltIn)
+          if (_c.project.mediaById(_c.selected!.$2.mediaId).kind.isFile)
             ActionChip(
               avatar: const Icon(Icons.auto_fix_high, size: 18),
               label: const Text('Auto'),
@@ -372,6 +396,91 @@ class _GradePanelState extends State<GradePanel> {
               'band': _band.name,
               key: v,
             }, _group),
+          ),
+      ],
+    );
+  }
+
+  Widget _range(Grade grade) {
+    final range = grade.range;
+    void set(Map<String, Object?> args, [String? group]) =>
+        _c.editGrade('grade_set_range', args, group);
+    if (range == null) {
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text(
+            'Touch a colour in the picture, such as skin or sky. The grade '
+            'then changes only that colour.',
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ActionChip(
+              label: const Text('Choose by brightness'),
+              onPressed: () => set({'lightTo': 0.5}),
+            ),
+          ),
+        ],
+      );
+    }
+    final every = range.hueWidth >= 180;
+    return ListView(
+      padding: const EdgeInsets.only(left: 16),
+      children: [
+        Wrap(
+          spacing: 8,
+          children: [
+            FilterChip(
+              label: const Text('Show the range'),
+              selected: _c.showRange,
+              onSelected: (v) => _c.showRange = v,
+            ),
+            FilterChip(
+              label: const Text('All but these'),
+              selected: range.invert,
+              onSelected: (v) => set({'invert': v}),
+            ),
+            ActionChip(
+              label: const Text('All colours'),
+              onPressed: () {
+                _c.showRange = false;
+                set({'remove': true});
+              },
+            ),
+          ],
+        ),
+        for (final (label, key, value, low, high, normal) in [
+          if (!every) ('Hue', 'hue', range.hue, 0.0, 360.0, range.hue),
+          ('Hue width', 'hueWidth', range.hueWidth, 1.0, 180.0, 180.0),
+          ('Saturation', 'saturationFrom', range.saturationFrom, 0.0, 1.0, 0.0),
+          (
+            'Light from',
+            'lightFrom',
+            range.lightFrom,
+            0.0,
+            range.lightTo - 0.01,
+            0.0,
+          ),
+          (
+            'Light to',
+            'lightTo',
+            range.lightTo,
+            range.lightFrom + 0.01,
+            1.0,
+            1.0,
+          ),
+          ('Softness', 'softness', range.softness, 0.0, 1.0, 0.3),
+        ])
+          SettingSlider(
+            label: label,
+            value: value.clamp(low, high),
+            min: low,
+            max: high,
+            format: high > 1 ? (v) => '${v.round()}°' : _percent,
+            onStart: _start,
+            onReset: () => set({key: normal}),
+            onChanged: (v) => set({key: v}, _group),
           ),
       ],
     );

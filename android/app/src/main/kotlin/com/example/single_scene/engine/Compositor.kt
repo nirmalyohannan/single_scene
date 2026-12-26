@@ -117,6 +117,16 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         paint(result, LayerLook(footage = own, flipY = true, opacity = look.opacity, blend = look.blend, from = look.from))
     }
 
+    /** Copies the frame. OpenGL images start at the bottom, pictures at the top. */
+    fun copyUpright(to: Surface) {
+        to.bind()
+        GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, target[0])
+        GLES30.glBlitFramebuffer(
+            0, 0, width, height, 0, height, width, 0, GLES30.GL_COLOR_BUFFER_BIT, GLES30.GL_NEAREST,
+        )
+        checkGl("copy")
+    }
+
     /** The meaning of colours that are already the frame's. */
     private val own get() = if (hdr) Footage.HLG else Footage.SDR
 
@@ -239,9 +249,15 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glUniform1i(at("uCurves"), 3)
         GLES30.glUniform1i(at("uLut"), 4)
         GLES30.glUniform1i(at("uRow"), 5)
-        GLES30.glUniform1f(at("uStrength"), grade?.strength ?: 0f)
+        GLES30.glUniform1f(at("uStrength"), if (grade?.showRange == true) 1f else grade?.strength ?: 0f)
         GLES30.glUniform1i(at("uLutSize"), 0)
         if (grade == null) return
+        GLES30.glUniform1i(at("uHasRange"), if (grade.range != null) 1 else 0)
+        GLES30.glUniform1i(at("uShowRange"), if (grade.showRange) 1 else 0)
+        grade.range?.let {
+            GLES30.glUniform3f(at("uRangeHue"), it[0], it[1], it[2])
+            GLES30.glUniform4f(at("uRange"), it[3], it[4], it[5], it[6])
+        }
         GLES30.glUniform3fv(at("uLight"), 1, grade.light, 0)
         GLES30.glUniform1f(at("uBrightness"), grade.brightness)
         GLES30.glUniform1f(at("uContrast"), grade.contrast)
@@ -442,6 +458,10 @@ uniform vec3 uLift;
 uniform vec3 uGamma;
 uniform vec3 uWheelGain;
 uniform vec3 uOffset;
+uniform bool uHasRange;
+uniform bool uShowRange;
+uniform vec3 uRangeHue;
+uniform vec4 uRange;
 uniform bool uHasHsl;
 uniform vec3 uHsl[8];
 uniform bool uHasCurves;
@@ -545,14 +565,44 @@ vec3 bands(float hue) {
   return uHsl[0];
 }
 
+// In degrees.
+float hueOf(vec3 c, float high, float chroma) {
+  float hue = high == c.r ? (c.g - c.b) / chroma
+      : high == c.g ? 2.0 + (c.b - c.r) / chroma
+      : 4.0 + (c.r - c.g) / chroma;
+  return mod(hue * 60.0, 360.0);
+}
+
+// How much of the grade a colour gets, from 0 to 1.
+float ranged(vec3 c) {
+  float high = max(c.r, max(c.g, c.b));
+  float chroma = high - min(c.r, min(c.g, c.b));
+  float soft = uRangeHue.z;
+  float part = 1.0;
+  if (uRangeHue.y < 180.0) {
+    // Almost grey pixels have a random hue.
+    part = smoothstep(0.02, 0.06, chroma);
+    if (chroma > 0.0001) {
+      float d = abs(hueOf(c, high, chroma) - uRangeHue.x);
+      d = min(d, 360.0 - d);
+      part *= 1.0 - smoothstep(uRangeHue.y, uRangeHue.y + 1.0 + soft * 40.0, d);
+    }
+  }
+  if (uRange.x > 0.0) {
+    part *= smoothstep(uRange.x * (1.0 - soft) - 0.001, uRange.x, chroma);
+  }
+  float y = lumaOf(c);
+  float edge = 0.002 + soft * 0.3;
+  if (uRange.y > 0.0) part *= smoothstep(uRange.y - edge, uRange.y, y);
+  if (uRange.z < 1.0) part *= 1.0 - smoothstep(uRange.z, uRange.z + edge, y);
+  return uRange.w > 0.5 ? 1.0 - part : part;
+}
+
 vec3 hsl(vec3 c) {
   float high = max(c.r, max(c.g, c.b));
   float chroma = high - min(c.r, min(c.g, c.b));
   if (chroma < 0.0001) return c;
-  float hue = high == c.r ? (c.g - c.b) / chroma
-      : high == c.g ? 2.0 + (c.b - c.r) / chroma
-      : 4.0 + (c.r - c.g) / chroma;
-  hue = mod(hue * 60.0, 360.0);
+  float hue = hueOf(c, high, chroma);
   vec3 change = bands(hue);
   float luma = lumaOf(c);
   // The colour of the new hue, with the strength and brightness of the old one.
@@ -690,7 +740,9 @@ void main() {
     g = graded(g);
     float far = length(vCorner - 0.5) / 0.7071;
     g *= 1.0 - uStyle.z * 0.8 * smoothstep(0.3, 1.0, far);
-    c = mix(c, g, uStrength) * sum.a;
+    float part = uHasRange ? ranged(c) : 1.0;
+    c = uShowRange ? mix(vec3(lumaOf(c) * 0.35), c, part) : mix(c, g, uStrength * part);
+    c *= sum.a;
   }
   color = vec4(c, sum.a) * cover;
 }"""

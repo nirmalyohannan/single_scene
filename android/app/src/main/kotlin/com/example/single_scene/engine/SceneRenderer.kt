@@ -53,6 +53,7 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
                 clip.pictureKey to when {
                     clip.text != null -> TextPicture(clip.text, scene.width, scene.height)
                     clip.drawing != null -> DrawingPicture(clip.drawing, scene.width, scene.height)
+                    clip.nested != null -> NestedPicture(clip.nested)
                     clip.isImage -> ImagePicture(clip.path)
                     else -> prepared(clip) ?: VideoReader(clip.path)
                 }
@@ -61,6 +62,7 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
                 clip.pictureTimeUs(source),
                 backwards = clip.reversed && clip.freezeUs == null,
             )
+            if (picture is NestedPicture) picture.show(clip.nested!!, clip.pictureTimeUs(source))
             var look = look(clip, picture, source, opacity)
             if (picture is TextPicture) look = move(picture, clip, timeUs, look)
             if (picture is DrawingPicture) picture.reveal(clip.drawn.at(source))
@@ -117,11 +119,11 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
     /** A clip that was only split goes on with the decoder of its first part. */
     private fun reuse(visible: List<SceneClip>, timeUs: Long) {
         for (clip in visible) {
-            if (clip.id in open || !clip.isVideo || clip.reversed) continue
+            if (clip.id in open || !clip.isVideo && clip.nested == null || clip.reversed) continue
             val sourceUs = clip.pictureTimeUs(clip.sourceTimeUs(timeUs))
             val old = open.entries.firstOrNull { (id, value) ->
                 value.first == clip.pictureKey && visible.none { it.id == id } &&
-                    (value.second as? VideoReader)?.isJustBefore(sourceUs) == true
+                    (clip.nested != null || (value.second as? VideoReader)?.isJustBefore(sourceUs) == true)
             } ?: continue
             open.remove(old.key)
             open[clip.id] = old.value

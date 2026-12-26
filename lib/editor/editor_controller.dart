@@ -19,7 +19,7 @@ import 'placement.dart';
 import 'timeline_math.dart';
 
 /// What a touch on the preview changes.
-enum PreviewTouch { clip, mask, keyColor, draw }
+enum PreviewTouch { clip, mask, keyColor, rangeColor, draw }
 
 /// Connects one open project to the engine, the storage and the screen.
 class EditorController extends ChangeNotifier {
@@ -191,7 +191,12 @@ class EditorController extends ChangeNotifier {
       textureId = id;
       notifyListeners();
     }
-    final scene = sceneOf(project, shown, graded: !_original);
+    final scene = sceneOf(
+      project,
+      shown,
+      graded: !_original,
+      showRangeOf: _showRange && !_original ? _selectedClipId : null,
+    );
     // The microphone would pick up the sound.
     if (recording) scene['audioClips'] = const <Object?>[];
     await _engine.setScene(scene, position.value);
@@ -662,8 +667,9 @@ class EditorController extends ChangeNotifier {
   /// part of the selected clip, from 0 to 1.
   Future<void> pickKeyColor(Offset point) async {
     final clip = selected?.$2;
-    if (clip == null || clip.isBuiltIn) return;
+    if (clip == null) return;
     final media = project.mediaById(clip.mediaId);
+    if (!media.kind.isFile) return;
     final timelineId = _timelineId;
     final crop = clip.crop;
     try {
@@ -694,9 +700,10 @@ class EditorController extends ChangeNotifier {
   /// Corrects light and white balance from three frames of the clip.
   Future<void> autoCorrect() async {
     final clip = selected?.$2;
-    if (clip == null || clip.isBuiltIn) return;
+    if (clip == null) return;
     final timelineId = _timelineId;
     final media = project.mediaById(clip.mediaId);
+    if (!media.kind.isFile) return;
     try {
       final frames = [
         for (final part in const [0.1, 0.5, 0.9])
@@ -734,7 +741,12 @@ class EditorController extends ChangeNotifier {
 
   void applyLook(Grade grade) {
     final clip = selected?.$2;
-    if (clip != null) run(gradeCalls(grade, _timelineId, clip.id));
+    if (clip == null) return;
+    // A look changes how the chosen colours appear, not which ones they are.
+    final whole = grade.range == null
+        ? grade.withRange(clip.grade.range)
+        : grade;
+    run(gradeCalls(whole, _timelineId, clip.id));
   }
 
   /// Adds a .cube file and uses it on the selected clip.
@@ -775,7 +787,52 @@ class EditorController extends ChangeNotifier {
     unawaited(_updatePreview());
   }
 
+  /// Whether the preview is grey where the selected grade changes nothing.
+  bool get showRange => _showRange;
+  var _showRange = false;
+  set showRange(bool on) {
+    if (on == _showRange || _disposed) return;
+    _showRange = on;
+    notifyListeners();
+    unawaited(_updatePreview());
+  }
+
+  /// Limits the selected grade to the colour at [point] of the frame.
+  Future<void> pickRange(Offset point) async {
+    final clip = selected?.$2;
+    if (clip == null || !_active) return;
+    final timelineId = _timelineId;
+    // The range is judged before the clip's own grade, so look at that.
+    await _engine.setScene(
+      sceneOf(project, timeline, ungradedId: clip.id),
+      position.value,
+    );
+    final pixels = await _engine.scopePixels();
+    if (_disposed) return;
+    if (pixels == null) return _updatePreview();
+    final (r, g, b) = averageAt(pixels, point.dx, point.dy);
+    final range = ColorRange.around(r / 255, g / 255, b / 255);
+    final done = run([
+      CommandCall('grade_set_range', {
+        'timelineId': timelineId,
+        'clipId': clip.id,
+        ...range.toJson(),
+      }),
+    ]);
+    if (done == null) return _updatePreview();
+    showRange = true;
+  }
+
   Future<ScopePixels?> scopePixels() => _engine.scopePixels();
+
+  Future<void> _loadToolOrder() async {
+    try {
+      toolOrder = await _store.loadToolOrder();
+      if (!_disposed) notifyListeners();
+    } on Object {
+      // The usual order is fine.
+    }
+  }
 
   Future<void> _loadLooks() async {
     try {
@@ -1120,6 +1177,27 @@ class EditorController extends ChangeNotifier {
     ], reach);
   }
 
+  /// The timelines that can be shown inside the open one.
+  List<Timeline> get nestable => [
+    for (final t in project.timelines)
+      if (t.duration > 0 && !project.contains(t.id, _timelineId)) t,
+  ];
+
+  /// Shows another timeline at the end of the main track, like a video.
+  void nest(Timeline other) {
+    final added = edit('clip_add', {
+      'trackId': mainTrack.id,
+      'mediaId': other.id,
+    });
+    if (added?.createdIds.firstOrNull case final id?) select(id);
+  }
+
+  /// The timeline that the selected clip shows, if any.
+  Timeline? get selectedNested {
+    final id = selected?.$2.mediaId;
+    return project.timelines.where((t) => t.id == id).firstOrNull;
+  }
+
   void copy() {
     final clip = selected?.$2;
     if (clip == null) return;
@@ -1225,6 +1303,42 @@ class EditorController extends ChangeNotifier {
 
   /// Adds videos and photos from the gallery.
   Future<void> importMedia() => _import(ImagePicker().pickMultipleMedia);
+
+  /// Records with the phone's own camera app, which knows its lenses, log and
+  /// HDR best.
+  Future<void> openCamera({required bool video}) => _import(() async {
+    final picker = ImagePicker();
+    final file = video
+        ? await picker.pickVideo(source: ImageSource.camera)
+        : await picker.pickImage(source: ImageSource.camera);
+    return [?file];
+  });
+
+  /// Android can end the app while the camera is open. This brings back what
+  /// was recorded.
+  Future<void> _recoverMedia() async {
+    try {
+      final lost = await ImagePicker().retrieveLostData();
+      if (lost.files case final files? when files.isNotEmpty && !_disposed) {
+        await _import(() async => files);
+      }
+    } on Object {
+      // Only Android has this.
+    }
+  }
+
+  /// Names of tools in the order that the user chose.
+  List<String> toolOrder = const [];
+
+  Future<void> saveToolOrder(List<String> order) async {
+    toolOrder = order;
+    notifyListeners();
+    try {
+      await _store.saveToolOrder(order);
+    } on FileSystemException {
+      _report('The order of the tools could not be saved');
+    }
+  }
 
   /// Adds videos, photos and audio from the file browser.
   Future<void> importFiles() => _import(
@@ -1459,6 +1573,7 @@ class EditorController extends ChangeNotifier {
 
   /// The loudness of [media], or null while it is being measured.
   Uint8List? waveform(MediaItem media) {
+    if (!media.kind.isFile) return null;
     if (!_waveforms.containsKey(media.id)) {
       _waveforms[media.id] = null;
       unawaited(
@@ -1572,7 +1687,7 @@ class EditorController extends ChangeNotifier {
     final clip = selected?.$2;
     if (clip == null || clip.freezeAt != null) return null;
     final media = project.mediaById(clip.mediaId);
-    return media.hasAudio ? media : null;
+    return media.hasAudio && media.kind.isFile ? media : null;
   }
 
   /// Whether the selected clip has sound.
@@ -1619,6 +1734,8 @@ class EditorController extends ChangeNotifier {
   /// Brings back the undo steps of the last session.
   Future<void> restoreHistory() async {
     unawaited(_loadLooks());
+    unawaited(_loadToolOrder());
+    unawaited(_recoverMedia());
     final history = await _store.loadHistory(project.id);
     if (_disposed || history == null || editor.revision != 0) return;
     if (editor.restoreHistory(history)) notifyListeners();

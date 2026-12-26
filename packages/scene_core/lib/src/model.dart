@@ -14,10 +14,16 @@ enum MediaKind {
   /// No picture of its own: its grade changes everything below it.
   adjustment,
   text,
-  drawing;
+  drawing,
+
+  /// Another timeline of the project.
+  timeline;
 
   /// Whether it comes from a file in the media pool.
   bool get isFile => this == video || this == image || this == audio;
+
+  /// Whether it goes on for a time of its own.
+  bool get plays => this == video || this == audio || this == timeline;
 }
 
 /// Media that every project has and that needs no file.
@@ -240,9 +246,7 @@ class Clip {
   }
 
   /// Whether the clip can be any length.
-  bool isStill(MediaItem media) =>
-      freezeAt != null ||
-      media.kind != MediaKind.video && media.kind != MediaKind.audio;
+  bool isStill(MediaItem media) => freezeAt != null || !media.kind.plays;
 
   /// The value at a timeline position.
   double valueAt(ClipProp p, int ticks) => prop(p).valueAt(sourceAt(ticks));
@@ -330,7 +334,8 @@ class Clip {
     if (fadeIn != 0) 'fadeIn': fadeIn,
     if (fadeOut != 0) 'fadeOut': fadeOut,
     if (transition != null) 'transition': transition!.toJson(),
-    if (!grade.isNone || grade.strength != 1) 'grade': grade.toJson(),
+    if (!grade.isNone || grade.range != null || grade.strength != 1)
+      'grade': grade.toJson(),
     if (text != null) 'text': text!.toJson(),
     if (drawing != null) 'drawing': drawing!.toJson(),
     if (mask != null) 'mask': mask!.toJson(),
@@ -529,6 +534,19 @@ class Timeline {
   /// In order of time.
   final List<Marker> markers;
 
+  /// What clips of other timelines show.
+  MediaItem get asMedia => MediaItem(
+    id: id,
+    kind: MediaKind.timeline,
+    path: '',
+    name: name,
+    duration: duration,
+    width: width,
+    height: height,
+    hasAudio: true,
+    isHdr: hdr,
+  );
+
   int get duration =>
       tracks.fold(0, (end, track) => track.end > end ? track.end : end);
 
@@ -620,10 +638,23 @@ class Project {
 
   MediaItem mediaById(String id) =>
       builtInMedia[id] ??
-      media.firstWhere(
-        (m) => m.id == id,
-        orElse: () => throw EditException('No media with id "$id"'),
-      );
+      media.where((m) => m.id == id).firstOrNull ??
+      timelines.where((t) => t.id == id).firstOrNull?.asMedia ??
+      (throw EditException('No media with id "$id"'));
+
+  /// Whether [timelineId] shows [otherId], also inside other timelines, or is
+  /// the same.
+  bool contains(String timelineId, String otherId) {
+    if (timelineId == otherId) return true;
+    final timeline = timelines.where((t) => t.id == timelineId).firstOrNull;
+    if (timeline == null) return false;
+    final inside = {
+      for (final track in timeline.tracks)
+        for (final c in track.clips)
+          if (timelines.any((t) => t.id == c.mediaId)) c.mediaId,
+    };
+    return inside.any((id) => contains(id, otherId));
+  }
 
   Timeline timelineById(String id) => timelines.firstWhere(
     (t) => t.id == id,
@@ -691,6 +722,10 @@ class Project {
     }
     for (final timeline in timelines) {
       unique(timeline.id);
+      pool[timeline.id] = timeline.asMedia;
+    }
+    _forbidCircles();
+    for (final timeline in timelines) {
       if (timeline.width < 16 || timeline.height < 16) {
         throw const EditException('Timeline size is too small');
       }
@@ -721,6 +756,34 @@ class Project {
           previousEnd = clip.end;
         }
       }
+    }
+  }
+
+  /// A timeline that shows itself could never be drawn.
+  void _forbidCircles() {
+    final nested = {
+      for (final t in timelines)
+        t.id: {
+          for (final track in t.tracks)
+            for (final c in track.clips) c.mediaId,
+        },
+    };
+    final done = <String>{};
+    void visit(String id, Set<String> above) {
+      if (above.contains(id)) {
+        throw EditException(
+          'Timeline "${timelineById(id).name}" would contain itself',
+        );
+      }
+      if (done.contains(id)) return;
+      for (final next in nested[id]!) {
+        if (nested.containsKey(next)) visit(next, {...above, id});
+      }
+      done.add(id);
+    }
+
+    for (final t in timelines) {
+      visit(t.id, const {});
     }
   }
 
@@ -781,7 +844,16 @@ class Project {
         fail('has speed points in the wrong order');
       }
     }
-    if (!clip.isStill(media) && clip.sourceOut > media.duration) {
+    if (media.kind == MediaKind.timeline) {
+      if (clip.reversed) fail('shows a timeline, which cannot go backwards');
+      if (clip.props.containsKey(ClipProp.sndClean)) {
+        fail('plays a timeline. Remove noise inside of it instead');
+      }
+    }
+    // A timeline can get shorter later; the rest is then black.
+    if (!clip.isStill(media) &&
+        media.kind != MediaKind.timeline &&
+        clip.sourceOut > media.duration) {
       fail('runs past the end of its media');
     }
     final fits = switch (track.kind) {

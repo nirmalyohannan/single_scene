@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -162,6 +163,10 @@ class _PreviewViewState extends State<PreviewView> {
                     onTapUp: (d) {
                       if (_c.touch.value == PreviewTouch.keyColor) {
                         _pick(d, box.biggest);
+                      } else if (_c.touch.value == PreviewTouch.rangeColor) {
+                        unawaited(
+                          _c.pickRange(_part(d.localPosition, box.biggest)),
+                        );
                       }
                     },
                     behavior: HitTestBehavior.opaque,

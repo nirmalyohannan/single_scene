@@ -44,6 +44,8 @@ int dropIndex(List<Clip> clips, Clip clip, int offset) {
   if (!clip.isStill(media)) {
     first = clip.ticksAt(0);
     last = clip.ticksAt(media.duration);
+    // A nested timeline can have become shorter than its clip.
+    if (last < clip.end) last = clip.end;
   }
   if (!ripple) {
     if (first < 0) first = 0;

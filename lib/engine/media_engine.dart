@@ -388,9 +388,11 @@ List<MediaItem> _shownVideos(Project project, Timeline timeline) => [
   for (final t in timeline.tracks)
     if (t.kind == TrackKind.video && !t.hidden)
       for (final c in t.clips)
-        if (project.mediaById(c.mediaId) case final m
-            when m.kind == MediaKind.video)
-          m,
+        if (project.mediaById(c.mediaId) case final m)
+          if (m.kind == MediaKind.video)
+            m
+          else if (m.kind == MediaKind.timeline)
+            ..._shownVideos(project, project.timelineById(m.id)),
 ];
 
 /// The lines of the most detailed video on a timeline, or 0.
@@ -433,19 +435,45 @@ int ticksToMicros(int ticks) => ticks * 10 ~/ 7056;
 /// Rounds up, so converting back gives the same microsecond.
 int microsToTicks(int micros) => (micros * 7056 + 9) ~/ 10;
 
-/// Describes a timeline for the engine, optionally in another size.
+/// Describes a timeline for the engine, optionally in another size. The clip
+/// [ungradedId] is left without its grade. The picture of [showRangeOf] is grey
+/// where its grade changes nothing.
 Map<String, Object?> sceneOf(
   Project project,
   Timeline timeline, {
   int? width,
   int? height,
   bool graded = true,
+  String? ungradedId,
+  String? showRangeOf,
 }) {
-  Map<String, Object?> clip(Clip c, MediaItem media) {
+  final size = (height ?? timeline.height) / timeline.height;
+
+  /// Another timeline, as detailed as this one. Only its picture or its sound.
+  Map<String, Object?> nested(MediaItem media, {required bool picture}) {
+    int even(int side) => max(16, (side * size / 2).round() * 2);
+    final scene = sceneOf(
+      project,
+      project.timelineById(media.id),
+      width: even(media.width),
+      height: even(media.height),
+      graded: graded,
+    );
+    return {
+      ...scene,
+      picture ? 'audioClips' : 'videoTracks': const <Object?>[],
+    };
+  }
+
+  Map<String, Object?> clip(Clip c, MediaItem media, {bool picture = true}) {
     final start = ticksToMicros(c.start);
     return {
       'id': c.id,
-      'path': media.path,
+      if (media.kind == MediaKind.timeline) ...{
+        'path': 'timeline:${media.id}',
+        'nested': nested(media, picture: picture),
+      } else
+        'path': media.path,
       'startUs': start,
       'durationUs': ticksToMicros(c.end) - start,
       'sourceInUs': ticksToMicros(c.sourceIn),
@@ -480,7 +508,12 @@ Map<String, Object?> sceneOf(
       if (c.mask != null) 'mask': c.mask!.toJson(),
       if (c.key case final key?)
         'key': [...key.rgb, key.strength, key.edge, key.spill],
-      if (graded && !c.grade.isNone && c.grade.strength > 0)
+      if (c.id == showRangeOf && c.grade.range != null)
+        'grade': {...gradeOf(c.grade, project), 'showRange': true}
+      else if (graded &&
+          c.id != ungradedId &&
+          !c.grade.isNone &&
+          c.grade.strength > 0)
         'grade': gradeOf(c.grade, project),
     };
   }
@@ -499,6 +532,7 @@ Map<String, Object?> sceneOf(
         fadeOut: after > 0 ? after * 2 : null,
       ),
       media,
+      picture: false,
     );
   }
 
@@ -629,6 +663,16 @@ Map<String, Object?> gradeOf(Grade g, Project project) {
       'lutStrength': use.strength,
       'lutFirst': use.first,
     },
+    if (g.range case final r?)
+      'range': [
+        r.hue,
+        r.hueWidth,
+        r.softness,
+        r.saturationFrom,
+        r.lightFrom,
+        r.lightTo,
+        r.invert ? 1.0 : 0.0,
+      ],
     'strength': g.strength,
   };
 }

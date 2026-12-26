@@ -103,6 +103,96 @@ class LutUse {
 }
 
 /// How the colours of a clip are changed.
+/// The colours a grade changes, judged before the grade. The rest of the
+/// picture stays as it is.
+class ColorRange {
+  const ColorRange({
+    this.hue = 0,
+    this.hueWidth = 180,
+    this.saturationFrom = 0,
+    this.lightFrom = 0,
+    this.lightTo = 1,
+    this.softness = 0.3,
+    this.invert = false,
+  });
+
+  /// The range around a colour of the picture, each part from 0 to 1.
+  factory ColorRange.around(double red, double green, double blue) {
+    final high = max(red, max(green, blue));
+    final chroma = high - min(red, min(green, blue));
+    // Greys have no hue, so only their brightness tells them apart.
+    if (chroma < 0.06) {
+      final light = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      return ColorRange(
+        lightFrom: max(0, light - 0.15),
+        lightTo: min(1, light + 0.15),
+      );
+    }
+    final sixth = high == red
+        ? (green - blue) / chroma
+        : high == green
+        ? 2 + (blue - red) / chroma
+        : 4 + (red - green) / chroma;
+    return ColorRange(
+      hue: sixth * 60 % 360,
+      hueWidth: 25,
+      saturationFrom: min(0.3, chroma * 0.4),
+    );
+  }
+
+  /// In degrees: 0 is red, 120 green, 240 blue.
+  final double hue;
+
+  /// Degrees to each side of [hue]. 180 takes every hue, and greys too.
+  final double hueWidth;
+
+  /// Weaker colours are left out.
+  final double saturationFrom;
+  final double lightFrom;
+  final double lightTo;
+
+  /// How gradually the range ends.
+  final double softness;
+  final bool invert;
+
+  String? get problem {
+    bool part(double v) => v >= 0 && v <= 1;
+    if (hue < 0 || hue > 360) return 'hue must be from 0 to 360';
+    if (hueWidth < 1 || hueWidth > 180) return 'hueWidth must be from 1 to 180';
+    if (![saturationFrom, lightFrom, lightTo, softness].every(part)) {
+      return 'saturation, light and softness must be from 0 to 1';
+    }
+    return lightFrom >= lightTo ? 'lightFrom must be below lightTo' : null;
+  }
+
+  Map<String, Object?> toJson() => {
+    'hue': hue,
+    'hueWidth': hueWidth,
+    'saturationFrom': saturationFrom,
+    'lightFrom': lightFrom,
+    'lightTo': lightTo,
+    'softness': softness,
+    'invert': invert,
+  };
+
+  /// Values that are missing in [j] come from [old].
+  factory ColorRange.fromJson(
+    Map<String, Object?> j, [
+    ColorRange old = const ColorRange(),
+  ]) {
+    double value(String key, double old) => (j[key] as num?)?.toDouble() ?? old;
+    return ColorRange(
+      hue: value('hue', old.hue),
+      hueWidth: value('hueWidth', old.hueWidth),
+      saturationFrom: value('saturationFrom', old.saturationFrom),
+      lightFrom: value('lightFrom', old.lightFrom),
+      lightTo: value('lightTo', old.lightTo),
+      softness: value('softness', old.softness),
+      invert: j['invert'] as bool? ?? old.invert,
+    );
+  }
+}
+
 class Grade {
   const Grade({
     this.props = const {},
@@ -110,6 +200,7 @@ class Grade {
     this.wheels = const {},
     this.curves = const {},
     this.lut,
+    this.range,
     this.strength = 1,
   });
 
@@ -124,6 +215,9 @@ class Grade {
   final Map<CurveChannel, List<(double, double)>> curves;
 
   final LutUse? lut;
+
+  /// Null changes all colours.
+  final ColorRange? range;
 
   /// 0 shows the original picture, 1 the whole grade.
   final double strength;
@@ -155,6 +249,7 @@ class Grade {
         ),
       );
   Grade withLut(LutUse? value) => _copy(lut: () => value);
+  Grade withRange(ColorRange? value) => _copy(range: () => value);
   Grade withStrength(double value) => _copy(strength: value);
 
   static Map<K, V> _with<K, V>(Map<K, V> map, K key, V? value) => {
@@ -169,6 +264,7 @@ class Grade {
     Map<Wheel, Rgb>? wheels,
     Map<CurveChannel, List<(double, double)>>? curves,
     LutUse? Function()? lut,
+    ColorRange? Function()? range,
     double? strength,
   }) => Grade(
     props: props ?? this.props,
@@ -176,6 +272,7 @@ class Grade {
     wheels: wheels ?? this.wheels,
     curves: curves ?? this.curves,
     lut: lut == null ? this.lut : lut(),
+    range: range == null ? this.range : range(),
     strength: strength ?? this.strength,
   );
 
@@ -208,7 +305,7 @@ class Grade {
         }
       }
     }
-    return null;
+    return range?.problem;
   }
 
   /// Leaves out everything that changes nothing.
@@ -233,6 +330,7 @@ class Grade {
       },
     if (lut case final lut?)
       'lut': {'id': lut.lutId, 'strength': lut.strength, 'first': lut.first},
+    if (range case final range?) 'range': range.toJson(),
     if (strength != 1) 'strength': strength,
   };
 
@@ -266,6 +364,10 @@ class Grade {
         CurveChannel.values,
         (v) => [for (final p in v.cast<List<Object?>>()) (at(p, 0), at(p, 1))],
       ),
+      range: switch (j['range']) {
+        final Map<Object?, Object?> range => ColorRange.fromJson(range.cast()),
+        _ => null,
+      },
       lut: switch (j['lut']) {
         final Map<Object?, Object?> lut => LutUse(
           lut['id']! as String,

@@ -977,6 +977,89 @@ void main() {
     expect(t().markers, hasLength(1));
   });
 
+  group('nested timelines', () {
+    late String inner;
+    late String outer;
+    setUp(() {
+      add(length: 100);
+      inner = timeline;
+      outer = editor
+          .apply([
+            CommandCall('timeline_create', {
+              'name': 'Outer',
+              'width': 1080,
+              'height': 1080,
+              'frameRate': '30/1',
+            }),
+          ])
+          .createdIds
+          .first;
+    });
+    Timeline t(String id) => editor.project.timelineById(id);
+    void nest(String what, String into) => run('clip_add', {
+      'timelineId': into,
+      'trackId': t(into).tracks.first.id,
+      'mediaId': what,
+    });
+
+    test('a timeline is placed like a video of its length', () {
+      nest(inner, outer);
+      final clip = t(outer).tracks.first.clips.single;
+      expect(clip.duration, t(inner).duration);
+      expect(editor.project.mediaById(inner).kind, MediaKind.timeline);
+      run('clip_split', {
+        'timelineId': outer,
+        'clipId': clip.id,
+        'atFrame': 40,
+      });
+      // Making the inner one shorter must stay possible.
+      run('clip_delete', {'timelineId': inner, 'clipId': clips().single.id});
+      expect(t(outer).tracks.first.clips, hasLength(2));
+      final json = jsonDecode(jsonEncode(editor.project.toJson())) as Map;
+      expect(
+        Project.fromJson(json.cast<String, Object?>()).toJson(),
+        editor.project.toJson(),
+      );
+    });
+
+    test('a timeline can never contain itself', () {
+      expect(() => nest(inner, inner), fails('contain itself'));
+      nest(inner, outer);
+      expect(() => nest(outer, inner), fails('contain itself'));
+      final third = editor
+          .apply([
+            CommandCall('timeline_clone', {'timelineId': outer}),
+          ])
+          .createdIds
+          .first;
+      nest(outer, third);
+      expect(() => nest(third, inner), fails('contain itself'));
+      expect(editor.project.contains(third, inner), isTrue);
+      expect(editor.project.contains(inner, third), isFalse);
+    });
+
+    test('what cannot work is refused', () {
+      nest(inner, outer);
+      final id = t(outer).tracks.first.clips.single.id;
+      expect(
+        () => run('timeline_delete', {'timelineId': inner}),
+        fails('used in'),
+      );
+      expect(
+        () => run('clip_reverse', {
+          'timelineId': outer,
+          'clipId': id,
+          'reversed': true,
+        }),
+        fails('backwards'),
+      );
+      expect(
+        () => run('media_remove', {'mediaId': inner}),
+        fails('not a file'),
+      );
+    });
+  });
+
   group('grading', () {
     late String id;
     setUp(() => id = add(length: 50));
@@ -1017,6 +1100,41 @@ void main() {
       expect(clips().first.grade.isNone, isTrue);
       grade('grade_copy', {'toClipId': other});
       expect(clips().last.grade.isNone, isTrue);
+    });
+
+    test('a range is kept with the grade and in looks', () {
+      grade('grade_set_range', {'hue': 210, 'hueWidth': 30});
+      grade('grade_set_range', {'invert': true});
+      final range = clips().first.grade.range!;
+      expect((range.hue, range.hueWidth, range.invert), (210, 30, true));
+      final json = jsonDecode(jsonEncode(editor.project.toJson())) as Map;
+      expect(
+        Project.fromJson(json.cast<String, Object?>()).toJson(),
+        editor.project.toJson(),
+      );
+      final g = clips().first.grade;
+      grade('grade_reset');
+      expect(clips().first.grade.range, isNull);
+      editor.apply(gradeCalls(g, timeline, id));
+      expect(clips().first.grade.toJson(), g.toJson());
+      grade('grade_set_range', {'remove': true});
+      expect(clips().first.grade.range, isNull);
+      expect(
+        () => grade('grade_set_range', {'lightFrom': 0.8, 'lightTo': 0.2}),
+        fails('lightFrom'),
+      );
+    });
+
+    test('a range is found around a colour of the picture', () {
+      final sky = ColorRange.around(0.4, 0.6, 0.9);
+      expect(sky.hue, closeTo(216, 1));
+      expect(sky.hueWidth, lessThan(60));
+      expect(ColorRange.around(0.9, 0.1, 0.2).hue, closeTo(352.5, 1));
+      final grey = ColorRange.around(0.95, 0.95, 0.95);
+      expect((grey.hueWidth, grey.lightTo), (180, 1));
+      for (final c in [sky, grey, ColorRange.around(0, 0, 0)]) {
+        expect(c.problem, isNull);
+      }
     });
 
     test('impossible values are explained', () {

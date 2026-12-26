@@ -30,6 +30,10 @@ class Grade(
     /** Before all other changes instead of after them. */
     val lutFirst: Boolean = false,
     val strength: Float = 1f,
+    /** Hue and its width in degrees, softness, least saturation, least and most light, inverted. */
+    val range: FloatArray? = null,
+    /** Turns what the range leaves out grey, to see it while choosing. */
+    val showRange: Boolean = false,
 ) {
     companion object {
         fun from(map: Map<*, *>?): Grade? {
@@ -62,6 +66,8 @@ class Grade(
                 lutStrength = (map["lutStrength"] as Number?)?.toFloat() ?: 1f,
                 lutFirst = map["lutFirst"] as Boolean? ?: false,
                 strength = one("strength"),
+                range = many("range"),
+                showRange = map["showRange"] as Boolean? ?: false,
             )
         }
     }
