@@ -37,6 +37,7 @@
 | Noise, echo, room, phone, robot | `android/app/src/main/kotlin/com/example/single_scene/engine/NoiseCleaner.kt`, `android/app/src/main/kotlin/com/example/single_scene/engine/VoiceEffects.kt` | `NoiseProfile`, `NoiseCleaner`, `VoiceEffects`; `ClipProp.snd…` |
 | Loudness (LUFS) | `android/app/src/main/kotlin/com/example/single_scene/engine/Loudness.kt` | `Loudness` |
 | Sound effects library | `lib/editor/sounds_sheet.dart`, `tool/make_sounds.py`, `android/app/src/main/kotlin/com/example/single_scene/SoundPlayer.kt` | `SoundsSheet`, `SoundPlayer` |
+| Sound from YouTube | `lib/audio/audio_source.dart`, `lib/audio/find_sound_page.dart`, `android/app/src/main/kotlin/com/example/single_scene/YouTubeAudio.kt`, `android/app/src/main/kotlin/com/example/single_scene/YouTubeChannel.kt` | `AudioSourceProvider`, `YouTubeOnPhone`, `FindSoundPage`, `PartSheet`, `YouTubeAudio` |
 | Drawings, shapes, stickers | `packages/scene_core/lib/src/drawing.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/DrawingPicture.kt`, `lib/editor/draw_panel.dart`, `lib/editor/sticker_sheet.dart` | `Stroke`, `Drawing`, `DrawingPicture`, commands `drawing_add`, `drawing_set` |
 | Pictures drawn by Android (text, drawings) | `android/app/src/main/kotlin/com/example/single_scene/engine/CanvasPicture.kt` | `CanvasPicture` |
 | Own fonts | `android/app/src/main/kotlin/com/example/single_scene/engine/TextPicture.kt`, `lib/editor/editor_controller.dart` | `TextLayout.fontOf()`, `importFont()`, command `font_add` |

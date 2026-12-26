@@ -1150,7 +1150,16 @@ class EditorController extends ChangeNotifier {
   }
 
   /// Sound goes to [at], pictures to the end of the main track.
-  bool _addMedia(MediaFacts facts, String path, String name, int at) {
+  /// [part] is the wanted start and length of a sound, in ticks.
+  bool _addMedia(
+    MediaFacts facts,
+    String path,
+    String name,
+    int at, {
+    (int, int)? part,
+    String? address,
+    String? author,
+  }) {
     final group = randomId();
     final added = run([
       CommandCall('media_add', {
@@ -1162,17 +1171,25 @@ class EditorController extends ChangeNotifier {
         'height': facts.height,
         'hasAudio': facts.hasAudio,
         if (facts.isHdr) 'isHdr': true,
+        'sourceUrl': ?address,
+        'sourceAuthor': ?author,
       }),
     ], group: group);
     if (added == null) return false;
     final sound = facts.kind == MediaKind.audio;
-    final track = sound
-        ? _audioTrackFor(at, facts.duration, group: group)
-        : mainTrack;
+    final rate = timeline.frameRate;
+    // The file can be a little shorter than its web page says.
+    final from = min(part?.$1 ?? 0, facts.duration - rate.toTicks(1));
+    final length = min(part?.$2 ?? facts.duration, facts.duration - from);
+    final track = sound ? _audioTrackFor(at, length, group: group) : mainTrack;
     return edit('clip_add', {
           'trackId': track.id,
           'mediaId': added.createdIds.single,
-          if (sound) 'startFrame': timeline.frameRate.floorFrame(at),
+          if (sound) 'startFrame': rate.floorFrame(at),
+          if (part != null) ...{
+            'sourceInFrame': rate.floorFrame(from),
+            'durationFrames': max(1, rate.floorFrame(length)),
+          },
         }, group: group) !=
         null;
   }
@@ -1186,10 +1203,60 @@ class EditorController extends ChangeNotifier {
     return file.writeAsBytes(Uint8List.sublistView(data));
   }
 
+  /// Plays a file or an internet address on its own.
+  Future<void> listen(String path, {int from = 0}) async {
+    if (_playing) await _engine.pause();
+    await _engine.listen(path, from: from);
+  }
+
+  /// How loud a file is, or null if that cannot be measured.
+  Future<Uint8List?> peaksOf(String path) async {
+    try {
+      return await _engine.waveform(path);
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  /// Adds a part of a sound from the internet at the playhead.
+  Future<bool> addFoundSound(
+    String file, {
+    required String title,
+    required String address,
+    required int from,
+    required int length,
+    String? author,
+  }) async {
+    final at = position.value;
+    try {
+      final facts = await _engine.probe(file);
+      if (facts == null || _disposed) return false;
+      final path = await _store.importFile(
+        project.id,
+        File(file),
+        file.split('/').last,
+      );
+      return !_disposed &&
+          _addMedia(
+            facts,
+            path,
+            title,
+            at,
+            part: (from, length),
+            address: address,
+            author: author,
+          );
+    } on PlatformException catch (e) {
+      _report('Could not add the sound: ${e.message}');
+    } on FileSystemException catch (e) {
+      _report('Could not save: ${e.osError?.message ?? e.message}');
+    }
+    return false;
+  }
+
   Future<void> listenToEffect(String name) async {
     try {
-      if (_playing) await _engine.pause();
-      await _engine.listen((await _effectFile(name)).path);
+      await listen((await _effectFile(name)).path);
     } on PlatformException catch (e) {
       _report('Could not play: ${e.message}');
     } on FileSystemException catch (e) {

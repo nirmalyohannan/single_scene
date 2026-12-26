@@ -11,6 +11,8 @@ import '../widgets/name_dialog.dart';
 import '../grading/grade_panel.dart';
 import 'clip_panel.dart';
 import 'draw_panel.dart';
+import '../audio/audio_source.dart';
+import '../audio/find_sound_page.dart';
 import 'editor_controller.dart';
 import 'export_sheet.dart';
 import 'format_sheet.dart';
@@ -465,6 +467,17 @@ class _Tools extends StatelessWidget {
             () => showModalBottomSheet<void>(
               context: context,
               builder: (_) => SoundsSheet(controller: c),
+            ),
+          ),
+          _Tool(
+            Icons.travel_explore,
+            'YouTube',
+            () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    FindSoundPage(controller: c, source: YouTubeOnPhone()),
+              ),
             ),
           ),
           _Tool(Icons.title, 'Text', hasClips ? () => _addText(context) : null),

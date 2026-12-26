@@ -4,7 +4,7 @@
 
 ## Snapshot
 
-The app has a project list and an editor: import, preview, trim, split, reorder, speed, volume, undo, several timelines, autosave and SDR export. It uses `scene_core` and the Kotlin engine. AI chat works through the Mac bridge, also with the app closed. YouTube audio is not connected yet.
+The app has a project list and an editor: import, preview, trim, split, reorder, speed, volume, undo, several timelines, autosave and SDR export. It uses `scene_core` and the Kotlin engine. AI chat works through the Mac bridge, also with the app closed. YouTube audio is built, but has not run on a phone yet.
 
 ## Current focus
 
@@ -44,6 +44,10 @@ Every phase in order. The Find X9 is available since 2026-12-26 and may be used 
 - Each `adb install` shows a prompt on the phone that must be accepted. The phone's "cursive" font is not the usual one.
 
 ## Still open on the Find X9
+
+- YouTube audio: search, listening, import, choosing a part, cancel, updates and error messages are written. The screen has tests with a made-up source. `YouTubeTest` checks the real thing and has not run, because the phone refused the last install while its owner was using it. Tick the Phase 5 tasks only after it passes. The fallback through the Mac bridge is not written.
+- The project "Hand check" on the phone is ours, for trying things by hand. Delete it when it is no longer needed. The test app and its files are also still there.
+- The switch "Count in frames" and entering a custom size, by hand.
 
 - HDR, Dolby Vision and O-Log recordings from the phone's own camera. Only made-up clips were tried.
 - Playing with pitch and noise tools on several clips at once.

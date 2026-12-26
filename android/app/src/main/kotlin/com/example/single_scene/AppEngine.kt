@@ -22,6 +22,7 @@ object AppEngine {
         val app = context.applicationContext
         FlutterEngine(app).also {
             EngineChannel(app, it.dartExecutor.binaryMessenger, it.renderer)
+            YouTubeChannel(app, it.dartExecutor.binaryMessenger)
             background = BackgroundChannel(app, it.dartExecutor.binaryMessenger)
             engine = it
         }

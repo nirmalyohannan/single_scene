@@ -3,11 +3,11 @@ package com.example.single_scene
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 
-/** Plays one file on its own, to hear it before it is used. */
+/** Plays one file or internet address on its own, to hear it before it is used. */
 class SoundPlayer {
     private var player: MediaPlayer? = null
 
-    fun play(path: String) {
+    fun play(path: String, fromMs: Long = 0) {
         stop()
         val next = MediaPlayer()
         try {
@@ -18,7 +18,10 @@ class SoundPlayer {
                     .build(),
             )
             next.setDataSource(path)
-            next.setOnPreparedListener { it.start() }
+            next.setOnPreparedListener {
+                if (fromMs > 0) it.seekTo(fromMs, MediaPlayer.SEEK_CLOSEST)
+                it.start()
+            }
             next.setOnCompletionListener { if (player === it) stop() }
             next.setOnErrorListener { it, _, _ ->
                 if (player === it) stop()

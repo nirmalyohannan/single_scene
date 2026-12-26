@@ -135,9 +135,12 @@ class MediaEngine {
   Future<void> findNoise(String path) =>
       _channel.invokeMethod('findNoise', {'path': path});
 
-  /// Plays a file on its own, instead of the one played before.
-  Future<void> listen(String path) =>
-      _channel.invokeMethod('listen', {'path': path});
+  /// Plays a file or an internet address on its own, instead of the one played
+  /// before.
+  Future<void> listen(String path, {int from = 0}) => _channel.invokeMethod(
+    'listen',
+    {'path': path, 'fromMs': ticksToMicros(from) ~/ 1000},
+  );
   Future<void> stopListening() => _channel.invokeMethod('stopListening');
 
   /// Returns false if the user does not allow the microphone.

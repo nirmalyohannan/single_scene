@@ -86,7 +86,7 @@ class EngineChannel(
                 NoiseProfile.of(call.argument<String>("path")!!)
                 null
             }
-            "listen" -> runCatching { player.play(call.argument<String>("path")!!) }.fold(
+            "listen" -> runCatching { player.play(call.argument<String>("path")!!, call.argument<Number>("fromMs")!!.toLong()) }.fold(
                 { result.success(null) }, { result.error("failed", describe(it), null) },
             )
             "stopListening" -> {
