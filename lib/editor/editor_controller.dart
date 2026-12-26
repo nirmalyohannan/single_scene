@@ -1203,7 +1203,7 @@ class EditorController extends ChangeNotifier {
     return file.writeAsBytes(Uint8List.sublistView(data));
   }
 
-  /// Plays a file or an internet address on its own.
+  /// Plays a file on its own.
   Future<void> listen(String path, {int from = 0}) async {
     if (_playing) await _engine.pause();
     await _engine.listen(path, from: from);
@@ -1236,6 +1236,9 @@ class EditorController extends ChangeNotifier {
         File(file),
         file.split('/').last,
       );
+      // Measured already, while the part was chosen.
+      final peaks = File('$file.peaks');
+      if (peaks.existsSync()) peaks.renameSync('$path.peaks');
       return !_disposed &&
           _addMedia(
             facts,

@@ -32,33 +32,32 @@ abstract interface class AudioSourceProvider {
   /// [words] can also be a link to one item.
   Future<List<FoundSound>> search(String words);
 
-  /// An address that can be played at once.
-  Future<String> stream(FoundSound sound);
-
-  /// Returns a temporary file with the sound as the source has it.
+  /// Returns a temporary file with the sound as the source has it. Asking again
+  /// gives the same file, so it can be heard first and then imported.
   Future<String> download(FoundSound sound);
-  Future<void> cancel();
+  Future<void> cancel(FoundSound sound);
 
-  /// How much of the download is done, 0 to 1.
-  Stream<double> get progress;
+  /// The id of a sound and how much of it has arrived, 0 to 1.
+  Stream<(String, double)> get progress;
 }
 
 /// YouTube, read by the phone itself.
 class YouTubeOnPhone implements AudioSourceProvider {
   YouTubeOnPhone() {
     _channel.setMethodCallHandler((call) async {
-      if (call.method == 'progress') _progress.add(call.arguments as double);
+      if (call.method != 'progress') return;
+      final [id as String, part as double] = call.arguments as List;
+      _progress.add((id, part));
     });
   }
 
   static const _channel = MethodChannel('single_scene/youtube');
-  static final _progress = StreamController<double>.broadcast();
+  static final _progress = StreamController<(String, double)>.broadcast();
 
-  /// Finding an address takes seconds, and it stays valid for hours.
-  final _streams = <String, String>{};
+  final _coming = <String, Future<String>>{};
 
   @override
-  Stream<double> get progress => _progress.stream;
+  Stream<(String, double)> get progress => _progress.stream;
 
   @override
   Future<List<FoundSound>> search(String words) async => [
@@ -75,13 +74,15 @@ class YouTubeOnPhone implements AudioSourceProvider {
   ];
 
   @override
-  Future<String> stream(FoundSound sound) async => _streams[sound.id] ??=
-      (await _channel.invokeMethod<String>('stream', sound.id))!;
+  Future<String> download(FoundSound sound) => _coming[sound.id] ??= _channel
+      .invokeMethod<String>('download', sound.id)
+      .then((path) => path!)
+      .whenComplete(() {
+        // Not returned: it would wait for itself.
+        unawaited(_coming.remove(sound.id));
+      });
 
   @override
-  Future<String> download(FoundSound sound) async =>
-      (await _channel.invokeMethod<String>('download', sound.id))!;
-
-  @override
-  Future<void> cancel() => _channel.invokeMethod('cancel');
+  Future<void> cancel(FoundSound sound) =>
+      _channel.invokeMethod('cancel', sound.id);
 }

@@ -65,7 +65,7 @@ Edits has only "Add version" in the project menu (S).
 - [x] P3 Apply to all, save adjustment, saved presets (S)
 - [x] P3 Filters with strength (S)
 - [x] P3 `.cube` LUT import, 1D and 3D (W for the Mac app; mobile not confirmed)
-- [x] P3 Log to Rec.709 conversion (W): O-Log, O-Log2, Apple Log, S-Log3, V-Log, C-Log3, F-Log, F-Log2, N-Log, LogC3, LogC4. Checked with made-up clips
+- [x] P3 Log to Rec.709 conversion (W): O-Log, O-Log2, Apple Log, S-Log3, V-Log, C-Log3, F-Log, F-Log2, N-Log, LogC3, LogC4. O-Log checked with a recording from the Find X9, the others with their published formulas only
 - [x] P3 Copy grade; before/after; adjustment layer (+)
 - [x] P3 Scopes: histogram, waveform, parade, vectorscope (+)
 - [ ] P7 Secondary grading: qualifiers and masked grades (+)
@@ -83,13 +83,14 @@ Edits has only "Add version" in the project menu (S).
 
 ### YouTube audio search (R)
 
-- [ ] P5 Search with thumbnail, title, channel, duration
-- [ ] P5 Preview before import
-- [ ] P5 Import with progress and cancel; best audio stream, no needless re-encode
-- [ ] P5 Pick a section before adding it to the timeline
-- [ ] P5 Store source URL, title and channel with the media item
-- [ ] P5 Update the extractor without an app release
-- [ ] P5 Clear errors for blocked, age-restricted or region-locked items
+- [x] P5 Search with thumbnail, title, channel, duration
+- [x] P5 Preview before import
+- [x] P5 Import with progress and cancel; best audio stream, no needless re-encode
+- [x] P5 Pick a section before adding it to the timeline
+- [x] P5 Store source URL, title and channel with the media item
+- [x] P5 Update the extractor without an app release
+- [x] P5 Clear errors for blocked, age-restricted or region-locked items. Only a missing video was tried for real; the rest are matched by their text
+- [ ] P5 Fallback through the Mac bridge
 
 ## 7. Text and graphics
 
@@ -104,7 +105,7 @@ Edits has only "Add version" in the project menu (S).
 - [x] P1 HD, 2K, 4K (S); starts at the size of the footage (+)
 - [x] P1 Save to gallery and share sheet, no watermark
 - [x] P1 Background export with progress and cancel
-- [x] P3 10-bit HEVC and HDR: reads HLG and HDR10 (PQ), exports HLG. Checked with made-up clips
+- [x] P3 10-bit HEVC and HDR: reads HLG and HDR10 (PQ), exports HLG. Dolby Vision from the Find X9 is read as HLG
 - [x] P3 Codec and quality controls, with a warning before any downgrade
 - [x] P3 Lossless copy for untouched single clips
 - [ ] P7 Batch export of several timelines

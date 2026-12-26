@@ -4,7 +4,7 @@
 
 ## Snapshot
 
-The app has a project list and an editor: import, preview, trim, split, reorder, speed, volume, undo, several timelines, autosave and SDR export. It uses `scene_core` and the Kotlin engine. AI chat works through the Mac bridge, also with the app closed. YouTube audio is built, but has not run on a phone yet.
+The app has a project list and an editor: import, preview, trim, split, reorder, speed, volume, undo, several timelines, autosave and SDR export. It uses `scene_core` and the Kotlin engine. AI chat works through the Mac bridge, also with the app closed. YouTube audio can be searched, heard and imported.
 
 ## Current focus
 
@@ -41,20 +41,23 @@ Every phase in order. The Find X9 is available since 2026-12-26 and may be used 
 - Opening the next clip ahead of time took the pause at a cut from 455 to 32 ms. Giving the decoder more frames ahead made it no faster, so that was left out.
 - `SpeedTest` and `ColorTest` write their numbers to `files/report.txt`, because the phone's log drops lines.
 - By hand: exact copy (pictures identical bit for bit), Share opens the phone's list, O-Log chosen in the Colour panel, guide lines, 4K HDR export (HEVC Main10, HLG, 43 dB against the original on a noisy pattern).
+- Recordings from its own camera: Dolby Vision (profile 8, HLG) and O-Log (BT.2020, full range, BT.709 transfer label) both play. The app's O-Log picture is within 0.003 of a calculation from the raw file, and has the hues of an SDR recording of the same scene. The O-Log2 curve would push its blacks below zero, so the phone records O-Log.
+- YouTube: results in 3 s, sound after about 5 s, import at once after listening. YouTube refuses the quick way (yt-dlp's `visionos` client) now and then with error 403; it is tried twice, and then the slow way takes about 15 s more, for a JavaScript puzzle. yt-dlp's cache does not shorten it, and `skip=hls,dash` gained nothing.
+- Android's `MediaPlayer` never starts YouTube's separate sound streams, so listening fetches the file first.
+- `uiautomator` waits for animations to end, so do not time anything with it.
 - Each `adb install` shows a prompt on the phone that must be accepted. The phone's "cursive" font is not the usual one.
 
 ## Still open on the Find X9
 
-- YouTube audio: search, listening, import, choosing a part, cancel, updates and error messages are written. The screen has tests with a made-up source. `YouTubeTest` checks the real thing and has not run, because the phone refused the last install while its owner was using it. Tick the Phase 5 tasks only after it passes. The fallback through the Mac bridge is not written.
-- The project "Hand check" on the phone is ours, for trying things by hand. Delete it when it is no longer needed. The test app and its files are also still there.
+- The projects "Hand check" and "Camera check" on the phone are ours, for trying things by hand. Delete them when they are no longer needed. The test app and its files are also still there.
 - The switch "Count in frames" and entering a custom size, by hand.
 
-- HDR, Dolby Vision and O-Log recordings from the phone's own camera. Only made-up clips were tried.
 - Playing with pitch and noise tools on several clips at once.
 - 10-bit video on the emulator, which copies frames through memory: changed, but not run there since.
 - Background AI work for an hour: `dart run test/endurance.dart 3600 <computer address>` in `packages/scene_bridge/`. Also over Tailscale.
 - Scanning the pairing code with the phone's camera.
-- Full-length YouTube audio import and its speed.
+
+- Exact copy is not offered for Dolby Vision files, because Android lists their picture twice. This was read from the code, not tried.
 
 ## Not verified
 
@@ -71,7 +74,7 @@ Every phase in order. The Find X9 is available since 2026-12-26 and may be used 
 ## Next steps
 
 1. Leftovers of Phase 2: a touch control for sliding a clip (`clip_slide` exists for the AI), moving several clips at once, reframing a whole clone in one step.
-2. Phase 5 (YouTube audio), then the rest of Phase 6 (AI) and Phase 7. Relinking is low priority because media is copied into the project.
+2. The rest of Phase 6 (AI), then Phase 7. The YouTube fallback through the Mac bridge, if the phone's own way turns out to fail often. Relinking is low priority because media is copied into the project.
 
 ## Handover history
 

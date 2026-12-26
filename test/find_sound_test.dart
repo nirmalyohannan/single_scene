@@ -35,7 +35,7 @@ class _Fake implements AudioSourceProvider {
   PlatformException? problem;
 
   @override
-  Stream<double> get progress => const Stream.empty();
+  Stream<(String, double)> get progress => const Stream.empty();
   @override
   Future<List<FoundSound>> search(String words) async => problem != null
       ? throw problem!
@@ -47,13 +47,17 @@ class _Fake implements AudioSourceProvider {
             duration: 200 * second,
             address: 'https://youtube/x',
           ),
+          const FoundSound(
+            id: 'y',
+            title: 'Another song',
+            duration: 100 * second,
+            address: 'https://youtube/y',
+          ),
         ];
-  @override
-  Future<String> stream(FoundSound sound) async => 'https://stream/x';
   @override
   Future<String> download(FoundSound sound) => (done = Completer()).future;
   @override
-  Future<void> cancel() async {
+  Future<void> cancel(FoundSound sound) async {
     cancelled++;
     done.completeError(PlatformException(code: 'cancelled'));
   }
@@ -116,28 +120,27 @@ void main() {
     expect(find.text('A band · 3:20'), findsOneWidget);
 
     await t.tap(find.text('A song'));
+    await t.pump();
+    source.done.complete(source.file);
     await t.pumpAndSettle();
     final listen = calls.lastWhere((m) => m.method == 'listen');
-    expect((listen.arguments as Map)['path'], 'https://stream/x');
+    expect((listen.arguments as Map)['path'], source.file);
 
-    await t.tap(find.byTooltip('Add'));
+    await t.tap(find.byTooltip('Add').first);
     await t.pump();
     expect(find.text('Cancel'), findsOneWidget);
     source.done.complete(source.file);
     await t.pumpAndSettle();
     expect(find.text('0:00 to 3:20'), findsOneWidget);
 
-    // Drag the end to the middle, then the start: the length stays.
+    // Halve it at the end, then put its middle in the middle.
     final slider = t.getRect(find.byType(RangeSlider));
     await t.dragFrom(
       Offset(slider.right - 24, slider.center.dy),
       Offset(-(slider.width - 48) / 2, 0),
     );
     await t.pumpAndSettle();
-    await t.dragFrom(
-      Offset(slider.left + 24, slider.center.dy),
-      Offset((slider.width - 48) / 4, 0),
-    );
+    await t.tapAt(Offset(slider.center.dx, slider.top - 28));
     await t.pumpAndSettle();
     await t.tap(find.widgetWithText(FilledButton, 'Add'));
     await t.pumpAndSettle();
@@ -156,13 +159,13 @@ void main() {
 
   testWidgets('a download can be cancelled, also by leaving', (t) async {
     await open(t);
-    await t.tap(find.byTooltip('Add'));
+    await t.tap(find.byTooltip('Add').first);
     await t.pump();
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();
     expect(source.cancelled, 1);
     expect(find.byType(SnackBar), findsNothing);
-    await t.tap(find.byTooltip('Add'));
+    await t.tap(find.byTooltip('Add').first);
     await t.pump();
     await t.tap(find.byType(BackButton));
     await t.pumpAndSettle();
@@ -170,6 +173,44 @@ void main() {
     expect(c.project.media, isEmpty);
     c.dispose();
   });
+
+  testWidgets('hearing another sound stops fetching the first', (t) async {
+    await open(t);
+    await t.tap(find.text('A song'));
+    await t.pump();
+    await t.tap(find.text('Another song'));
+    await t.pump();
+    expect(source.cancelled, 1);
+    // Adding what is being fetched to hear it goes on with that.
+    await t.tap(find.byTooltip('Add').last);
+    await t.pump();
+    expect(source.cancelled, 1);
+    source.done.complete(source.file);
+    await t.pumpAndSettle();
+    expect(find.byType(PartSheet), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    c.dispose();
+  });
+
+  test('asking twice fetches once, and again after a failure', () async {
+    final answers = [
+      () => throw PlatformException(code: 'failed'),
+      () => '/cache/x.webm',
+    ];
+    var asked = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('single_scene/youtube'),
+          (_) async => answers[asked++](),
+        );
+    final phone = YouTubeOnPhone();
+    final sound = (await source.search('')).first;
+    await expectLater(phone.download(sound), throwsA(isA<PlatformException>()));
+    final both = [phone.download(sound), phone.download(sound)];
+    expect(await Future.wait(both), ['/cache/x.webm', '/cache/x.webm']);
+    expect(asked, 2);
+    c.dispose();
+  }, timeout: const Timeout(Duration(seconds: 5)));
 
   testWidgets('a failed search says why', (t) async {
     source.problem = PlatformException(code: 'failed', message: 'No internet');

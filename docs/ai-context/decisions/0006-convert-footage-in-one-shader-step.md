@@ -21,5 +21,5 @@ Phones record normal video, HDR (HLG, PQ) and camera log. A timeline can mix the
 - White paper in HDR footage becomes normal white, and brighter light is rolled off softly in a normal timeline.
 - The preview shows an HDR timeline in normal colours.
 - HDR video in another format than HEVC takes the slower path through memory.
-- Dolby Vision is decoded as plain HEVC. This was not tried with a real file.
+- Dolby Vision is decoded as plain HEVC. Checked with a recording from the Find X9.
 - Samsung Log and DJI D-Log are missing, because no reliable formula was found. A `.cube` file works for them.

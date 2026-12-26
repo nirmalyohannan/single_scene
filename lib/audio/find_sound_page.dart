@@ -41,15 +41,16 @@ class _FindSoundPageState extends State<FindSoundPage> {
   /// Counts searches, so that a slow old one cannot replace a newer one.
   var _search = 0;
 
-  /// What is heard, and whether it is still being opened.
-  String? _heard;
+  /// What is heard, and whether it is still on its way.
+  FoundSound? _heard;
   var _opening = false;
 
   FoundSound? _fetching;
 
   @override
   void dispose() {
-    if (_fetching != null) unawaited(widget.source.cancel());
+    if (_fetching case final sound?) unawaited(widget.source.cancel(sound));
+    _stopFetchingHeard();
     unawaited(widget.controller.stopListening());
     _words.dispose();
     super.dispose();
@@ -80,34 +81,42 @@ class _FindSoundPageState extends State<FindSoundPage> {
     });
   }
 
+  void _stopFetchingHeard() {
+    final heard = _heard;
+    if (heard == null || !_opening || heard.id == _fetching?.id) return;
+    unawaited(widget.source.cancel(heard));
+  }
+
   Future<void> _hear(FoundSound sound) async {
-    if (_heard == sound.id) {
+    _stopFetchingHeard();
+    if (_heard?.id == sound.id) {
       setState(() => _heard = null);
       return widget.controller.stopListening();
     }
     setState(() {
-      _heard = sound.id;
+      _heard = sound;
       _opening = true;
     });
     try {
       await widget.controller.stopListening();
-      final address = await widget.source.stream(sound);
-      if (!mounted || _heard != sound.id) return;
-      await widget.controller.listen(address);
-      if (mounted && _heard == sound.id) setState(() => _opening = false);
+      final file = await widget.source.download(sound);
+      if (!mounted || _heard != sound) return;
+      await widget.controller.listen(file);
+      if (mounted && _heard == sound) setState(() => _opening = false);
     } on PlatformException catch (e) {
-      if (!mounted || _heard != sound.id) return;
+      if (!mounted || _heard != sound) return;
       setState(() => _heard = null);
+      if (e.code == 'cancelled') return;
       _say(e.message ?? 'Could not play');
     }
   }
 
   Future<void> _add(FoundSound sound) async {
     if (_fetching != null) return;
-    setState(() {
-      _fetching = sound;
-      _heard = null;
-    });
+    // Before it stops being heard, so that what it is fetching goes on.
+    _fetching = sound;
+    _stopFetchingHeard();
+    setState(() => _heard = null);
     unawaited(widget.controller.stopListening());
     String? path;
     try {
@@ -181,7 +190,7 @@ class _FindSoundPageState extends State<FindSoundPage> {
   );
 
   Widget _row(FoundSound sound) {
-    final heard = _heard == sound.id;
+    final heard = _heard?.id == sound.id;
     return ListTile(
       leading: SizedBox(
         width: 80,
@@ -233,7 +242,9 @@ class _FindSoundPageState extends State<FindSoundPage> {
         children: [
           Expanded(
             child: StreamBuilder(
-              stream: widget.source.progress,
+              stream: widget.source.progress.where(
+                (p) => p.$1 == _fetching?.id,
+              ),
               builder: (_, progress) => Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -245,13 +256,13 @@ class _FindSoundPageState extends State<FindSoundPage> {
                   ),
                   const SizedBox(height: 8),
                   // YouTube needs some seconds before the first part arrives.
-                  LinearProgressIndicator(value: progress.data),
+                  LinearProgressIndicator(value: progress.data?.$2),
                 ],
               ),
             ),
           ),
           TextButton(
-            onPressed: () => unawaited(widget.source.cancel()),
+            onPressed: () => unawaited(widget.source.cancel(_fetching!)),
             child: const Text('Cancel'),
           ),
         ],
@@ -311,6 +322,20 @@ class _PartSheetState extends State<PartSheet> {
     });
   }
 
+  /// Puts the middle of the part at a place on the waveform.
+  void _moveTo(double x, double width) {
+    const side = _PartPainter.side;
+    final length = _part.end - _part.start;
+    final middle = (x - side) / (width - 2 * side) * _length;
+    final start = (middle - length / 2).clamp(0.0, _length - length);
+    setState(() => _part = RangeValues(start, start + length));
+  }
+
+  void _listenAgain() {
+    if (!_playing) return;
+    unawaited(widget.controller.listen(widget.path, from: _part.start.round()));
+  }
+
   Future<void> _listen() async {
     if (_playing) {
       setState(() => _playing = false);
@@ -341,13 +366,25 @@ class _PartSheetState extends State<PartSheet> {
           const SizedBox(height: 16),
           FutureBuilder(
             future: _peaks,
-            builder: (_, peaks) => CustomPaint(
-              size: const Size.fromHeight(56),
-              painter: _PartPainter(
-                peaks.data,
-                _part.start / _length,
-                _part.end / _length,
-                Theme.of(context).colorScheme.primary,
+            builder: (_, peaks) => LayoutBuilder(
+              builder: (_, box) => GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (d) {
+                  _moveTo(d.localPosition.dx, box.maxWidth);
+                  _listenAgain();
+                },
+                onHorizontalDragUpdate: (d) =>
+                    _moveTo(d.localPosition.dx, box.maxWidth),
+                onHorizontalDragEnd: (_) => _listenAgain(),
+                child: CustomPaint(
+                  size: Size(box.maxWidth, 56),
+                  painter: _PartPainter(
+                    peaks.data,
+                    _part.start / _length,
+                    _part.end / _length,
+                    Theme.of(context).colorScheme.primary,
+                  ),
+                ),
               ),
             ),
           ),
@@ -359,16 +396,7 @@ class _PartSheetState extends State<PartSheet> {
               clockTime(_part.end.round()),
             ),
             onChanged: _change,
-            onChangeEnd: (_) {
-              if (_playing) {
-                unawaited(
-                  widget.controller.listen(
-                    widget.path,
-                    from: _part.start.round(),
-                  ),
-                );
-              }
-            },
+            onChangeEnd: (_) => _listenAgain(),
           ),
           Row(
             children: [
@@ -409,13 +437,13 @@ class _PartPainter extends CustomPainter {
   final Color color;
 
   // The same distance from the sides as the slider's track.
-  static const _side = 24.0;
+  static const side = 24.0;
 
   @override
   void paint(Canvas canvas, Size size) {
     final peaks = this.peaks;
     if (peaks == null || peaks.isEmpty) return;
-    final width = size.width - 2 * _side;
+    final width = size.width - 2 * side;
     const step = 3.0;
     for (var x = 0.0; x < width; x += step) {
       final a = (x / width * peaks.length).floor();
@@ -427,8 +455,8 @@ class _PartPainter extends CustomPainter {
       final half = max(0.5, peak / 255 * size.height / 2);
       final inside = x / width >= from && x / width < to;
       canvas.drawLine(
-        Offset(_side + x, size.height / 2 - half),
-        Offset(_side + x, size.height / 2 + half),
+        Offset(side + x, size.height / 2 - half),
+        Offset(side + x, size.height / 2 + half),
         Paint()
           ..color = inside ? color : Colors.white24
           ..strokeWidth = step - 1,

@@ -23,14 +23,14 @@ class YouTubeChannel(context: Context, messenger: BinaryMessenger) : MethodChann
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "search" -> run(result) { youtube.search(call.arguments as String) }
-            "stream" -> run(result) { youtube.stream(call.arguments as String) }
             "download" -> run(result) {
-                youtube.download(call.arguments as String) { progress ->
-                    main.post { channel.invokeMethod("progress", progress.toDouble()) }
+                val id = call.arguments as String
+                youtube.download(id) { progress ->
+                    main.post { channel.invokeMethod("progress", listOf(id, progress.toDouble())) }
                 }
             }
             "cancel" -> {
-                youtube.cancelDownload()
+                youtube.cancel(call.arguments as String)
                 result.success(null)
             }
             else -> result.notImplemented()

@@ -1,13 +1,14 @@
 package com.example.single_scene
 
 import android.content.Context
+import android.util.Log
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import org.json.JSONObject
 import java.io.File
-import java.util.UUID
 import java.util.concurrent.CancellationException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
@@ -20,15 +21,23 @@ class YouTubeAudio(private val context: Context) {
     private val tool = YoutubeDL.getInstance()
     private val settings = context.getSharedPreferences("youtube", Context.MODE_PRIVATE)
 
-    @Volatile private var download: String? = null
+    /** The videos whose sound is on its way. */
+    private val coming: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** Videos for some words, or the one that a pasted link points to. */
     fun search(words: String): List<Map<String, Any?>> {
         val linked = LINK.find(words)?.groupValues?.get(1)
-        val found = ask {
-            YoutubeDLRequest(linked?.let(::address) ?: "ytsearch$RESULTS:$words")
+        if (linked == null) return list("ytsearch$RESULTS:$words")
+        // Searching for the id is twice as quick as opening the video's page.
+        return list("ytsearch5:$linked").filter { it["id"] == linked }.ifEmpty { list(address(linked)) }
+    }
+
+    private fun list(what: String): List<Map<String, Any?>> {
+        val request = {
+            YoutubeDLRequest(what)
                 .addOption("--dump-json").addOption("--flat-playlist").addOption("--no-playlist")
         }
+        val found = ask(listOf(request))
         return found.lineSequence().filter { it.startsWith("{") }.map(::JSONObject)
             // Live streams have no end that could be copied.
             .filter { it.optDouble("duration", 0.0) > 0 }
@@ -45,70 +54,77 @@ class YouTubeAudio(private val context: Context) {
             }.toList()
     }
 
-    /** An address that a player can play for some hours. */
-    fun stream(id: String): String =
-        ask { YoutubeDLRequest(address(id)).addOption("-f", LISTEN).addOption("--get-url") }
-            .lineSequence().first { it.startsWith("http") }
-
-    /** Copies the best sound as YouTube has it, without encoding it again. */
+    /**
+     * Copies the best sound as YouTube has it, without encoding it again. The
+     * file stays for a while, so importing after listening takes no time.
+     * Android's player cannot play these sounds from the internet.
+     */
     fun download(id: String, onProgress: (Float) -> Unit): String {
-        val folder = File(context.cacheDir, "youtube").apply {
-            deleteRecursively()
-            mkdirs()
-        }
-        val name = UUID.randomUUID().toString()
-        download = name
+        val folder = File(context.cacheDir, "youtube").apply { mkdirs() }
+        val oldest = System.currentTimeMillis() - TimeUnit.HOURS.toMillis(2)
+        folder.listFiles()?.filter { it.lastModified() < oldest }?.forEach { it.delete() }
+        fun files() = folder.listFiles().orEmpty().filter { it.name.startsWith("$id.") }
+        fun finished() = files().firstOrNull { it.extension in listOf("webm", "m4a", "mp4", "mp3", "ogg", "opus") }
+        finished()?.let { return it.path }
+        check(coming.add(id)) { "This sound is already being fetched" }
         try {
-            ask(name, onProgress) {
-                YoutubeDLRequest(address(id)).addOption("-f", BEST)
-                    // The fixes need ffmpeg, and Android plays the files without them.
-                    .addOption("--fixup", "never").addOption("--no-mtime").addOption("--no-part")
-                    .addOption("-o", "${folder.path}/sound.%(ext)s")
+            // YouTube refuses the quick way now and then, and often accepts it a moment later.
+            val requests = listOf(QUICK, QUICK, "default").map { client ->
+                {
+                    YoutubeDLRequest(address(id)).addOption("-f", BEST).addOption("--no-playlist")
+                        .addOption("--extractor-args", "youtube:player_client=$client")
+                        // The fixes need ffmpeg, and Android plays the files without them.
+                        .addOption("--fixup", "never").addOption("--no-mtime")
+                        .addOption("-o", "${folder.path}/$id.%(ext)s")
+                }
             }
-            return checkNotNull(folder.listFiles()?.singleOrNull()) { "YouTube sent no sound" }.path
+            ask(requests, id, onProgress)
+            return checkNotNull(finished()) { "YouTube sent no sound" }.path
         } catch (e: Exception) {
-            folder.deleteRecursively()
+            files().forEach { it.delete() }
             throw e
         } finally {
-            download = null
+            coming.remove(id)
         }
     }
 
-    fun cancelDownload() {
-        val name = download ?: return
-        download = null
-        tool.destroyProcessById(name)
+    fun cancel(id: String) {
+        if (coming.remove(id)) tool.destroyProcessById(id)
     }
 
+    /** Tries each of [requests] until one works. [id] is given if it can be cancelled. */
     private fun ask(
-        name: String? = null,
-        onProgress: (Float) -> Unit = {},
-        request: () -> YoutubeDLRequest,
+        requests: List<() -> YoutubeDLRequest>, id: String? = null, onProgress: (Float) -> Unit = {},
     ): String {
-        fun once() = tool.execute(request(), name, false) { percent, _, _ ->
-            if (percent >= 0) onProgress(percent / 100)
-        }.out
-        tool.init(context)
-        val sinceUpdate = System.currentTimeMillis() - settings.getLong(UPDATED, 0)
-        if (sinceUpdate > TimeUnit.DAYS.toMillis(7)) update()
-        try {
-            return once()
-        } catch (_: YoutubeDL.CanceledException) {
-            throw CancellationException("Cancelled")
-        } catch (e: YoutubeDLException) {
-            if (name != null && download == null) throw CancellationException("Cancelled")
-            // YouTube may have changed since the last update.
-            val worthIt = explain(e.message.orEmpty()) == null &&
-                System.currentTimeMillis() - settings.getLong(UPDATED, 0) > TimeUnit.HOURS.toMillis(1)
-            if (!worthIt || !update()) throw failure(e)
-            try {
-                return once()
+        fun once(request: () -> YoutubeDLRequest): Result<String> {
+            if (id != null && id !in coming) throw CancellationException("Cancelled")
+            return try {
+                val answer = tool.execute(request(), id, false) { percent, _, _ ->
+                    if (percent >= 0) onProgress(percent / 100)
+                }
+                Result.success(answer.out)
             } catch (_: YoutubeDL.CanceledException) {
                 throw CancellationException("Cancelled")
-            } catch (again: YoutubeDLException) {
-                throw failure(again)
+            } catch (e: YoutubeDLException) {
+                if (id != null && id !in coming) throw CancellationException("Cancelled")
+                Log.w("YouTubeAudio", e.message.orEmpty().takeLast(1500))
+                Result.failure(e)
             }
         }
+        tool.init(context)
+        fun sinceUpdate() = System.currentTimeMillis() - settings.getLong(UPDATED, 0)
+        if (sinceUpdate() > TimeUnit.DAYS.toMillis(7)) update()
+        var result = Result.success("")
+        for (request in requests) {
+            result = once(request)
+            result.onSuccess { return it }
+        }
+        // YouTube may have changed since the last update.
+        val reason = explain(result.exceptionOrNull()?.message.orEmpty())
+        if (reason == null && sinceUpdate() > TimeUnit.HOURS.toMillis(1) && update()) {
+            result = once(requests.last())
+        }
+        return result.getOrElse { throw failure(it) }
     }
 
     /** Whether it worked. Without it, the version on the phone may still do. */
@@ -122,8 +138,11 @@ class YouTubeAudio(private val context: Context) {
     companion object {
         private const val RESULTS = 20
         private const val UPDATED = "updated"
-        private const val BEST = "bestaudio[protocol^=http]/bestaudio"
-        private const val LISTEN = "bestaudio[ext=m4a][protocol^=http]/bestaudio"
+        // Some films also have surround sound, which is large and mixed down anyway.
+        private const val BEST = "bestaudio[audio_channels<=?2][protocol^=http]/bestaudio"
+
+        /** A YouTube app whose addresses work without solving a puzzle, which takes 15 seconds. */
+        private const val QUICK = "visionos"
         private val LINK = Regex("""(?:youtube\.com/(?:watch\?\S*?v=|shorts/|live/|embed/)|youtu\.be/)([\w-]{11})""")
 
         private fun address(id: String) = "https://www.youtube.com/watch?v=$id"
@@ -131,7 +150,7 @@ class YouTubeAudio(private val context: Context) {
         private fun JSONObject.textOrNull(key: String) =
             if (isNull(key)) null else optString(key).ifEmpty { null }
 
-        private fun failure(e: Exception): Exception {
+        private fun failure(e: Throwable): Exception {
             val message = e.message.orEmpty()
             val first = message.lineSequence().firstOrNull { it.startsWith("ERROR:") }
                 ?.removePrefix("ERROR:")?.trim()
@@ -153,7 +172,7 @@ class YouTubeAudio(private val context: Context) {
             listOf("members-only", "join this channel", "requires payment", "Premium members") to
                 "This video is only for paying members",
             listOf("Private video") to "This video is private",
-            listOf("Video unavailable", "has been removed", "no longer available", "been terminated") to
+            listOf("Video unavailable", "video is unavailable", "video is not available", "has been removed", "no longer available", "been terminated") to
                 "This video is no longer available",
             listOf("live event will begin", "Premieres in") to "This video has not started yet",
             listOf(

@@ -3,7 +3,7 @@ package com.example.single_scene
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 
-/** Plays one file or internet address on its own, to hear it before it is used. */
+/** Plays one file on its own, to hear it before it is used. */
 class SoundPlayer {
     private var player: MediaPlayer? = null
 
