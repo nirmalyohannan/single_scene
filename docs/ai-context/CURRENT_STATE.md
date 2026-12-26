@@ -46,24 +46,25 @@ Every phase in order. The Find X9 is available since 2026-12-26 and may be used 
 - Android's `MediaPlayer` never starts YouTube's separate sound streams, so listening fetches the file first.
 - `uiautomator` waits for animations to end, so do not time anything with it.
 - ColorOS freezes the app about 20 s after the screen turns off, although its service and wake lock are active, and closes its connection. It was frozen after its card was swiped away; without the swipe this was not tried. It reconnects by itself when the screen turns on, and no edit was lost. With Android's battery exemption it is still frozen at times, but the next message from the computer wakes it within a second. The chat now asks for the exemption.
+- An hour of background AI work, with the card swiped away and the screen off: 1800 of 1800 edits, none failed. The slowest took 69 s, while the app was frozen before it had the battery exemption. The rest ran with the exemption, over Wi-Fi, with the battery reported as unplugged. "AI" was `test/endurance.dart`.
+- The chat's battery notice opens Android's question and goes away once allowed.
+- `view_frames` with a scripted AI: refused while "Show frames to AI" is off; with it on, three 360 × 640 frames in 0.5 s. No real AI has used it yet.
+- By hand: "Slide", dragging two marked sounds together (refused with a main-track clip among them), "Count in frames", a custom size, "Fill the frame" for the whole main track, and 4K exports of the camera's O-Log (SDR) and Dolby Vision (HLG, 10-bit) clips.
+- `adb shell input draganddrop` does not hold long enough for our long press. Use `input motionevent` with a pause.
 - Each `adb install` shows a prompt on the phone that must be accepted. The phone's "cursive" font is not the usual one.
 
 ## Still open on the Find X9
 
-- The projects "Hand check" and "Camera check" on the phone are ours, for trying things by hand. Delete them when they are no longer needed. The test app and its files are also still there.
-- The switch "Count in frames" and entering a custom size, by hand.
+- The AI over Tailscale. The hour of background work ran over Wi-Fi.
+- Our test projects and files were removed. The project that is left on the phone belongs to the owner: do not change or delete it.
 
 - Playing with pitch and noise tools on several clips at once.
 - 10-bit video on the emulator, which copies frames through memory: changed, but not run there since.
-- Background AI work for an hour: `dart run test/endurance.dart 3600 <computer address>` in `packages/scene_bridge/`. Also over Tailscale.
 - Scanning the pairing code with the phone's camera.
 
 - Exact copy is not offered for Dolby Vision files, because Android lists their picture twice. This was read from the code, not tried.
 
 ## Not verified
-
-- The "Slide" slider, dragging several marked layers, and "Fit inside" and "Fill the frame" for the whole main track: tested in Dart, not tried by hand.
-- The AI looking at frames (`view_frames`), its test `givesStillsAsPictures`, and the chat's battery notice: written and built, but not run on a phone.
 
 - The app with the real `agy`. The bridge was tested with it, and the app with the real `claude`.
 - Clips on other tracks following main-track edits, by hand in the app. The commands have tests.
@@ -77,8 +78,7 @@ Every phase in order. The Find X9 is available since 2026-12-26 and may be used 
 
 ## Next steps
 
-1. Run on the phone what is listed first under "Not verified".
-2. The rest of Phase 6 (AI), then Phase 7. The YouTube fallback through the Mac bridge, if the phone's own way turns out to fail often. Relinking is low priority because media is copied into the project.
+1. The rest of Phase 6 (AI), then Phase 7. The YouTube fallback through the Mac bridge, if the phone's own way turns out to fail often. Relinking is low priority because media is copied into the project.
 
 ## Handover history
 

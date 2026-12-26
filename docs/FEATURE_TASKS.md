@@ -25,7 +25,7 @@ Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator o
 - [x] P1 Snapping toggle, frame display toggle, guides toggle (S)
 - [ ] P1 Linked edits: visual or audio clips follow main-track changes (S)
 - [x] P2 Multi-select (S)
-- [ ] P2 Slip (S); ripple, roll and slide trims (+)
+- [x] P2 Slip (S); ripple, roll and slide trims (+)
 - [x] P2 Freeze frame, reverse (S)
 - [x] P2 Speed: constant and curve (S)
 - [x] P2 Named, coloured markers (+)
@@ -117,9 +117,10 @@ Edits has only "Add version" in the project menu (S).
 - [ ] P6 MCP server for desktop AI apps that support it
 - [ ] P6 Chat screen per project: streaming, stop, tool activity
 - [ ] P6 Chat history per project; resume later
-- [ ] P6 AI can see: rendered frames, contact sheets, transcript, beats, scopes
+- [x] P6 AI can see: several rendered frames at once, if the user allows it; beats
+- [ ] P6 AI can read what is said, and the scopes
 - [ ] P6 AI edits a cloned timeline by default; one undo reverts a whole turn
-- [ ] P6 Foreground service with notification, progress and Stop
+- [x] P6 Foreground service with notification, progress and Stop
 - [ ] P6 Internet access away from home
 
 ## Left out on purpose
