@@ -115,6 +115,15 @@ class _ClipPanelState extends State<ClipPanel> {
                       onPressed: () => _c.fit(cover: true),
                     ),
                   ],
+                  if (!clip.isBuiltIn)
+                    FilterChip(
+                      label: const Text('Only people'),
+                      selected: clip.onlyPeople,
+                      onSelected: (v) => _c.edit('clip_only_people', {
+                        'clipId': clip.id,
+                        'on': v,
+                      }),
+                    ),
                   FilterChip(
                     label: const Text('Mirror'),
                     selected: clip.flipX,

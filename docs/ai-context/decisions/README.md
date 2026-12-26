@@ -18,3 +18,4 @@ An ADR records one significant decision, its alternatives and consequences.
 | [0004](0004-isolate-youtube-audio-import.md) | Isolate YouTube audio import | Accepted | 2026-12-25 |
 | [0005](0005-use-the-phones-speech-model.md) | Use the phone's own speech model for captions | Accepted | 2026-12-25 |
 | [0006](0006-convert-footage-in-one-shader-step.md) | Convert all footage in one shader step | Accepted | 2026-12-26 |
+| [0007](0007-find-people-with-a-bundled-model.md) | Find people with a small model inside the app | Accepted | 2026-12-26 |

@@ -1,0 +1,81 @@
+package com.example.single_scene.engine
+
+import android.opengl.GLES30
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import org.tensorflow.lite.Interpreter
+
+/** Where people are in one picture: its colours, with the likelihood of a person as alpha. */
+class PersonMask : AutoCloseable {
+    val texture = IntArray(1)
+
+    /** The still picture that this was made from, which needs no second look. */
+    var still: Any? = null
+
+    init {
+        GLES30.glGenTextures(1, texture, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])
+        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGBA8, SIZE, SIZE)
+        for (name in intArrayOf(GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_TEXTURE_MAG_FILTER)) {
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, name, GLES30.GL_NEAREST)
+        }
+    }
+
+    override fun close() = GLES30.glDeleteTextures(1, texture, 0)
+
+    companion object {
+        const val SIZE = 256
+    }
+}
+
+/** Finds people in pictures, on the phone itself. The model is explained in tool/person_model. */
+class PersonFinder : AutoCloseable {
+    private val small = Compositor(SIZE, SIZE)
+    private val model = Interpreter(
+        PersonFinder::class.java.getResourceAsStream("/person.tflite")!!.use { it.readBytes() }.let {
+            ByteBuffer.allocateDirect(it.size).order(ByteOrder.nativeOrder()).put(it).apply { rewind() }
+        },
+        Interpreter.Options().setNumThreads(4),
+    )
+    private val input = floats(3)
+    private val output = floats(1)
+    private val upload = ByteBuffer.allocateDirect(SIZE * SIZE * 4)
+
+    private fun floats(channels: Int) =
+        ByteBuffer.allocateDirect(SIZE * SIZE * channels * 4).order(ByteOrder.nativeOrder())
+
+    fun find(picture: Picture, footage: Footage?, hdr: Boolean, into: PersonMask) {
+        small.hdr = hdr
+        small.begin()
+        small.draw(picture, LayerLook(footage = footage))
+        val pixels = small.pixels(SIZE, SIZE, forScreen = false)
+        input.rewind()
+        for (i in 0 until SIZE * SIZE) {
+            for (c in 0..2) input.putFloat((pixels[i * 4 + c].toInt() and 255) / 255f)
+        }
+        input.rewind()
+        output.rewind()
+        model.run(input, output)
+        output.rewind()
+        for (i in 0 until SIZE * SIZE) {
+            pixels[i * 4 + 3] = (output.getFloat(i * 4).coerceIn(0f, 1f) * 255 + 0.5f).toInt().toByte()
+        }
+        upload.clear()
+        upload.put(pixels).flip()
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, into.texture[0])
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
+        GLES30.glTexSubImage2D(
+            GLES30.GL_TEXTURE_2D, 0, 0, 0, SIZE, SIZE, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, upload,
+        )
+    }
+
+    override fun close() {
+        model.close()
+        small.close()
+    }
+
+    private companion object {
+        const val SIZE = PersonMask.SIZE
+    }
+}

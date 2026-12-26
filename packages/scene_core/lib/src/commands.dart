@@ -934,6 +934,23 @@ final _specs = <CommandSpec>[
   ),
 
   CommandSpec._(
+    'clip_only_people',
+    'Cut the people out of a clip: everything else becomes see-through, so '
+        'that the tracks below show, for example another place or words behind '
+        'a person',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'on': const Param(ParamType.boolean, 'False shows everything again'),
+    },
+    (p, a, _) => _onClip(
+      p,
+      a,
+      (t, track, clip) => [clip.copyWith(onlyPeople: a.flag('on'))],
+    ),
+  ),
+
+  CommandSpec._(
     'transition_set',
     'Set how a clip takes over from the one before it. Timing stays the same',
     {
@@ -1404,6 +1421,9 @@ Project _clipFreeze(Project p, _Args a, String Function() newId) => _onTimeline(
       flipY: clip.flipY,
       blend: clip.blend,
       grade: clip.grade,
+      mask: clip.mask,
+      key: clip.key,
+      onlyPeople: clip.onlyPeople,
       // Frozen on its first frame, the clip starts with the still.
       transition: at == clip.start ? clip.transition : null,
     );
@@ -1538,6 +1558,7 @@ Project _clipExtractAudio(Project p, _Args a, String Function() newId) =>
         grade: Grade.none,
         mask: () => null,
         key: () => null,
+        onlyPeople: false,
         transition: () => null,
       );
       final silenced = _replaceTrack(

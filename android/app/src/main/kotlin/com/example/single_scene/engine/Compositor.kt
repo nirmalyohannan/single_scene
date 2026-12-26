@@ -25,6 +25,8 @@ data class LayerLook(
     val grade: Grade? = null,
     val mask: Mask? = null,
     val key: ChromaKey? = null,
+    /** Only the people that it found are drawn. */
+    val people: PersonMask? = null,
     /** Replaces what the picture says about its colours. */
     val footage: Footage? = null,
     val effects: Effects? = null,
@@ -184,6 +186,10 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glUniform1f(at("uFrameHeight"), height.toFloat())
         setMask(look, ::at)
         setKey(look.key, ::at)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE6)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, look.people?.texture?.get(0) ?: 0)
+        GLES30.glUniform1i(at("uPeople"), 6)
+        GLES30.glUniform1i(at("uOnlyPeople"), if (look.people == null) 0 else 1)
         setGrade(look.grade, ::at)
         GLES30.glBindVertexArray(vertices[0])
         if (look.from > 0) {
@@ -419,6 +425,7 @@ uniform vec2 uTurn;
 uniform float uAspect;
 out vec2 vTexture;
 out vec2 vCorner;
+out vec2 vUpright;
 void main() {
   // Turn in pixels, or the picture would be skewed in a frame that is not square.
   vec2 d = (aCorner - 0.5) * uRect.zw * vec2(uAspect, 1.0);
@@ -427,6 +434,7 @@ void main() {
   gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
   vCorner = aCorner;
   vec2 u = uPart.xy + aCorner * uPart.zw;
+  vUpright = u;
   vec2 t = u;
   if (uTurns == 1) t = vec2(u.y, 1.0 - u.x);
   if (uTurns == 2) t = 1.0 - u;
@@ -480,11 +488,14 @@ uniform vec4 uMaskArea;
 uniform vec2 uMaskHalf;
 uniform vec2 uMaskTurn;
 uniform vec3 uMaskEdge;
+uniform bool uOnlyPeople;
+uniform sampler2D uPeople;
 uniform bool uHasKey;
 uniform vec3 uKey;
 uniform vec3 uKeyHow;
 in vec2 vTexture;
 in vec2 vCorner;
+in vec2 vUpright;
 out vec4 color;
 ${FootageConverter.SHADER}
 vec4 read(vec2 at) {
@@ -666,6 +677,28 @@ float masked() {
   return uMaskEdge.z > 0.5 ? 1.0 - part : part;
 }
 
+// How likely a pixel belongs to a person. The answer is much smaller than the
+// picture, so of the answers nearby those for a similar colour count most.
+float person(vec3 c) {
+  vec2 at = vUpright * vec2(textureSize(uPeople, 0)) - 0.5;
+  ivec2 last = textureSize(uPeople, 0) - 1;
+  ivec2 first = ivec2(floor(at));
+  float sum = 0.0;
+  float total = 0.0;
+  for (int x = -1; x <= 2; x++) {
+    for (int y = -1; y <= 2; y++) {
+      ivec2 i = first + ivec2(x, y);
+      vec4 near = texelFetch(uPeople, clamp(i, ivec2(0), last), 0);
+      vec2 d = at - vec2(i);
+      vec3 e = near.rgb - c;
+      float w = exp(-0.6 * dot(d, d)) * (exp(-60.0 * dot(e, e)) + 0.001);
+      sum += near.a * w;
+      total += w;
+    }
+  }
+  return smoothstep(0.2, 0.8, sum / total);
+}
+
 // A colour without its brightness: blue and red differences.
 vec2 tint(vec3 c) {
   float y = lumaOf(c);
@@ -713,6 +746,7 @@ void main() {
   vec2 inside = min(vCorner, 1.0 - vCorner) / fwidth(vCorner) + 0.5;
   float cover = clamp(min(inside.x, inside.y), 0.0, 1.0) * uOpacity;
   if (uMask > 0) cover *= masked();
+  if (uOnlyPeople && sum.a > 0.0) cover *= person(sum.rgb / sum.a);
   if (uHasKey && sum.a > 0.0) {
     vec3 c = sum.rgb / sum.a;
     float gone = 1.0 - uKeyHow.x;

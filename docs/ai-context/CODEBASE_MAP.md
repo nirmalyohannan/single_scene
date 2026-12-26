@@ -43,7 +43,11 @@
 | Own fonts | `android/app/src/main/kotlin/com/example/single_scene/engine/TextPicture.kt`, `lib/editor/editor_controller.dart` | `TextLayout.fontOf()`, `importFont()`, command `font_add` |
 | Snapping, trim limits, drop position | `lib/editor/timeline_math.dart` | `snapTo()`, `trimLimits()`, `dropIndex()` |
 | Shape and frame rate | `lib/editor/format_sheet.dart` | `FormatSheet` |
-| Export screen | `lib/editor/export_sheet.dart` | `ExportSheet` |
+| Export screen, several timelines at once | `lib/editor/export_sheet.dart` | `ExportSheet` |
+| Finding and ordering tools | `lib/editor/tool_search.dart` | `ToolSearch`, `arranged` |
+| Grading only some colours | `packages/scene_core/lib/src/grade.dart`, `lib/grading/grade_panel.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Compositor.kt` | `ColorRange`, `pickRange`, shader `ranged` |
+| Nested timelines | `packages/scene_core/lib/src/model.dart`, `lib/engine/media_engine.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/NestedTimeline.kt` | `Timeline.asMedia`, `sceneOf`, `NestedPicture`, `NestedSound` |
+| Cutting people out | `android/app/src/main/kotlin/com/example/single_scene/engine/PersonFinder.kt`, `tool/person_model/README.md` | `PersonFinder`, `PersonMask`, shader `person` |
 | Dart side of the engine | `lib/engine/media_engine.dart` | `MediaEngine`, `sceneOf()` |
 | Kotlin side of the channel, gallery | `android/app/src/main/kotlin/com/example/single_scene/EngineChannel.kt` | `EngineChannel` |
 | Android entry | `android/app/src/main/kotlin/com/example/single_scene/MainActivity.kt` | `MainActivity` |

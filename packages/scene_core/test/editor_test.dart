@@ -977,6 +977,40 @@ void main() {
     expect(t().markers, hasLength(1));
   });
 
+  test('people can be cut out of a picture, also of a still of it', () {
+    final id = add(length: 100);
+    run('clip_only_people', {'timelineId': timeline, 'clipId': id, 'on': true});
+    run('clip_freeze', {'timelineId': timeline, 'clipId': id, 'atFrame': 50});
+    expect(clips().map((c) => c.onlyPeople), [true, true, true]);
+    final json = jsonDecode(jsonEncode(editor.project.toJson())) as Map;
+    expect(
+      Project.fromJson(json.cast<String, Object?>()).toJson(),
+      editor.project.toJson(),
+    );
+    run('clip_extract_audio', {
+      'timelineId': timeline,
+      'clipId': clips().first.id,
+    });
+    final words = editor
+        .apply([
+          CommandCall('text_add', {
+            'timelineId': timeline,
+            'text': 'Hi',
+            'startFrame': 0,
+          }),
+        ])
+        .createdIds
+        .first;
+    expect(
+      () => run('clip_only_people', {
+        'timelineId': timeline,
+        'clipId': words,
+        'on': true,
+      }),
+      fails('no picture'),
+    );
+  });
+
   group('nested timelines', () {
     late String inner;
     late String outer;

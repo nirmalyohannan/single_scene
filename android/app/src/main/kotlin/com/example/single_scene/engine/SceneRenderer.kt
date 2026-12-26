@@ -12,6 +12,8 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
 
     /** Videos that are about to be shown. Starting a decoder takes too long for one frame. */
     private val coming = LinkedHashMap<String, Pair<Any, Future<VideoReader>>>()
+    private val finder = lazy { PersonFinder() }
+    private val people = HashMap<String, PersonMask>()
     private val helper = Executors.newSingleThreadExecutor()
 
     init {
@@ -64,6 +66,7 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
             )
             if (picture is NestedPicture) picture.show(clip.nested!!, clip.pictureTimeUs(source))
             var look = look(clip, picture, source, opacity)
+            if (clip.onlyPeople) look = look.copy(people = peopleIn(clip, picture))
             if (picture is TextPicture) look = move(picture, clip, timeUs, look)
             if (picture is DrawingPicture) picture.reveal(clip.drawn.at(source))
             compositor.draw(
@@ -76,6 +79,16 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
                 ),
             )
         }
+    }
+
+    private fun peopleIn(clip: SceneClip, picture: Picture): PersonMask {
+        val mask = people.getOrPut(clip.id) { PersonMask() }
+        val still = if (clip.isImage) clip.pictureKey to scene.hdr else null
+        if (still == null || still != mask.still) {
+            finder.value.find(picture, clip.footage, scene.hdr, mask)
+            mask.still = still
+        }
+        return mask
     }
 
     /** A clip, and what a transition does to it at this moment. */
@@ -169,6 +182,9 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
 
     /** Phones have few hardware decoders, so keep only what is on screen. */
     private fun closeAllExcept(visible: List<SceneClip>) {
+        people.entries.removeAll { (id, mask) ->
+            (visible.none { it.id == id && it.onlyPeople }).also { if (it) mask.close() }
+        }
         val iterator = open.entries.iterator()
         while (iterator.hasNext()) {
             val (id, value) = iterator.next()
@@ -266,6 +282,9 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
     override fun close() {
         open.values.forEach { close(it.second) }
         open.clear()
+        people.values.forEach { it.close() }
+        people.clear()
+        if (finder.isInitialized()) finder.value.close()
         coming.values.forEach { discard(it.second) }
         coming.clear()
         // Whoever comes next needs the decoders.

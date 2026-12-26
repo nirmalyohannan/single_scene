@@ -505,6 +505,7 @@ Map<String, Object?> sceneOf(
       if (media.kind == MediaKind.adjustment) 'isAdjustment': true,
       if (c.text case final text?) 'text': textOf(text, project),
       if (c.drawing case final drawing?) 'drawing': drawingOf(drawing),
+      if (c.onlyPeople) 'onlyPeople': true,
       if (c.mask != null) 'mask': c.mask!.toJson(),
       if (c.key case final key?)
         'key': [...key.rgb, key.strength, key.edge, key.spill],

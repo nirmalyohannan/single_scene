@@ -1,6 +1,6 @@
 # Current State
 
-> **Last updated:** 2026-12-26 · **Observed at commit:** `no-git` · **Updated by:** Find X9 session
+> **Last updated:** 2026-12-26 · **Observed at commit:** `2897901` · **Updated by:** Find X9 session
 
 ## Snapshot
 
@@ -54,7 +54,13 @@ Every phase in order. The Find X9 is available since 2026-12-26 and may be used 
 - `adb shell input draganddrop` does not hold long enough for our long press. Use `input motionevent` with a pause.
 - Each `adb install` shows a prompt on the phone that must be accepted. The phone's "cursive" font is not the usual one.
 
+## Phase 7
+
+Built on 2026-12-26, while the phone was locked: exporting several timelines, comparing timelines, tool search and order, grading only some colours, nested timelines, the camera button, cutting people out. The pixel and sound tests ran on the emulator only.
+
 ## Still open on the Find X9
+
+- Everything from Phase 7: run `SceneTest` and `SoundTest`, record with the camera button (does it keep full quality?), cut out a real person, and measure how fast that plays.
 
 - The AI over Tailscale. The hour of background work ran over Wi-Fi.
 - Our test projects and files were removed. The project that is left on the phone belongs to the owner: do not change or delete it.
@@ -81,7 +87,7 @@ Every phase in order. The Find X9 is available since 2026-12-26 and may be used 
 
 ## Next steps
 
-1. The rest of Phase 6 (AI), then Phase 7. The YouTube fallback through the Mac bridge, if the phone's own way turns out to fail often. Relinking is low priority because media is copied into the project.
+1. Check Phase 7 on the Find X9. Tailscale with the owner. The YouTube fallback through the Mac bridge, if the phone's own way turns out to fail often. Relinking is low priority because media is copied into the project.
 
 ## Handover history
 

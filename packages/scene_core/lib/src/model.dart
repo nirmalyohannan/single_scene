@@ -162,6 +162,7 @@ class Clip {
     this.drawing,
     this.mask,
     this.key,
+    this.onlyPeople = false,
   });
 
   final String id;
@@ -210,6 +211,9 @@ class Clip {
   final Drawing? drawing;
   final Mask? mask;
   final ChromaKey? key;
+
+  /// Whether everything but the people in the picture is see-through.
+  final bool onlyPeople;
 
   int get end => start + duration;
 
@@ -282,6 +286,7 @@ class Clip {
     Drawing? drawing,
     Mask? Function()? mask,
     ChromaKey? Function()? key,
+    bool? onlyPeople,
   }) => Clip(
     id: id ?? this.id,
     mediaId: mediaId,
@@ -306,6 +311,7 @@ class Clip {
     drawing: drawing ?? this.drawing,
     mask: mask == null ? this.mask : mask(),
     key: key == null ? this.key : key(),
+    onlyPeople: onlyPeople ?? this.onlyPeople,
   );
 
   Map<String, Object?> toJson() => {
@@ -340,6 +346,7 @@ class Clip {
     if (drawing != null) 'drawing': drawing!.toJson(),
     if (mask != null) 'mask': mask!.toJson(),
     if (key != null) 'key': key!.toJson(),
+    if (onlyPeople) 'onlyPeople': true,
   };
 
   factory Clip.fromJson(Map<String, Object?> j) {
@@ -384,6 +391,7 @@ class Clip {
           ? null
           : Drawing.fromJson(j['drawing'] as List),
       mask: j['mask'] == null ? null : Mask.fromJson(j['mask'] as List),
+      onlyPeople: j['onlyPeople'] as bool? ?? false,
       key: j['key'] == null
           ? null
           : ChromaKey.fromJson((j['key'] as Map).cast<String, Object?>()),
@@ -828,6 +836,9 @@ class Project {
       fail('mixes a drawing with other media');
     }
     if (clip.drawing?.problem case final problem?) fail(problem);
+    if (clip.onlyPeople && (clip.isBuiltIn || track.kind != TrackKind.video)) {
+      fail('has no picture to find people in');
+    }
     if (clip.key case final key?) {
       if (!media.kind.isFile || track.kind != TrackKind.video) {
         fail('needs a picture for a green screen');

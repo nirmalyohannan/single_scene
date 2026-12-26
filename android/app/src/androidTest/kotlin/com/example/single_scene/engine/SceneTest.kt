@@ -2,7 +2,9 @@ package com.example.single_scene.engine
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.SurfaceTexture
 import android.media.MediaMetadataRetriever
 import android.opengl.GLES30
@@ -712,6 +714,64 @@ class SceneTest {
         val fast = outer.copy(speed = 2.0, durationUs = 700_000)
         assertEquals("fast", plain, tone(heard(fast, 60_000), 2000.0), plain * 0.05)
         assertEquals("same notes", plain, tone(heard(fast.copy(keepPitch = true), 60_000), 1000.0), plain * 0.1)
+    }
+
+    /** A simple drawing that the model takes for a person. */
+    private fun somebody(): String {
+        val bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.scale(2f, 2f)
+        canvas.drawColor(Color.rgb(120, 160, 200))
+        val paint = Paint().apply { isAntiAlias = true }
+        fun oval(l: Float, t: Float, r: Float, b: Float, color: Int) =
+            canvas.drawOval(l, t, r, b, paint.apply { this.color = color })
+        oval(60f, 130f, 196f, 330f, Color.rgb(60, 60, 110))
+        paint.color = Color.rgb(205, 160, 130)
+        canvas.drawRect(112f, 110f, 144f, 150f, paint)
+        oval(92f, 40f, 164f, 130f, Color.rgb(215, 170, 140))
+        paint.color = Color.rgb(50, 35, 25)
+        canvas.drawArc(90f, 34f, 166f, 110f, 180f, 180f, false, paint)
+        for (x in listOf(113f, 137f)) oval(x, 78f, x + 8, 84f, Color.rgb(30, 30, 30))
+        paint.color = Color.rgb(150, 60, 60)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 3f
+        canvas.drawArc(112f, 92f, 144f, 116f, 20f, 140f, false, paint)
+        val file = File(files, "somebody.png")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return file.path
+    }
+
+    @Test
+    fun cutsPeopleOut() {
+        val behind = SceneClip(image(), 0, 1_000_000, id = "behind", isImage = true, scale = Animated(4.0))
+        val person = SceneClip(somebody(), 0, 1_000_000, id = "person", isImage = true, onlyPeople = true)
+        fun at(clip: SceneClip, x: Int, y: Int) =
+            rendered(Scene(256, 256, 30, 1, listOf(listOf(behind), listOf(clip)), emptyList())) { it(x, y) }
+        val green = Color.rgb(20, 200, 90)
+        assertColor(Color.rgb(60, 60, 110), at(person, 128, 200), "body")
+        assertColor(Color.rgb(215, 170, 140), at(person, 128, 66 + 24), "face")
+        assertColor(green, at(person, 20, 20), "background")
+        assertColor(green, at(person, 230, 90), "beside")
+        // The answer must follow the picture when it is cropped, mirrored or part of a timeline.
+        val cropped = person.copy(crop = Crop(left = 0.5f), flipX = true)
+        assertColor(Color.rgb(60, 60, 110), at(cropped, 180, 200), "cropped body")
+        assertColor(green, at(cropped, 80, 20), "cropped background")
+        val nested = Scene(256, 256, 30, 1, listOf(listOf(person.copy(onlyPeople = false))), emptyList())
+        val inside = SceneClip("timeline:p", 0, 1_000_000, nested = nested, onlyPeople = true)
+        assertColor(green, at(inside, 20, 20), "nested background")
+        assertColor(Color.rgb(60, 60, 110), at(inside, 128, 200), "nested body")
+        GlContext().use {
+            ImagePicture(somebody()).use { picture ->
+                PersonFinder().use { finder ->
+                    PersonMask().use { mask ->
+                        finder.find(picture, null, false, mask)
+                        val start = System.nanoTime()
+                        repeat(20) { finder.find(picture, null, false, mask) }
+                        File(files, "report.txt").appendText("finding people: ${(System.nanoTime() - start) / 20_000_000} ms\n")
+                    }
+                }
+            }
+        }
     }
 
     @Test

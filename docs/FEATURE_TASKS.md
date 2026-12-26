@@ -14,7 +14,7 @@ Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator o
 - [ ] P1 Autosave, crash recovery, missing-media relink (+)
 - [x] P1 Project settings: aspect ratio 9:16, 3:4, 1:1, 16:9 (S); 4:5, custom (+)
 - [x] P1 Frame rate 24, 30, 60 (S); 23.976, 25, 29.97, 50, 59.94 (+)
-- [ ] P7 In-app camera (S)
+- [ ] P7 In-app camera (S). Built as a button for the phone's own camera app, which keeps its log, HDR and lenses. To check on the Find X9
 
 ## 2. Timeline editing
 
@@ -29,7 +29,7 @@ Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator o
 - [x] P2 Freeze frame, reverse (S)
 - [x] P2 Speed: constant and curve (S)
 - [x] P2 Named, coloured markers (+)
-- [ ] P7 Reorderable toolbar and tool search (S)
+- [x] P7 Reorderable toolbar and tool search (S)
 
 ## 3. Multiple timelines (R)
 
@@ -40,8 +40,8 @@ Edits has only "Add version" in the project menu (S).
 - [ ] P1 Timeline tabs; each keeps its own playhead, zoom, aspect ratio and frame rate
 - [x] P2 Copy and paste clips between timelines
 - [x] P2 Reframe a clone to another aspect ratio: change the shape, then fit or fill all pictures in one step
-- [ ] P7 Nested timelines (compound clips), with cycle detection
-- [ ] P7 Compare two timelines
+- [x] P7 Nested timelines (compound clips), with cycle detection. They cannot play backwards, and empty parts are black, not see-through
+- [x] P7 Compare two timelines: hold the other one's tab
 
 ## 4. Transform and compositing
 
@@ -51,7 +51,7 @@ Edits has only "Add version" in the project menu (S).
 - [ ] P2 Transitions between clips (W)
 - [x] P4 Masks (S), also on colour layers (+)
 - [x] P4 Green screen (S)
-- [ ] P7 Cutout: on-device subject segmentation (S)
+- [ ] P7 Cutout: on-device subject segmentation (S). Built for people only (ADR 0007). To check with real footage on the Find X9
 - [x] P4 Effects (S), 11 to start with: blur, glow, pixels, wave, glitch, colour split, screen lines, grain, flicker, shake, pulse
 
 ## 5. Colour grading
@@ -68,7 +68,7 @@ Edits has only "Add version" in the project menu (S).
 - [x] P3 Log to Rec.709 conversion (W): O-Log, O-Log2, Apple Log, S-Log3, V-Log, C-Log3, F-Log, F-Log2, N-Log, LogC3, LogC4. O-Log checked with a recording from the Find X9, the others with their published formulas only
 - [x] P3 Copy grade; before/after; adjustment layer (+)
 - [x] P3 Scopes: histogram, waveform, parade, vectorscope (+)
-- [ ] P7 Secondary grading: qualifiers and masked grades (+)
+- [x] P7 Secondary grading: qualifiers and masked grades (+). A range of hue, saturation and light on any clip; a colour layer adds a second grade, also with a mask
 
 ## 6. Audio
 
@@ -108,7 +108,7 @@ Edits has only "Add version" in the project menu (S).
 - [x] P3 10-bit HEVC and HDR: reads HLG and HDR10 (PQ), exports HLG. Dolby Vision from the Find X9 is read as HLG
 - [x] P3 Codec and quality controls, with a warning before any downgrade
 - [x] P3 Lossless copy for untouched single clips
-- [ ] P7 Batch export of several timelines
+- [x] P7 Batch export of several timelines
 
 ## 9. AI editing (R)
 

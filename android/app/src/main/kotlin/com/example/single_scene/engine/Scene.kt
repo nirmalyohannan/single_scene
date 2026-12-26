@@ -97,6 +97,8 @@ data class SceneClip(
     val keepPitch: Boolean = false,
     /** Another timeline that is shown or heard instead of a file. */
     val nested: Scene? = null,
+    /** Everything but people is see-through. */
+    val onlyPeople: Boolean = false,
 ) {
     /** Changes when its open picture can no longer be used. */
     val pictureKey: Any get() = text ?: drawing ?: nested?.let { "$path ${it.width} ${it.height}" } ?: path
@@ -178,6 +180,7 @@ data class SceneClip(
             effects = amounts(props, "fx"),
             sounds = amounts(props, "snd"),
             keepPitch = map["keepPitch"] as Boolean? ?: false,
+            onlyPeople = map["onlyPeople"] as Boolean? ?: false,
             nested = (map["nested"] as Map<*, *>?)?.let(Scene::fromMap),
             )
         }
