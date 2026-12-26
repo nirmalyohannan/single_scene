@@ -21,4 +21,4 @@ One layer of the model exists only in MediaPipe. `tool/person_model/convert.py` 
 - It finds people only, not pets or things, and best when they are near the camera.
 - The answer has 256 × 256 points. The shader sharpens its edge with the colours of the picture, so fine hair stays approximate.
 - Each frame is judged alone, so edges can flicker in moving video.
-- The preview and the export wait for the model at every frame.
+- The preview and the export wait for the model at every frame: 7 ms on the Find X9.

@@ -1304,18 +1304,29 @@ class EditorController extends ChangeNotifier {
   /// Adds videos and photos from the gallery.
   Future<void> importMedia() => _import(ImagePicker().pickMultipleMedia);
 
-  /// Records with the phone's own camera app, which knows its lenses, log and
-  /// HDR best.
-  Future<void> openCamera({required bool video}) => _import(() async {
-    final picker = ImagePicker();
-    final file = video
-        ? await picker.pickVideo(source: ImageSource.camera)
-        : await picker.pickImage(source: ImageSource.camera);
-    return [?file];
-  });
+  /// Opens the phone's whole camera app, with its log, HDR and lenses. The
+  /// small camera that apps can borrow records only 640 by 480 on some phones.
+  Future<void> openCamera({required bool video}) async {
+    try {
+      await _engine.openCamera(video: video);
+      _atCamera = true;
+    } on PlatformException catch (e) {
+      _report(e.message ?? 'The camera could not be opened');
+    }
+  }
 
-  /// Android can end the app while the camera is open. This brings back what
-  /// was recorded.
+  var _atCamera = false;
+
+  /// Call when the app is visible again. After the camera it offers the newest
+  /// recordings.
+  void cameBack() {
+    if (!_atCamera) return;
+    _atCamera = false;
+    unawaited(importMedia());
+  }
+
+  /// Android can end the app while the picker is open. This brings back what
+  /// was picked.
   Future<void> _recoverMedia() async {
     try {
       final lost = await ImagePicker().retrieveLostData();

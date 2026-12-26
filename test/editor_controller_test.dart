@@ -2,12 +2,22 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:scene_core/scene_core.dart';
 import 'package:single_scene/data/project_store.dart';
 import 'package:single_scene/editor/editor_controller.dart';
 import 'package:single_scene/editor/timeline_math.dart';
 import 'package:single_scene/engine/media_engine.dart';
 import 'package:single_scene/grading/looks.dart';
+
+class _Picker extends ImagePickerPlatform {
+  var asked = 0;
+  @override
+  Future<List<XFile>> getMedia({required MediaOptions options}) async {
+    asked++;
+    return [];
+  }
+}
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
@@ -51,6 +61,22 @@ void main() {
   List<(double, double)> spans(Track track) => [
     for (final k in track.clips) (k.start / second, k.end / second),
   ];
+
+  test(
+    'after the camera, and only then, the newest media are offered',
+    () async {
+      final picker = ImagePickerPlatform.instance;
+      final fake = _Picker();
+      ImagePickerPlatform.instance = fake;
+      addTearDown(() => ImagePickerPlatform.instance = picker);
+      c.cameBack();
+      expect(fake.asked, 0);
+      await c.openCamera(video: true);
+      c.cameBack();
+      c.cameBack();
+      expect(fake.asked, 1);
+    },
+  );
 
   test('text and colour layers go above and are pasted above', () {
     final main = spans(c.mainTrack);

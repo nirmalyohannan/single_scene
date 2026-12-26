@@ -61,6 +61,7 @@ class _EditorPageState extends State<EditorPage> {
       onHide: () => unawaited(_c.suspend()),
       onShow: () {
         if (!_exporting) unawaited(_c.resume());
+        _c.cameBack();
       },
     );
     _messages = _c.messages.listen((text) {

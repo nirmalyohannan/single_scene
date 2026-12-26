@@ -1,6 +1,6 @@
 # Current State
 
-> **Last updated:** 2026-12-26 · **Observed at commit:** `2897901` · **Updated by:** Find X9 session
+> **Last updated:** 2026-12-26 · **Observed at commit:** `ec2ffc9` · **Updated by:** Find X9 session
 
 ## Snapshot
 
@@ -56,12 +56,16 @@ Every phase in order. The Find X9 is available since 2026-12-26 and may be used 
 
 ## Phase 7
 
-Built on 2026-12-26, while the phone was locked: exporting several timelines, comparing timelines, tool search and order, grading only some colours, nested timelines, the camera button, cutting people out. The pixel and sound tests ran on the emulator only.
+Built on 2026-12-26: exporting several timelines, comparing timelines, tool search and order, grading only some colours, nested timelines, the camera button, cutting people out.
+
+- On the Find X9: 68 engine tests pass, and one does not apply because the phone has a speech model. Finding people takes 7 ms per frame.
+- The camera button gave a 4K clip that was identical to the recording. The small camera that Android lends to apps (`ACTION_VIDEO_CAPTURE`, also used by `image_picker`) recorded only 640 × 480 there, so it is not used.
+- By hand on the emulator only: picking a colour range by touch, a filter on that range, "Only people", tool search, nesting a timeline, holding a tab to compare, exporting two timelines. A nested timeline was 64 dB from its own export, with equal loudness.
+- Texture unit 6 belongs to `FootageConverter`. Sharing it made HDR and log clips black; only `ColorTest` noticed, so run it after shader changes.
 
 ## Still open on the Find X9
 
-- Everything from Phase 7: run `SceneTest` and `SoundTest`, record with the camera button (does it keep full quality?), cut out a real person, and measure how fast that plays.
-
+- Cutting out a real person: quality of the edges, flicker, and how smoothly it plays.
 - The AI over Tailscale. The hour of background work ran over Wi-Fi.
 - Our test projects and files were removed. The project that is left on the phone belongs to the owner: do not change or delete it.
 
@@ -87,7 +91,7 @@ Built on 2026-12-26, while the phone was locked: exporting several timelines, co
 
 ## Next steps
 
-1. Check Phase 7 on the Find X9. Tailscale with the owner. The YouTube fallback through the Mac bridge, if the phone's own way turns out to fail often. Relinking is low priority because media is copied into the project.
+1. Try the cutout with a real person, and Tailscale, with the owner. The YouTube fallback through the Mac bridge, if the phone's own way turns out to fail often. Relinking is low priority because media is copied into the project.
 
 ## Handover history
 

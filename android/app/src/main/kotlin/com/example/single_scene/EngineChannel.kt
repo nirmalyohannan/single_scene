@@ -1,6 +1,7 @@
 package com.example.single_scene
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -219,6 +220,19 @@ class EngineChannel(
                     Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
                 result.success(null)
+            }
+            "openCamera" -> {
+                val action = if (call.argument<Boolean>("video")!!) {
+                    MediaStore.INTENT_ACTION_VIDEO_CAMERA
+                } else {
+                    MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA
+                }
+                try {
+                    context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    result.success(null)
+                } catch (e: ActivityNotFoundException) {
+                    result.error("camera", "This device has no camera app", null)
+                }
             }
             "cancelExport" -> {
                 exportCancelled = true

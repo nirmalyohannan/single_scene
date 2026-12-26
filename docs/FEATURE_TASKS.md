@@ -14,7 +14,7 @@ Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator o
 - [ ] P1 Autosave, crash recovery, missing-media relink (+)
 - [x] P1 Project settings: aspect ratio 9:16, 3:4, 1:1, 16:9 (S); 4:5, custom (+)
 - [x] P1 Frame rate 24, 30, 60 (S); 23.976, 25, 29.97, 50, 59.94 (+)
-- [ ] P7 In-app camera (S). Built as a button for the phone's own camera app, which keeps its log, HDR and lenses. To check on the Find X9
+- [x] P7 Camera button (S). Opens the phone's whole camera app, then offers the newest recordings. No camera screen of our own
 
 ## 2. Timeline editing
 
@@ -51,7 +51,7 @@ Edits has only "Add version" in the project menu (S).
 - [ ] P2 Transitions between clips (W)
 - [x] P4 Masks (S), also on colour layers (+)
 - [x] P4 Green screen (S)
-- [ ] P7 Cutout: on-device subject segmentation (S). Built for people only (ADR 0007). To check with real footage on the Find X9
+- [ ] P7 Cutout: on-device subject segmentation (S). Built for people only (ADR 0007), and tested with a drawn person. To check with a real person
 - [x] P4 Effects (S), 11 to start with: blur, glow, pixels, wave, glitch, colour split, screen lines, grain, flicker, shake, pulse
 
 ## 5. Colour grading

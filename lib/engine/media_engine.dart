@@ -303,6 +303,10 @@ class MediaEngine {
     'more': more,
   }))!;
 
+  /// Opens the phone's camera app.
+  Future<void> openCamera({required bool video}) =>
+      _channel.invokeMethod('openCamera', {'video': video});
+
   /// Offers a saved video to other apps.
   Future<void> share(String address) =>
       _channel.invokeMethod('share', {'address': address});
