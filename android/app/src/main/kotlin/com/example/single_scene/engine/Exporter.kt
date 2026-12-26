@@ -8,29 +8,29 @@ object Exporter {
      * Writes [scene] to [path]. The file appears only when it is complete.
      * [onProgress] gets 0 to 1 and returns false to cancel.
      */
-    fun export(scene: Scene, path: String, onProgress: (Float) -> Boolean = { true }) {
+    fun export(
+        scene: Scene,
+        path: String,
+        settings: ExportSettings = ExportSettings(),
+        onProgress: (Float) -> Boolean = { true },
+    ) {
         require(scene.frameCount > 0) { "The timeline is empty" }
         val partial = File("$path.partial")
         try {
-            write(scene, partial.path, onProgress)
+            write(scene, partial.path, settings, onProgress)
             check(partial.renameTo(File(path))) { "Cannot save the finished file" }
         } finally {
             partial.delete()
         }
     }
 
-    /** Generous on purpose: this must not be where quality is lost. */
-    fun videoBitRate(width: Int, height: Int, framesPerSecond: Float): Int =
-        (width.toDouble() * height * framesPerSecond * BITS_PER_PIXEL)
-            .coerceIn(8_000_000.0, 160_000_000.0).toInt()
-
-    private fun write(scene: Scene, path: String, onProgress: (Float) -> Boolean) {
+    private fun write(scene: Scene, path: String, settings: ExportSettings, onProgress: (Float) -> Boolean) {
         val fps = scene.frameRateNum.toFloat() / scene.frameRateDen
         val hasAudio = scene.audioClips.isNotEmpty()
-        val encoder = checkNotNull(EncoderChoice.find(scene.width, scene.height, fps)) {
-            "This device cannot export ${scene.width} × ${scene.height}"
+        val encoder = checkNotNull(EncoderChoice.find(scene.width, scene.height, fps, scene.hdr, settings)) {
+            "This device cannot export ${scene.width} × ${scene.height}${if (scene.hdr) " in HDR" else ""}"
         }
-        GlContext().use { gl ->
+        GlContext(scene.hdr).use { gl ->
             Compositor(scene.width, scene.height).use { compositor ->
                 SceneRenderer(scene, compositor).use { renderer ->
                     AudioMixer(scene).use { mixer ->
@@ -46,7 +46,7 @@ object Exporter {
                                     throw CancellationException("Export cancelled")
                                 }
                                 renderer.render(scene.frameTimeUs(frame))
-                                compositor.output()
+                                compositor.output(forScreen = false)
                                 gl.present(window, scene.frameTimeNs(frame))
                                 val until = minOf(
                                     mixer.sampleCount,
@@ -69,6 +69,4 @@ object Exporter {
         }
         onProgress(1f)
     }
-
-    private const val BITS_PER_PIXEL = 0.4
 }

@@ -1,6 +1,6 @@
 # Current State
 
-> **Last updated:** 2026-12-25 · **Observed at commit:** `no-git` · **Updated by:** init
+> **Last updated:** 2026-12-26 · **Observed at commit:** `no-git` · **Updated by:** Find X9 session
 
 ## Snapshot
 
@@ -8,7 +8,7 @@ The app has a project list and an editor: import, preview, trim, split, reorder,
 
 ## Current focus
 
-Phase 2, then every phase in order. The owner postponed everything that needs the Find X9. Source: owner's instructions, 2026-12-25.
+Every phase in order. The Find X9 is available since 2026-12-26 and may be used for anything the tests need. Source: owner's instructions.
 
 ## Verified in this session
 
@@ -31,15 +31,26 @@ Phase 2, then every phase in order. The owner postponed everything that needs th
 - Android reports partly tagged video with internal colour codes, such as 71 for a BT.709 matrix with unknown primaries. `VideoReader` decodes them; ignoring them shifts colours.
 - `tool/check_export.sh`: 51 engine tests pass and 1 is skipped (speech, no model on the emulator), VMAF 97.7.
 
-## Postponed until the Find X9 is available
+## Verified on the Find X9 (Android 17, 2026-12-26)
 
-- 2K and 4K export, preview smoothness (also with blur and glow, which draw several extra passes, and with pitch and noise tools on several clips, which took 28% of one clip's playing time on the emulator), and whether preview proxies are needed.
-- 10-bit and HDR video. The emulator lacks `GL_EXT_YUV_target`; the engine rejects 10-bit input for now.
-- A zero-copy decode path for 4K. The current path copies each frame through memory.
+- All engine tests: 61, of which one only applies to phones without a speech model.
+- Captions from speech: nearly every word of a made-up recording right, with good times, in 1.4 s. Only `en-IN` is installed.
+- HLG, PQ and O-Log values come out exact. An HDR export is 10-bit HEVC with HLG labels and limited range, within 3 of 1023 levels.
+- Speed with a 4K60 10-bit clip in a 1080p frame: about 13 ms for a middle frame, 22 ms for the slowest 5%; three such clips at once 25 ms. That is enough for 30 frames per second, but not always for 60. No proxies are needed for one or two clips.
+- 4 s of 4K60 export in 3 to 4.5 s.
+- Opening the next clip ahead of time took the pause at a cut from 455 to 32 ms. Giving the decoder more frames ahead made it no faster, so that was left out.
+- `SpeedTest` and `ColorTest` write their numbers to `files/report.txt`, because the phone's log drops lines.
+- By hand: exact copy (pictures identical bit for bit), Share opens the phone's list, O-Log chosen in the Colour panel, guide lines, 4K HDR export (HEVC Main10, HLG, 43 dB against the original on a noisy pattern).
+- Each `adb install` shows a prompt on the phone that must be accepted. The phone's "cursive" font is not the usual one.
+
+## Still open on the Find X9
+
+- HDR, Dolby Vision and O-Log recordings from the phone's own camera. Only made-up clips were tried.
+- Playing with pitch and noise tools on several clips at once.
+- 10-bit video on the emulator, which copies frames through memory: changed, but not run there since.
 - Background AI work for an hour: `dart run test/endurance.dart 3600 <computer address>` in `packages/scene_bridge/`. Also over Tailscale.
 - Scanning the pairing code with the phone's camera.
 - Full-length YouTube audio import and its speed.
-- Captions from speech: whether the phone has an on-device model that accepts a file, which languages, and whether the word times are right. `SpeechTest` checks this.
 
 ## Not verified
 
@@ -56,9 +67,7 @@ Phase 2, then every phase in order. The owner postponed everything that needs th
 ## Next steps
 
 1. Leftovers of Phase 2: a touch control for sliding a clip (`clip_slide` exists for the AI), moving several clips at once, reframing a whole clone in one step.
-2. Rest of Phase 3: built-in log conversions (a `.cube` file does it now), 10-bit and HDR (needs the phone).
-   Phase 4 has begun: text and subtitle files are done, and captions from speech are built but never ran with a real model (see the Find X9 list); masks, green screen and effects are done; beats, cutting silences, sound tools, drawing, stickers and own fonts are done. Next: the Phase 3 leftovers above, then Phase 5 (YouTube audio).
-2. Small Phase 1 leftovers: custom sizes, share after export, frame numbers, guides. Relinking is low priority because media is copied into the project.
+2. Phase 5 (YouTube audio), then the rest of Phase 6 (AI) and Phase 7. Relinking is low priority because media is copied into the project.
 
 ## Handover history
 

@@ -25,6 +25,8 @@ data class LayerLook(
     val grade: Grade? = null,
     val mask: Mask? = null,
     val key: ChromaKey? = null,
+    /** Replaces what the picture says about its colours. */
+    val footage: Footage? = null,
     val effects: Effects? = null,
 )
 
@@ -33,6 +35,9 @@ data class LayerLook(
  * Preview and export both use this class, so they look the same.
  */
 class Compositor(val width: Int, val height: Int) : AutoCloseable {
+    /** Whether the frame holds HLG signals instead of BT.709 colours. */
+    var hdr = false
+    private val converter = FootageConverter()
     private val layerProgram = program(LAYER_VERTEX, LAYER_FRAGMENT)
     private val outputProgram = program(OUTPUT_VERTEX, OUTPUT_FRAGMENT)
     private val image = IntArray(1)
@@ -99,6 +104,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
 
     /** Draws on top of what is already there. */
     fun draw(picture: Picture, look: LayerLook) {
+        useFrame()
         val effects = look.effects ?: return paint(picture, look)
         val moved = effects.move(look, width.toFloat() / height)
         if (!effects.changesPicture) return paint(picture, moved)
@@ -108,8 +114,11 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         paint(picture, moved.copy(opacity = 1f, blend = "normal", from = 0f))
         val result = pass.run(pass.source, effects)
         useFrame()
-        paint(result, LayerLook(flipY = true, opacity = look.opacity, blend = look.blend, from = look.from))
+        paint(result, LayerLook(footage = own, flipY = true, opacity = look.opacity, blend = look.blend, from = look.from))
     }
+
+    /** The meaning of colours that are already the frame's. */
+    private val own get() = if (hdr) Footage.HLG else Footage.SDR
 
     /** Goes back to drawing on the frame. */
     private fun useFrame() {
@@ -142,7 +151,9 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glUniform2f(
             at("uPixel"), 1f / picture.codedWidth, 1f / picture.codedHeight,
         )
-        GLES30.glUniform1i(at("uIsRgb"), if (picture.isRgb) 1 else 0)
+        GLES30.glUniform1i(at("uStorage"), picture.storage.ordinal)
+        GLES30.glUniform2fv(at("uPlane"), 1, picture.plane, 0)
+        converter.use(layerProgram, look.footage ?: picture.footage, hdr)
         GLES30.glUniform1i(at("uTurns"), picture.rotation / 90)
         GLES30.glUniform4f(at("uRect"), look.left, look.top, look.width, look.height)
         val angle = Math.toRadians(look.rotation.toDouble())
@@ -187,7 +198,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         // OpenGL images start at the bottom.
         val changed = if (effects?.changesPicture == true) effectPass.value.run(copy, effects) else copy
         useFrame()
-        val whole = LayerLook(flipY = true)
+        val whole = LayerLook(flipY = true, footage = own)
         val place = effects?.move(whole, width.toFloat() / height) ?: whole
         paint(changed, place.copy(opacity = opacity, grade = grade, from = from, mask = mask))
     }
@@ -306,25 +317,30 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
     }
 
     /** Copies the finished frame to the current window. */
-    fun output(windowWidth: Int = width, windowHeight: Int = height) {
+    fun output(windowWidth: Int = width, windowHeight: Int = height, forScreen: Boolean = true) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        drawOutput(windowWidth, windowHeight)
+        drawOutput(windowWidth, windowHeight, forScreen)
     }
 
-    private fun drawOutput(across: Int, down: Int) {
+    /** An HDR frame is turned into normal colours [forScreen], but not for an encoder. */
+    private fun drawOutput(across: Int, down: Int, forScreen: Boolean) {
         GLES30.glViewport(0, 0, across, down)
         GLES30.glDisable(GLES30.GL_BLEND)
         GLES30.glUseProgram(outputProgram)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, image[0])
         GLES30.glUniform1i(GLES30.glGetUniformLocation(outputProgram, "uImage"), 0)
+        converter.use(outputProgram, own, hdr && !forScreen)
+        GLES30.glUniform1f(
+            GLES30.glGetUniformLocation(outputProgram, "uStep"), if (hdr && !forScreen) 1 / 1023f else 1 / 255f,
+        )
         GLES30.glBindVertexArray(vertices[0])
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
         checkGl("output")
     }
 
     /** The finished frame in another size, as RGBA bytes from top to bottom. */
-    fun pixels(across: Int, down: Int): ByteArray {
+    fun pixels(across: Int, down: Int, forScreen: Boolean = true): ByteArray {
         val texture = IntArray(1)
         val frame = IntArray(1)
         GLES30.glGenTextures(1, texture, 0)
@@ -336,7 +352,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
             GLES30.glFramebufferTexture2D(
                 GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, texture[0], 0,
             )
-            drawOutput(across, down)
+            drawOutput(across, down, forScreen)
             val data = ByteBuffer.allocateDirect(across * down * 4)
             GLES30.glReadPixels(0, 0, across, down, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, data)
             checkGl("read")
@@ -358,6 +374,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glDeleteTextures(1, image, 0)
         GLES30.glDeleteTextures(1, curves, 0)
         below?.close()
+        converter.close()
         if (effectPass.isInitialized()) effectPass.value.close()
         for (lut in luts.values) GLES30.glDeleteTextures(1, intArrayOf(lut.texture), 0)
         GLES30.glDeleteBuffers(1, quad, 0)
@@ -405,7 +422,8 @@ precision highp float;
 uniform sampler2D uY;
 uniform sampler2D uU;
 uniform sampler2D uV;
-uniform bool uIsRgb;
+uniform int uStorage;
+uniform vec2 uPlane;
 uniform mat3 uYuvToRgb;
 uniform vec3 uYuvOffset;
 uniform vec4 uCrop;
@@ -448,15 +466,16 @@ uniform vec3 uKeyHow;
 in vec2 vTexture;
 in vec2 vCorner;
 out vec4 color;
-
+${FootageConverter.SHADER}
 vec4 read(vec2 at) {
   // Never blend in the padding outside the visible picture.
   vec2 p = clamp(at, uCrop.xy + uPixel * 0.5, uCrop.xy + uCrop.zw - uPixel * 0.5);
   // 4:2:0 chroma sits on the left luma sample, half a pixel from the middle.
   vec2 q = min(p + vec2(uPixel.x * 0.5, 0.0), uCrop.xy + uCrop.zw - uPixel);
-  vec4 rgb = texture(uY, p);
-  if (uIsRgb) return rgb;
-  vec3 yuv = vec3(rgb.r, texture(uU, q).r, texture(uV, q).r);
+  vec4 first = texture(uY, p);
+  if (uStorage == 1) return first;
+  vec3 yuv = uStorage == 2 ? first.rgb
+      : vec3(dot(first.rg, uPlane), dot(texture(uU, q).rg, uPlane), dot(texture(uV, q).rg, uPlane));
   return vec4(uYuvToRgb * (yuv - uYuvOffset), 1.0);
 }
 
@@ -515,9 +534,6 @@ vec3 looked(vec3 c) {
 }
 
 float lumaOf(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
-
-// Keeps values below 0, which wide colours can have.
-vec3 power(vec3 c, float e) { return sign(c) * pow(abs(c), vec3(e)); }
 
 vec3 bands(float hue) {
   const float at[9] = float[9](0.0, 30.0, 60.0, 120.0, 180.0, 240.0, 280.0, 320.0, 360.0);
@@ -642,6 +658,7 @@ void main() {
   }
   sum /= float(n * n);
   vec3 raw = sum.rgb;
+  if (sum.a > 0.0) sum.rgb = converted(sum.rgb / sum.a) * sum.a;
   // Smooth edges: the part of this pixel that the picture covers.
   vec2 inside = min(vCorner, 1.0 - vCorner) / fwidth(vCorner) + 0.5;
   float cover = clamp(min(inside.x, inside.y), 0.0, 1.0) * uOpacity;
@@ -659,7 +676,7 @@ void main() {
     c /= sum.a;
     vec3 g = c;
     if (uDenoise > 0.0) {
-      g = calm(vTexture, vec4(raw, sum.a), dx, dy).rgb / sum.a;
+      g = converted(calm(vTexture, vec4(raw, sum.a), dx, dy).rgb / sum.a);
       if (uHasKey) g = withoutSpill(g);
     }
     if (uStyle.y > 0.0) {
@@ -668,7 +685,7 @@ void main() {
       vec2 down = dy * uFrameHeight / 1080.0;
       vec3 around = read(vTexture + across).rgb + read(vTexture - across).rgb
           + read(vTexture + down).rgb + read(vTexture - down).rgb;
-      g += uStyle.y * 1.5 * lumaOf(c - around * 0.25);
+      g += uStyle.y * 1.5 * lumaOf(c - converted(around * 0.25));
     }
     g = graded(g);
     float far = length(vCorner - 0.5) / 0.7071;
@@ -685,15 +702,18 @@ void main() {
   vTexture = aCorner;
 }"""
 
-        // Dither hides banding when 16-bit values become 8-bit.
+        // Dither hides banding when 16-bit values become 8-bit or 10-bit.
         private const val OUTPUT_FRAGMENT = """#version 300 es
 precision highp float;
 uniform sampler2D uImage;
+uniform float uStep;
 in vec2 vTexture;
 out vec4 color;
+${FootageConverter.SHADER}
 void main() {
   float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  color = vec4(clamp(texture(uImage, vTexture).rgb, 0.0, 1.0) + (n - 0.5) / 255.0, 1.0);
+  vec3 c = converted(texture(uImage, vTexture).rgb);
+  color = vec4(clamp(c, 0.0, 1.0) + (n - 0.5) * uStep, 1.0);
 }"""
 
         internal fun program(vertex: String, fragment: String): Int {

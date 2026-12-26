@@ -2,29 +2,34 @@ package com.example.single_scene
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Color
-import android.graphics.Matrix
 import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.util.Log
+import com.example.single_scene.engine.Compositor
 import com.example.single_scene.engine.EncoderChoice
+import com.example.single_scene.engine.ExportSettings
 import com.example.single_scene.engine.Exporter
+import com.example.single_scene.engine.Footage
+import com.example.single_scene.engine.GlContext
 import com.example.single_scene.engine.Loudness
 import com.example.single_scene.engine.Lut
 import com.example.single_scene.engine.NoiseProfile
 import com.example.single_scene.engine.Onsets
+import com.example.single_scene.engine.OriginalCopy
 import com.example.single_scene.engine.PreviewPlayer
 import com.example.single_scene.engine.Scene
+import com.example.single_scene.engine.SceneClip
+import com.example.single_scene.engine.SceneRenderer
 import com.example.single_scene.engine.TextLayout
 import com.example.single_scene.engine.TextStyle
 import com.example.single_scene.engine.Waveform
-import com.example.single_scene.engine.imageRotation
 import com.example.single_scene.engine.probeMedia
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -122,7 +127,10 @@ class EngineChannel(
                 listOf(layout.width / TextLayout.UNITS / aspect, (layout.height / TextLayout.UNITS).toDouble())
             }
             "framePixels" -> background(files, result) {
-                framePixels(call.argument<String>("path")!!, call.argument<Number>("timeUs")!!.toLong())
+                framePixels(
+                    call.argument<String>("path")!!, call.argument<Number>("timeUs")!!.toLong(),
+                    call.argument<String>("footage"),
+                )
             }
             "saveText" -> background(files, result) {
                 saveText(call.argument<String>("text")!!, call.argument<String>("name")!!)
@@ -162,9 +170,35 @@ class EngineChannel(
                     call.argument<Int>("width")!!,
                     call.argument<Int>("height")!!,
                     call.argument<Double>("framesPerSecond")!!.toFloat(),
+                    call.argument<Boolean>("hdr")!!,
+                    ExportSettings.from(call.argument<Map<*, *>>("settings")!!),
                 )?.let { mapOf("mime" to it.mime, "bitRate" to it.bitRate) }
             }
-            "export" -> export(call, result)
+            "export" -> {
+                val scene = Scene.fromMap(call.argument<Map<*, *>>("scene")!!)
+                val settings = ExportSettings.from(call.argument<Map<*, *>>("settings")!!)
+                export(call, result) { path, onProgress -> Exporter.export(scene, path, settings, onProgress) }
+            }
+            "canCopy" -> background(files, result) {
+                OriginalCopy.isPossible(
+                    call.argument<String>("path")!!, call.argument<Number>("fromUs")!!.toLong(),
+                )
+            }
+            "copyOriginal" -> export(call, result) { path, onProgress ->
+                OriginalCopy.run(
+                    call.argument<String>("path")!!, call.argument<Number>("fromUs")!!.toLong(),
+                    call.argument<Number>("lengthUs")!!.toLong(), path, onProgress,
+                )
+            }
+            "share" -> {
+                val send = Intent(Intent.ACTION_SEND).setType("video/mp4")
+                    .putExtra(Intent.EXTRA_STREAM, Uri.parse(call.argument<String>("address")!!))
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                context.startActivity(
+                    Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+                result.success(null)
+            }
             "cancelExport" -> {
                 exportCancelled = true
                 result.success(null)
@@ -217,8 +251,12 @@ class EngineChannel(
         producer = null
     }
 
-    private fun export(call: MethodCall, result: MethodChannel.Result) {
-        val scene = Scene.fromMap(call.argument<Map<*, *>>("scene")!!)
+    /** Runs [write] in the background, then moves its file to the gallery. */
+    private fun export(
+        call: MethodCall,
+        result: MethodChannel.Result,
+        write: (path: String, onProgress: (Float) -> Boolean) -> Unit,
+    ) {
         val name = call.argument<String>("name")!!
         exportCancelled = false
         MainActivity.askToShowNotifications()
@@ -227,7 +265,7 @@ class EngineChannel(
             val file = File(context.cacheDir, "export.mp4")
             try {
                 var shown = -1
-                Exporter.export(scene, file.path) { progress ->
+                write(file.path) { progress ->
                     val percent = (progress * 100).toInt()
                     if (percent != shown) {
                         shown = percent
@@ -288,26 +326,25 @@ class EngineChannel(
         }
     }
 
-    /** A small frame of a video or an image, as RGBA bytes. */
-    private fun framePixels(path: String, timeUs: Long): Map<String, Any>? {
-        val image = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = 8 })
-        val frame = image?.let {
-            val upright = Matrix().apply { postRotate(imageRotation(path).toFloat()) }
-            Bitmap.createBitmap(it, 0, 0, it.width, it.height, upright, false)
-        } ?: MediaMetadataRetriever().use {
-            it.setDataSource(path)
-            it.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 192, 192)
-        } ?: return null
-        val colors = IntArray(frame.width * frame.height)
-        frame.getPixels(colors, 0, frame.width, 0, 0, frame.width, frame.height)
-        val bytes = ByteArray(colors.size * 4)
-        for ((i, color) in colors.withIndex()) {
-            bytes[i * 4] = Color.red(color).toByte()
-            bytes[i * 4 + 1] = Color.green(color).toByte()
-            bytes[i * 4 + 2] = Color.blue(color).toByte()
-            bytes[i * 4 + 3] = -1
+    /** A small, ungraded frame of a video or an image, as RGBA bytes. */
+    private fun framePixels(path: String, timeUs: Long, footage: String?): Map<String, Any>? {
+        val facts = probeMedia(path) ?: return null
+        val shrink = minOf(1f, 192f / maxOf(facts.width, facts.height))
+        val width = (facts.width * shrink).toInt().coerceAtLeast(1)
+        val height = (facts.height * shrink).toInt().coerceAtLeast(1)
+        val clip = SceneClip(
+            path, 0, Scene.US, sourceInUs = timeUs, isImage = facts.kind == "image",
+            footage = footage?.let(Footage::camera),
+        )
+        val bytes = GlContext().use {
+            Compositor(width, height).use { compositor ->
+                SceneRenderer(Scene(width, height, 30, 1, listOf(listOf(clip)), emptyList()), compositor).use {
+                    it.render(0)
+                    compositor.pixels(width, height)
+                }
+            }
         }
-        return mapOf("width" to frame.width, "height" to frame.height, "bytes" to bytes)
+        return mapOf("width" to width, "height" to height, "bytes" to bytes)
     }
 
     private fun thumbnail(path: String, timeUs: Long, height: Int): ByteArray? =

@@ -86,6 +86,7 @@ class _EditorPageState extends State<EditorPage> {
     await showModalBottomSheet<void>(
       context: context,
       isDismissible: false,
+      isScrollControlled: true,
       enableDrag: false,
       showDragHandle: false,
       builder: (_) => ExportSheet(
@@ -218,9 +219,20 @@ class _TimelineTabs extends StatelessWidget {
             PopupMenuItem(
               value: () => showModalBottomSheet<void>(
                 context: context,
+                isScrollControlled: true,
                 builder: (_) => FormatSheet(controller: controller),
               ),
-              child: const Text('Shape and frame rate'),
+              child: const Text('Shape, frame rate and HDR'),
+            ),
+            CheckedPopupMenuItem(
+              value: controller.toggleGuides,
+              checked: controller.guides,
+              child: const Text('Guide lines'),
+            ),
+            CheckedPopupMenuItem(
+              value: controller.toggleFrames,
+              checked: controller.showsFrames,
+              child: const Text('Count in frames'),
             ),
             // Only on phones with a speech model of their own.
             if (controller.speechLanguages.isNotEmpty)
@@ -265,7 +277,10 @@ class _Transport extends StatelessWidget {
   const _Transport({required this.controller});
   final EditorController controller;
 
-  static String _format(int ticks) {
+  String _format(int ticks) {
+    if (controller.showsFrames) {
+      return '${controller.timeline.frameRate.floorFrame(ticks)}';
+    }
     final tenths = ticks * 10 ~/ ticksPerSecond;
     final seconds = '${tenths ~/ 10 % 60}'.padLeft(2, '0');
     return '${tenths ~/ 600}:$seconds.${tenths % 10}';

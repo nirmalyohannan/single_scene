@@ -1,9 +1,23 @@
 package com.example.single_scene.engine
 
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+
 /** Draws any moment of a scene. Preview and export share it. */
 class SceneRenderer(private var scene: Scene, val compositor: Compositor) : AutoCloseable {
     /** By clip id, so an edited clip keeps its decoder. */
     private val open = LinkedHashMap<String, Pair<Any, Picture>>()
+
+    /** Videos that are about to be shown. Starting a decoder takes too long for one frame. */
+    private val coming = LinkedHashMap<String, Pair<Any, Future<VideoReader>>>()
+    private val helper = Executors.newSingleThreadExecutor()
+
+    init {
+        // Asked here, because the helper cannot.
+        VideoCopy.isSupported
+    }
 
     /** Switches to an edited scene of the same size. */
     fun update(next: Scene) {
@@ -15,7 +29,11 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
         val layers = scene.videoTracks.flatMapIndexed { i, track ->
             layersAt(track, timeUs, isLowest = i == 0)
         }
-        closeAllExcept(layers.map { it.clip })
+        val visible = layers.map { it.clip }
+        reuse(visible, timeUs)
+        closeAllExcept(visible)
+        prepare(visible, timeUs)
+        compositor.hdr = scene.hdr
         compositor.begin()
         for (layer in layers) {
             val clip = layer.clip
@@ -36,7 +54,7 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
                     clip.text != null -> TextPicture(clip.text, scene.width, scene.height)
                     clip.drawing != null -> DrawingPicture(clip.drawing, scene.width, scene.height)
                     clip.isImage -> ImagePicture(clip.path)
-                    else -> VideoReader(clip.path)
+                    else -> prepared(clip) ?: VideoReader(clip.path)
                 }
             }.second
             (picture as? VideoReader)?.seekTo(
@@ -96,13 +114,64 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
         return listOfNotNull(track.firstOrNull { it.contains(timeUs) }?.let { Layer(it) })
     }
 
+    /** A clip that was only split goes on with the decoder of its first part. */
+    private fun reuse(visible: List<SceneClip>, timeUs: Long) {
+        for (clip in visible) {
+            if (clip.id in open || !clip.isVideo || clip.reversed) continue
+            val sourceUs = clip.pictureTimeUs(clip.sourceTimeUs(timeUs))
+            val old = open.entries.firstOrNull { (id, value) ->
+                value.first == clip.pictureKey && visible.none { it.id == id } &&
+                    (value.second as? VideoReader)?.isJustBefore(sourceUs) == true
+            } ?: continue
+            open.remove(old.key)
+            open[clip.id] = old.value
+        }
+    }
+
+    /** Starts the decoders of clips that are shown soon. */
+    private fun prepare(visible: List<SceneClip>, timeUs: Long) {
+        val soon = scene.videoTracks.mapNotNull { track ->
+            track.firstOrNull { it.startUs > timeUs }?.takeIf { next ->
+                next.startUs - next.transitionHalfUs <= timeUs + AHEAD_US && next.isVideo && next.id !in open &&
+                    visible.none { it.continuesIn(next) }
+            }
+        }
+        coming.entries.removeAll { (id, value) ->
+            val unwanted = (soon + visible).none { it.id == id && it.pictureKey == value.first }
+            if (unwanted) discard(value.second)
+            unwanted
+        }
+        for (clip in soon) {
+            if (clip.id in coming) continue
+            val from = clip.pictureTimeUs(clip.sourceTimeUs(clip.startUs - clip.transitionHalfUs))
+            coming[clip.id] = clip.pictureKey to helper.submit(
+                Callable { VideoReader(clip.path).also { if (!clip.reversed) it.prepare(from) } },
+            )
+        }
+    }
+
+    private fun prepared(clip: SceneClip): VideoReader? =
+        coming.remove(clip.id)?.let { (key, reader) ->
+            if (key == clip.pictureKey) runCatching { reader.get() }.getOrNull()
+            else null.also { discard(reader) }
+        }
+
+    /** It was never drawn, so nothing of it belongs to this thread. */
+    private fun discard(reader: Future<VideoReader>) {
+        helper.execute { runCatching { reader.get().close() } }
+    }
+
+    private fun close(picture: Picture) {
+        if (picture is VideoReader) helper.execute(picture.detach()) else (picture as AutoCloseable).close()
+    }
+
     /** Phones have few hardware decoders, so keep only what is on screen. */
     private fun closeAllExcept(visible: List<SceneClip>) {
         val iterator = open.entries.iterator()
         while (iterator.hasNext()) {
             val (id, value) = iterator.next()
             if (visible.none { it.id == id && it.pictureKey == value.first }) {
-                (value.second as AutoCloseable).close()
+                close(value.second)
                 iterator.remove()
             }
         }
@@ -150,6 +219,7 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
     }
 
     private companion object {
+        const val AHEAD_US = 1_500_000L
         const val MOTION_US = 400_000L
         const val TYPE_US = 50_000L
     }
@@ -179,6 +249,7 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
             grade = clip.grade,
             mask = mask(clip, sourceUs),
             key = clip.key,
+            footage = clip.footage,
         )
     }
 
@@ -191,7 +262,12 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
     }
 
     override fun close() {
-        open.values.forEach { (it.second as AutoCloseable).close() }
+        open.values.forEach { close(it.second) }
         open.clear()
+        coming.values.forEach { discard(it.second) }
+        coming.clear()
+        // Whoever comes next needs the decoders.
+        helper.shutdown()
+        helper.awaitTermination(5, TimeUnit.SECONDS)
     }
 }

@@ -24,6 +24,25 @@ enum GradeProp {
   final String description;
 }
 
+/// Flat recordings of cameras that keep more light and dark for grading. They
+/// need turning into normal colours before anything else.
+enum CameraLog {
+  oLog('O-Log (OPPO, OnePlus)'),
+  oLog2('O-Log2 (OPPO)'),
+  appleLog('Apple Log'),
+  sLog3('S-Log3 (Sony)'),
+  vLog('V-Log (Panasonic)'),
+  cLog3('C-Log3 (Canon)'),
+  fLog('F-Log (Fujifilm)'),
+  fLog2('F-Log2 (Fujifilm)'),
+  nLog('N-Log (Nikon)'),
+  logC3('LogC3 (ARRI)'),
+  logC4('LogC4 (ARRI)');
+
+  const CameraLog(this.label);
+  final String label;
+}
+
 /// Groups of colours, by the hue in degrees at their middle.
 enum HueBand {
   red(0),

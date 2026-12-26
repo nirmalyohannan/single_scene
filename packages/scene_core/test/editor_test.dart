@@ -1241,4 +1241,26 @@ void main() {
       );
     });
   });
+
+  test('camera log belongs to the file, and HDR to the timeline', () {
+    run('media_set_log', {'mediaId': media, 'log': 'oLog'});
+    run('timeline_set_format', {'timelineId': timeline, 'hdr': true});
+    final saved = Project.fromJson(
+      (jsonDecode(jsonEncode(editor.project.toJson())) as Map).cast(),
+    );
+    expect(saved.mediaById(media).log, CameraLog.oLog);
+    expect(saved.timelines.single.hdr, isTrue);
+    // Changing the shape leaves HDR on, and a copy has it too.
+    run('timeline_set_format', {'timelineId': timeline, 'width': 1920});
+    run('timeline_clone', {'timelineId': timeline});
+    expect(editor.project.timelines.map((t) => t.hdr), [true, true]);
+    run('media_set_log', {'mediaId': media});
+    expect(editor.project.mediaById(media).log, isNull);
+    editor.undo();
+    expect(editor.project.mediaById(media).log, CameraLog.oLog);
+    expect(
+      () => run('media_set_log', {'mediaId': 'text', 'log': 'oLog'}),
+      throwsA(isA<EditException>()),
+    );
+  });
 }

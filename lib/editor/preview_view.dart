@@ -175,6 +175,10 @@ class _PreviewViewState extends State<PreviewView> {
                       children: [
                         const ColoredBox(color: Colors.black),
                         if (texture != null) Texture(textureId: texture),
+                        if (_c.guides)
+                          const IgnorePointer(
+                            child: CustomPaint(painter: _Guides()),
+                          ),
                         ValueListenableBuilder(
                           valueListenable: _c.scope,
                           builder: (context, scope, _) => scope == null
@@ -307,4 +311,40 @@ class _Outline extends CustomPainter {
 
   @override
   bool shouldRepaint(_Outline old) => true;
+}
+
+/// Thirds, the middle, and the part that no app covers with its buttons.
+class _Guides extends CustomPainter {
+  const _Guides();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final line = Paint()
+      ..color = Colors.white54
+      ..strokeWidth = 1;
+    for (final part in const [1 / 3, 2 / 3]) {
+      final x = size.width * part;
+      final y = size.height * part;
+      canvas
+        ..drawLine(Offset(x, 0), Offset(x, size.height), line)
+        ..drawLine(Offset(0, y), Offset(size.width, y), line);
+    }
+    final middle = size.center(Offset.zero);
+    canvas
+      ..drawLine(middle.translate(-8, 0), middle.translate(8, 0), line)
+      ..drawLine(middle.translate(0, -8), middle.translate(0, 8), line)
+      ..drawRect(
+        Rect.fromCenter(
+          center: middle,
+          width: size.width * 0.9,
+          height: size.height * 0.9,
+        ),
+        Paint()
+          ..color = Colors.white38
+          ..style = PaintingStyle.stroke,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_Guides old) => false;
 }

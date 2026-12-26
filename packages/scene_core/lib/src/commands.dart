@@ -226,6 +226,7 @@ final _specs = <CommandSpec>[
     'width': _optional(ParamType.integer, 'Width in pixels'),
     'height': _optional(ParamType.integer, 'Height in pixels'),
     'hasAudio': _optional(ParamType.boolean, 'Whether it contains sound'),
+    'isHdr': _optional(ParamType.boolean, 'Whether it is HDR video'),
     'sourceUrl': _optional(ParamType.string, 'Web page it came from'),
     'sourceAuthor': _optional(ParamType.string, 'Original author or channel'),
   }, _mediaAdd),
@@ -243,6 +244,33 @@ final _specs = <CommandSpec>[
           ...p.luts,
           ResourceItem(id: newId(), name: a.name('name'), path: a.name('path')),
         ],
+      );
+    },
+  ),
+
+  CommandSpec._(
+    'media_set_log',
+    'Say how a camera recorded a flat, grey-looking file, so that all its '
+        'clips get normal colours. Not for normal or HDR video',
+    {
+      'mediaId': const Param(ParamType.string, 'Media id'),
+      'log': _optional(
+        ParamType.string,
+        'Leave out for normal video',
+        oneOf: [for (final l in CameraLog.values) l.name],
+      ),
+    },
+    (p, a, _) {
+      final media = p.mediaById(a.str('mediaId'));
+      if (!media.kind.isFile || media.kind == MediaKind.audio) {
+        throw const EditException('It has no picture from a camera');
+      }
+      final log = a.opt<String>('log');
+      final next = media.withLog(
+        log == null ? null : CameraLog.values.byName(log),
+      );
+      return p.copyWith(
+        media: [for (final m in p.media) m.id == media.id ? next : m],
       );
     },
   ),
@@ -362,11 +390,15 @@ final _specs = <CommandSpec>[
     },
   ),
 
-  CommandSpec._('timeline_set_format', 'Change size or frame rate', {
+  CommandSpec._('timeline_set_format', 'Change size, frame rate or HDR', {
     'timelineId': _timelineId,
     'width': _optional(ParamType.integer, 'Width in pixels, even'),
     'height': _optional(ParamType.integer, 'Height in pixels, even'),
     'frameRate': _optional(ParamType.string, 'Such as 30/1 or 30000/1001'),
+    'hdr': _optional(
+      ParamType.boolean,
+      'Made for HDR screens. Normal video then becomes less bright than HDR',
+    ),
   }, _timelineSetFormat),
 
   CommandSpec._(
@@ -912,6 +944,7 @@ Project _mediaAdd(Project p, _Args a, String Function() newId) {
         width: a.opt('width') ?? 0,
         height: a.opt('height') ?? 0,
         hasAudio: kind == MediaKind.audio || a.flag('hasAudio'),
+        isHdr: a.flag('isHdr'),
         sourceUrl: a.opt('sourceUrl'),
         sourceAuthor: a.opt('sourceAuthor'),
       ),
@@ -960,6 +993,7 @@ Project _timelineSetFormat(Project p, _Args a, String Function() _) =>
         width: a.opt('width'),
         height: a.opt('height'),
         frameRate: rate,
+        hdr: a.opt('hdr'),
       );
       if (rate == t.frameRate) return resized;
       return resized.copyWith(

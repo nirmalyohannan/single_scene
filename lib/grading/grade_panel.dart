@@ -9,7 +9,7 @@ import 'curve_editor.dart';
 import 'looks.dart';
 import 'scopes.dart';
 
-enum _Tab { looks, luts, light, color, hues, wheels, curves }
+enum _Tab { looks, luts, log, light, color, hues, wheels, curves }
 
 /// Colour controls of the selected clip, shown below the preview.
 class GradePanel extends StatefulWidget {
@@ -95,6 +95,7 @@ class _GradePanelState extends State<GradePanel> {
                       label: Text(switch (tab) {
                         _Tab.looks => 'Filters',
                         _Tab.luts => 'LUT',
+                        _Tab.log => 'Log',
                         _Tab.light => 'Light',
                         _Tab.color => 'Colour',
                         _Tab.hues => 'Hues',
@@ -112,6 +113,7 @@ class _GradePanelState extends State<GradePanel> {
             child: switch (_tab) {
               _Tab.looks => _looks(grade),
               _Tab.luts => _luts(grade),
+              _Tab.log => _log(),
               _Tab.light => _props(grade, _light),
               _Tab.color => _props(grade, _color),
               _Tab.hues => _hues(grade),
@@ -267,6 +269,42 @@ class _GradePanelState extends State<GradePanel> {
             onChanged: (v) => set(use.lutId, first: v),
           ),
         ],
+      ],
+    );
+  }
+
+  /// How the file was recorded: the first step before any grading.
+  Widget _log() {
+    final media = _c.project.mediaById(_c.selected!.$2.mediaId);
+    if (media.kind != MediaKind.video && media.kind != MediaKind.image) {
+      return const Center(child: Text('Only for footage from a camera'));
+    }
+    if (media.isHdr) {
+      return const Center(child: Text('This is HDR video, not log'));
+    }
+    final others = _c.project.media.where((m) => m.kind == MediaKind.video);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+      children: [
+        const Text('Flat, grey footage needs the format it was recorded in'),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final log in <CameraLog?>[null, ...CameraLog.values])
+              ChoiceChip(
+                label: Text(log?.label ?? 'Normal video'),
+                selected: media.log == log,
+                onSelected: (_) => _c.setLog(log),
+              ),
+            if (others.length > 1)
+              ActionChip(
+                avatar: const Icon(Icons.library_add_check_outlined, size: 18),
+                label: const Text('Same for all videos'),
+                onPressed: () => _c.setLog(media.log, everywhere: true),
+              ),
+          ],
+        ),
       ],
     );
   }

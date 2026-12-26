@@ -61,6 +61,8 @@ class MediaItem {
     this.sourceUrl,
     this.sourceAuthor,
     this.beats = const [],
+    this.isHdr = false,
+    this.log,
   });
 
   final String id;
@@ -81,8 +83,16 @@ class MediaItem {
   /// Moments of the music's beat, in order. Empty until they are looked for.
   final List<int> beats;
 
+  /// Whether the file says that it is HDR video.
+  final bool isHdr;
+
+  /// Set by the user if a camera recorded this flat, because files do not say.
+  final CameraLog? log;
+
   MediaItem withBeats(List<int> beats) =>
       MediaItem.fromJson({...toJson(), 'beats': beats});
+  MediaItem withLog(CameraLog? log) =>
+      MediaItem.fromJson({...toJson(), 'log': log?.name});
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -96,6 +106,8 @@ class MediaItem {
     if (sourceUrl != null) 'sourceUrl': sourceUrl,
     if (sourceAuthor != null) 'sourceAuthor': sourceAuthor,
     if (beats.isNotEmpty) 'beats': beats,
+    if (isHdr) 'isHdr': true,
+    if (log != null) 'log': log!.name,
   };
 
   factory MediaItem.fromJson(Map<String, Object?> j) => MediaItem(
@@ -110,6 +122,11 @@ class MediaItem {
     sourceUrl: j['sourceUrl'] as String?,
     sourceAuthor: j['sourceAuthor'] as String?,
     beats: List.unmodifiable((j['beats'] as List? ?? const []).cast<int>()),
+    isHdr: j['isHdr'] as bool? ?? false,
+    log: switch (j['log']) {
+      final String name => CameraLog.values.byName(name),
+      _ => null,
+    },
   );
 }
 
@@ -491,6 +508,7 @@ class Timeline {
     required this.width,
     required this.height,
     required this.frameRate,
+    this.hdr = false,
     List<Track> tracks = const [],
     List<Marker> markers = const [],
   }) : tracks = List.unmodifiable(tracks),
@@ -503,6 +521,9 @@ class Timeline {
   final int width;
   final int height;
   final FrameRate frameRate;
+
+  /// Whether it is made for bright HDR screens (HLG) instead of normal ones.
+  final bool hdr;
   final List<Track> tracks;
 
   /// In order of time.
@@ -517,6 +538,7 @@ class Timeline {
     int? width,
     int? height,
     FrameRate? frameRate,
+    bool? hdr,
     List<Track>? tracks,
     List<Marker>? markers,
   }) => Timeline(
@@ -525,6 +547,7 @@ class Timeline {
     width: width ?? this.width,
     height: height ?? this.height,
     frameRate: frameRate ?? this.frameRate,
+    hdr: hdr ?? this.hdr,
     tracks: tracks ?? this.tracks,
     markers: markers ?? this.markers,
   );
@@ -535,6 +558,7 @@ class Timeline {
     'width': width,
     'height': height,
     'frameRate': frameRate.toJson(),
+    if (hdr) 'hdr': true,
     'tracks': [for (final t in tracks) t.toJson()],
     if (markers.isNotEmpty) 'markers': [for (final m in markers) m.toJson()],
   };
@@ -545,6 +569,7 @@ class Timeline {
     width: j['width'] as int,
     height: j['height'] as int,
     frameRate: FrameRate.parse(j['frameRate'] as String),
+    hdr: j['hdr'] as bool? ?? false,
     tracks: _list(j['tracks'], Track.fromJson),
     markers: _list(j['markers'] ?? const [], Marker.fromJson),
   );

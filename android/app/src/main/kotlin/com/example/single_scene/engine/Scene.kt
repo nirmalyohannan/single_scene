@@ -9,6 +9,7 @@ data class Scene(
     /** Bottom to top. Clips in a track are in order and do not overlap. */
     val videoTracks: List<List<SceneClip>>,
     val audioClips: List<SceneClip>,
+    val hdr: Boolean = false,
 ) {
     val durationUs: Long =
         (videoTracks.flatten() + audioClips).maxOfOrNull { it.startUs + it.durationUs } ?: 0
@@ -32,6 +33,7 @@ data class Scene(
                 frameRateDen = map.int("frameRateDen"),
                 videoTracks = (map["videoTracks"] as List<*>).map(::clips),
                 audioClips = clips(map["audioClips"]),
+                hdr = map["hdr"] as Boolean? ?: false,
             )
         }
     }
@@ -70,6 +72,8 @@ data class SceneClip(
     /** Shows only this moment of the media. */
     val freezeUs: Long? = null,
     val grade: Grade? = null,
+    /** Set for camera log, which files do not state. */
+    val footage: Footage? = null,
     /** Has no picture: its grade changes what is below it. */
     val isAdjustment: Boolean = false,
     val text: TextStyle? = null,
@@ -94,6 +98,13 @@ data class SceneClip(
 ) {
     /** Changes when its open picture can no longer be used. */
     val pictureKey: Any get() = text ?: drawing ?: path
+
+    val isVideo get() = !isImage && !isAdjustment && text == null && drawing == null
+
+    /** Whether [next] shows the footage that follows this clip, as after a split. */
+    fun continuesIn(next: SceneClip) = next.pictureKey == pictureKey && !reversed && !next.reversed &&
+        freezeUs == null && next.freezeUs == null && next.transitionHalfUs == 0L &&
+        kotlin.math.abs(next.sourceInUs - sourceTimeUs(startUs + durationUs)) < 100_000
 
     fun contains(timeUs: Long) = timeUs >= startUs && timeUs < startUs + durationUs
 
@@ -147,6 +158,7 @@ data class SceneClip(
             reversed = map["reversed"] as Boolean,
             mediaDurationUs = map.long("mediaDurationUs"),
             freezeUs = (map["freezeUs"] as Number?)?.toLong(),
+            footage = (map["footage"] as String?)?.let(Footage::camera),
             grade = Grade.from(map["grade"] as Map<*, *>?),
             isAdjustment = map["isAdjustment"] as Boolean? ?: false,
             text = TextStyle.from(map["text"] as Map<*, *>?),

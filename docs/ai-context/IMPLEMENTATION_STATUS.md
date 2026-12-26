@@ -8,7 +8,7 @@
 | Command core | Built and tested | `packages/scene_core/test/` |
 | AI bridge | Built; tested with a stand-in for the phone | `packages/scene_bridge/test/` |
 | AI chat in the app | Pairing, chat, history, copy by default, background service; not yet run with a real AI | `test/ai_session_test.dart` |
-| Media engine | SDR layers, cuts, images, rotation, sound, preview and export; no 10-bit or HDR | `android/app/src/androidTest/kotlin/com/example/single_scene/engine/` |
+| Media engine | Layers, cuts, images, rotation, sound, preview and export, in normal colours and HDR (HLG) | `android/app/src/androidTest/kotlin/com/example/single_scene/engine/` |
 | YouTube audio | Spike: update, search and fetch work on the emulator | `android/app/src/androidTest/kotlin/com/example/single_scene/youtube/YoutubeTest.kt` |
 | Project storage | Atomic autosave; media copied into the project | `test/project_store_test.dart` |
 | Project list, editor, export sheet | Partial: main flow works on the emulator; no widget tests | `lib/projects/`, `lib/editor/` |

@@ -54,6 +54,8 @@ class EditorController extends ChangeNotifier {
   ({String timelineId, String clipId})? _copied;
   var _snapping = true;
   var _linked = true;
+  var _guides = false;
+  var _showsFrames = false;
   var _historyRevision = 0;
   var _playing = false;
   var _original = false;
@@ -97,6 +99,9 @@ class EditorController extends ChangeNotifier {
     }
     return null;
   }
+
+  /// Shows a message to the user.
+  void report(String message) => _report(message);
 
   void _report(String message) {
     if (!_disposed) _messages.add(message);
@@ -581,6 +586,16 @@ class EditorController extends ChangeNotifier {
 
   // Colour
 
+  /// Says how the selected clip's file was recorded, or all videos' files.
+  void setLog(CameraLog? log, {bool everywhere = false}) {
+    final own = selected?.$2.mediaId;
+    run([
+      for (final m in project.media)
+        if (m.id == own || everywhere && m.kind == MediaKind.video && !m.isHdr)
+          CommandCall('media_set_log', {'mediaId': m.id, 'log': ?log?.name}),
+    ]);
+  }
+
   /// Never disposed, because a closing panel still resets it.
   final touch = ValueNotifier(PreviewTouch.clip);
 
@@ -595,7 +610,7 @@ class EditorController extends ChangeNotifier {
     try {
       // The file itself, because the preview shows the grade too.
       final pixels = await _engine.framePixels(
-        media.path,
+        media,
         clip.mediaAt(position.value.clamp(clip.start, clip.end), media),
       );
       if (_disposed || pixels == null) return;
@@ -627,7 +642,7 @@ class EditorController extends ChangeNotifier {
       final frames = [
         for (final part in const [0.1, 0.5, 0.9])
           ?await _engine.framePixels(
-            media.path,
+            media,
             clip.mediaAt(clip.start + (clip.duration * part).round(), media),
           ),
       ];
@@ -936,6 +951,20 @@ class EditorController extends ChangeNotifier {
   /// Whether overlays and audio follow edits of the main track.
   bool get linked => _linked;
 
+  /// Lines on the preview that help to place things.
+  bool get guides => _guides;
+  void toggleGuides() {
+    _guides = !_guides;
+    notifyListeners();
+  }
+
+  /// Whether positions are shown in frames instead of seconds.
+  bool get showsFrames => _showsFrames;
+  void toggleFrames() {
+    _showsFrames = !_showsFrames;
+    notifyListeners();
+  }
+
   void toggleLinked() {
     _linked = !_linked;
     notifyListeners();
@@ -1132,6 +1161,7 @@ class EditorController extends ChangeNotifier {
         'width': facts.width,
         'height': facts.height,
         'hasAudio': facts.hasAudio,
+        if (facts.isHdr) 'isHdr': true,
       }),
     ], group: group);
     if (added == null) return false;

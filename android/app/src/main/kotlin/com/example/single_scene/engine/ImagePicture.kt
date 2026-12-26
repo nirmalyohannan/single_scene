@@ -14,7 +14,7 @@ class ImagePicture(path: String) : Picture, AutoCloseable {
     override val codedWidth: Int
     override val codedHeight: Int
     override val rotation = imageRotation(path)
-    override val isRgb = true
+    override val storage = Storage.RGB
 
     init {
         val limit = IntArray(1)

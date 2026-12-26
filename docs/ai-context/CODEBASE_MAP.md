@@ -63,9 +63,13 @@
 | MCP server | `packages/scene_bridge/lib/src/mcp_server.dart` | `McpServer` |
 | AI tools | `packages/scene_bridge/lib/src/claude_provider.dart`, `packages/scene_bridge/lib/src/agy_provider.dart` | `ClaudeProvider`, `AgyProvider` |
 | Video decoding and colour conversion | `android/app/src/main/kotlin/com/example/single_scene/engine/VideoReader.kt` | `VideoReader` |
+| HDR and camera log to the frame's colours | `android/app/src/main/kotlin/com/example/single_scene/engine/Footage.kt`, `packages/scene_core/lib/src/grade.dart` | `Footage`, `FootageConverter`, `CameraLog` |
+| Decoded frames kept on the GPU | `android/app/src/main/kotlin/com/example/single_scene/engine/VideoCopy.kt`, `android/app/src/main/kotlin/com/example/single_scene/engine/HdrLabel.kt` | `VideoCopy`, `HdrLabel` |
+| Exact copy of an unchanged clip | `android/app/src/main/kotlin/com/example/single_scene/engine/OriginalCopy.kt`, `lib/engine/media_engine.dart` | `OriginalCopy`, `untouchedPart()` |
+| Warnings before an export loses quality | `lib/engine/media_engine.dart` | `exportLosses()` |
 | Drawing layers | `android/app/src/main/kotlin/com/example/single_scene/engine/Compositor.kt` | `Compositor`, `LayerLook` |
 | Encoding | `android/app/src/main/kotlin/com/example/single_scene/engine/MediaWriter.kt` | `MediaWriter` |
-| Which encoder and bit rate | `android/app/src/main/kotlin/com/example/single_scene/engine/EncoderChoice.kt` | `EncoderChoice` |
+| Which encoder, format and quality | `android/app/src/main/kotlin/com/example/single_scene/engine/EncoderChoice.kt` | `EncoderChoice` |
 | Scene passed from Dart | `android/app/src/main/kotlin/com/example/single_scene/engine/Scene.kt` | `Scene`, `SceneClip` |
 | Rendering a moment | `android/app/src/main/kotlin/com/example/single_scene/engine/SceneRenderer.kt` | `SceneRenderer` |
 | Live preview | `android/app/src/main/kotlin/com/example/single_scene/engine/PreviewPlayer.kt` | `PreviewPlayer` |

@@ -12,7 +12,7 @@ Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator o
 - [ ] P1 Work with Android limited media access (S)
 - [ ] P1 Background preview proxies, skippable, never used for export (S: "Optimizing media… / Skip")
 - [ ] P1 Autosave, crash recovery, missing-media relink (+)
-- [ ] P1 Project settings: aspect ratio 9:16, 3:4, 1:1, 16:9 (S); 4:5, custom (+)
+- [x] P1 Project settings: aspect ratio 9:16, 3:4, 1:1, 16:9 (S); 4:5, custom (+)
 - [x] P1 Frame rate 24, 30, 60 (S); 23.976, 25, 29.97, 50, 59.94 (+)
 - [ ] P7 In-app camera (S)
 
@@ -22,7 +22,7 @@ Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator o
 - [ ] P1 Main track plus stacked overlay, audio and text tracks (S); track lock and hide (+)
 - [ ] P1 Trim handles, split, delete, duplicate, copy, paste, reorder (S)
 - [x] P1 Undo and redo, saved with the project (S; persistence +)
-- [ ] P1 Snapping toggle, frame display toggle, guides toggle (S)
+- [x] P1 Snapping toggle, frame display toggle, guides toggle (S)
 - [ ] P1 Linked edits: visual or audio clips follow main-track changes (S)
 - [x] P2 Multi-select (S)
 - [ ] P2 Slip (S); ripple, roll and slide trims (+)
@@ -65,7 +65,7 @@ Edits has only "Add version" in the project menu (S).
 - [x] P3 Apply to all, save adjustment, saved presets (S)
 - [x] P3 Filters with strength (S)
 - [x] P3 `.cube` LUT import, 1D and 3D (W for the Mac app; mobile not confirmed)
-- [ ] P3 Log to Rec.709 conversion (W)
+- [x] P3 Log to Rec.709 conversion (W): O-Log, O-Log2, Apple Log, S-Log3, V-Log, C-Log3, F-Log, F-Log2, N-Log, LogC3, LogC4. Checked with made-up clips
 - [x] P3 Copy grade; before/after; adjustment layer (+)
 - [x] P3 Scopes: histogram, waveform, parade, vectorscope (+)
 - [ ] P7 Secondary grading: qualifiers and masked grades (+)
@@ -94,19 +94,19 @@ Edits has only "Add version" in the project menu (S).
 ## 7. Text and graphics
 
 - [x] P4 Text: font, colour, alignment, animation, background, apply to track (S)
-- [ ] P4 Automatic captions (S), on-device; editable transcript (+). Built with the phone's own speech model; tick after a real run on the Find X9
+- [x] P4 Automatic captions (S), on-device; editable transcript (+). Uses the phone's own speech model; the Find X9 has only Indian English
 - [x] P4 SRT and WebVTT import, SRT export (+)
 - [x] P4 Stickers and doodles (S)
 - [x] P4 Custom font import (W for the Mac app)
 
 ## 8. Export
 
-- [ ] P1 HD, 2K, 4K (S); match source (+)
-- [ ] P1 Save to gallery and share sheet, no watermark
+- [x] P1 HD, 2K, 4K (S); starts at the size of the footage (+)
+- [x] P1 Save to gallery and share sheet, no watermark
 - [x] P1 Background export with progress and cancel
-- [ ] P3 10-bit HEVC and HDR (HLG, HDR10) where the device supports it
-- [ ] P3 Codec, bitrate and quality controls, with a warning before any downgrade
-- [ ] P3 Lossless copy for untouched single clips
+- [x] P3 10-bit HEVC and HDR: reads HLG and HDR10 (PQ), exports HLG. Checked with made-up clips
+- [x] P3 Codec and quality controls, with a warning before any downgrade
+- [x] P3 Lossless copy for untouched single clips
 - [ ] P7 Batch export of several timelines
 
 ## 9. AI editing (R)

@@ -9,7 +9,7 @@ class Surface(override val codedWidth: Int, override val codedHeight: Int) : Pic
     override val yuvOffset = FloatArray(3)
     override val crop = floatArrayOf(0f, 0f, 1f, 1f)
     override val rotation = 0
-    override val isRgb = true
+    override val storage = Storage.RGB
     private val target = IntArray(1)
 
     init {

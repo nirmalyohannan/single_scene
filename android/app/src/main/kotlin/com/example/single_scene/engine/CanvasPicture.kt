@@ -28,7 +28,7 @@ abstract class CanvasPicture(
     final override val codedWidth: Int
     final override val codedHeight: Int
     override val rotation = 0
-    override val isRgb = true
+    override val storage = Storage.RGB
 
     /** Size as a part of the frame. */
     val across get() = width / UNITS * frameHeight / frameWidth

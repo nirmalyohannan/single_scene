@@ -148,6 +148,8 @@ class ToolHost {
             'width': m.width,
             'height': m.height,
             'hasAudio': m.hasAudio,
+            if (m.isHdr) 'hdr': true,
+            if (m.log != null) 'log': m.log!.name,
           },
       ],
       'timelines': [for (final t in p.timelines) _describeTimeline(p, t)],
@@ -162,6 +164,7 @@ class ToolHost {
       'width': t.width,
       'height': t.height,
       'frameRate': t.frameRate.toJson(),
+      if (t.hdr) 'hdr': true,
       'durationFrames': frames(t.duration),
       if (t.markers.isNotEmpty)
         'markers': [

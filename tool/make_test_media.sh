@@ -39,3 +39,20 @@ red() {
 red bt709 320x240
 red smpte170m 1280x960
 red bt2020nc 320x240
+# Four grey bars in 10 bits, as these video levels, with one kind of HDR stated.
+bars() {
+  [ -f "$1.mp4" ] || ffmpeg -v error -f lavfi -i "color=gray:s=640x480:r=30:d=1,format=yuv420p10le,geq=lum='if(lt(X,160),$3,if(lt(X,320),$4,if(lt(X,480),$5,$6)))':cb=512:cr=512" \
+    -c:v libx265 -crf 4 -preset fast -pix_fmt yuv420p10le -tag:v hvc1 \
+    -x265-params "log-level=error:colorprim=bt2020:transfer=$2:colormatrix=bt2020nc:range=limited" \
+    -color_primaries bt2020 -color_trc "$2" -colorspace bt2020nc -color_range tv "$1.mp4"
+}
+# 50, 75 and 100 % of HLG, and black.
+bars bars_hlg arib-std-b67 502 721 940 64
+# 100, 203 and 1000 nits in PQ, and black.
+bars bars_pq smpte2084 509 573 723 64
+# 18 % and 90 % grey in O-Log, and black.
+bars bars_olog bt709 493 685 64 64
+# Moving detail in 4K, like phone footage, with sound: to measure speed.
+[ -f uhd.mp4 ] || ffmpeg -v error -f lavfi -i "testsrc2=s=3840x2160:r=60:d=4" -f lavfi -i "sine=440:r=48000:d=4" \
+  -vf "noise=alls=8:allf=t,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv" -c:v hevc_videotoolbox -profile:v main10 -b:v 60M -tag:v hvc1 \
+  -color_primaries bt2020 -color_trc arib-std-b67 -colorspace bt2020nc -color_range tv -c:a aac uhd.mp4

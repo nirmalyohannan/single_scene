@@ -8,8 +8,12 @@ import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.view.Surface
 
-/** An OpenGL ES 3 context. Use it from one thread only. */
-class GlContext : AutoCloseable {
+/**
+ * An OpenGL ES 3 context. Use it from one thread only. With [hdr], its windows
+ * take 10 bits. They do not say which colours those are: the encoder is told, and
+ * a window that says HLG makes it use levels that few players expect.
+ */
+class GlContext(private val hdr: Boolean = false) : AutoCloseable {
     private val display: EGLDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
     private val config: EGLConfig
     private val context: EGLContext
@@ -18,12 +22,14 @@ class GlContext : AutoCloseable {
     init {
         val version = IntArray(2)
         check(EGL14.eglInitialize(display, version, 0, version, 1)) { eglError("initialize") }
+        val bits = if (hdr) 10 else 8
         val attributes = intArrayOf(
-            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8,
-            EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_RED_SIZE, bits, EGL14.EGL_GREEN_SIZE, bits, EGL14.EGL_BLUE_SIZE, bits,
+            EGL14.EGL_ALPHA_SIZE, if (hdr) 2 else 8,
             EGL14.EGL_RENDERABLE_TYPE, EGLExt.EGL_OPENGL_ES3_BIT_KHR,
             EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
-            EGL_RECORDABLE_ANDROID, 1,
+            // Phones offer 10 bits without this, and encoders still take them.
+            EGL_RECORDABLE_ANDROID, if (hdr) EGL_DONT_CARE else 1,
             EGL14.EGL_NONE,
         )
         val configs = arrayOfNulls<EGLConfig>(1)
@@ -45,9 +51,7 @@ class GlContext : AutoCloseable {
     }
 
     fun createWindow(surface: Surface): EGLSurface {
-        val window = EGL14.eglCreateWindowSurface(
-            display, config, surface, intArrayOf(EGL14.EGL_NONE), 0,
-        )
+        val window = EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
         check(window != EGL14.EGL_NO_SURFACE) { eglError("create window") }
         return window
     }
@@ -80,5 +84,6 @@ class GlContext : AutoCloseable {
 
     private companion object {
         const val EGL_RECORDABLE_ANDROID = 0x3142
+        const val EGL_DONT_CARE = -1
     }
 }

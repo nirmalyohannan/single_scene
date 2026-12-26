@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -14,6 +15,7 @@ class MediaFacts {
     required this.width,
     required this.height,
     required this.hasAudio,
+    this.isHdr = false,
   });
 
   final MediaKind kind;
@@ -21,6 +23,30 @@ class MediaFacts {
   final int width;
   final int height;
   final bool hasAudio;
+  final bool isHdr;
+}
+
+/// How much room an export takes. The bit rates are in EncoderChoice.kt.
+enum ExportQuality {
+  small('Smaller'),
+  high('High'),
+  best('Best');
+
+  const ExportQuality(this.label);
+  final String label;
+}
+
+class ExportSettings {
+  const ExportSettings({this.h264 = false, this.quality = ExportQuality.high});
+
+  /// Older devices play H.264, but it needs more room for the same quality.
+  final bool h264;
+  final ExportQuality quality;
+
+  Map<String, Object?> toMap() => {
+    'mime': h264 ? 'video/avc' : null,
+    'quality': quality.name,
+  };
 }
 
 class EncoderFacts {
@@ -77,6 +103,7 @@ class MediaEngine {
       width: map['width'] as int,
       height: map['height'] as int,
       hasAudio: map['hasAudio'] as bool,
+      isHdr: map['isHdr'] as bool? ?? false,
     );
   }
 
@@ -148,11 +175,12 @@ class MediaEngine {
     return (size[0], size[1]);
   }
 
-  /// A small copy of one frame of a file, as it was recorded.
-  Future<ScopePixels?> framePixels(String path, int ticks) async => _pixels(
+  /// A small copy of one frame of a file, in normal colours but ungraded.
+  Future<ScopePixels?> framePixels(MediaItem media, int ticks) async => _pixels(
     await _channel.invokeMapMethod<String, Object?>('framePixels', {
-      'path': path,
+      'path': media.path,
       'timeUs': ticksToMicros(ticks),
+      'footage': media.log?.name,
     }),
   );
 
@@ -183,12 +211,16 @@ class MediaEngine {
   Future<EncoderFacts?> encoderFor(
     int width,
     int height,
-    FrameRate rate,
-  ) async {
+    FrameRate rate, {
+    bool hdr = false,
+    ExportSettings settings = const ExportSettings(),
+  }) async {
     final map = await _channel.invokeMapMethod<String, Object?>('encoderFor', {
       'width': width,
       'height': height,
       'framesPerSecond': rate.num / rate.den,
+      'hdr': hdr,
+      'settings': settings.toMap(),
     });
     if (map == null) return null;
     return EncoderFacts(
@@ -197,10 +229,32 @@ class MediaEngine {
     );
   }
 
-  /// Saves a video to the gallery. Throws [PlatformException] with the code
-  /// "cancelled" after [cancelExport].
-  Future<void> export(Map<String, Object?> scene, String name) =>
-      _channel.invokeMethod('export', {'scene': scene, 'name': name});
+  /// Saves a video to the gallery and returns its address there. Throws
+  /// [PlatformException] with the code "cancelled" after [cancelExport].
+  Future<String> export(
+    Map<String, Object?> scene,
+    String name,
+    ExportSettings settings,
+  ) async => (await _channel.invokeMethod<String>('export', {
+    'scene': scene,
+    'name': name,
+    'settings': settings.toMap(),
+  }))!;
+
+  /// Whether [part] of a file can be copied without encoding it again.
+  Future<bool> canCopy(OriginalPart part) async =>
+      await _channel.invokeMethod<bool>('canCopy', part.toMap()) ?? false;
+
+  /// Like [export], but the picture and sound stay exactly as recorded.
+  Future<String> copyOriginal(OriginalPart part, String name) async =>
+      (await _channel.invokeMethod<String>('copyOriginal', {
+        ...part.toMap(),
+        'name': name,
+      }))!;
+
+  /// Offers a saved video to other apps.
+  Future<void> share(String address) =>
+      _channel.invokeMethod('share', {'address': address});
 
   /// Languages of the phone's own speech model. Empty if it has none.
   Future<List<String>> speechLanguages() async =>
@@ -224,6 +278,95 @@ class MediaEngine {
   Future<void> saveText(String text, String fileName) =>
       _channel.invokeMethod('saveText', {'text': text, 'name': fileName});
   Future<void> cancelExport() => _channel.invokeMethod('cancelExport');
+}
+
+/// A part of an original file, in ticks.
+class OriginalPart {
+  const OriginalPart(this.path, this.from, this.length);
+  final String path;
+  final int from;
+  final int length;
+
+  Map<String, Object?> toMap() => {
+    'path': path,
+    'fromUs': ticksToMicros(from),
+    'lengthUs': ticksToMicros(length),
+  };
+}
+
+/// The part of a file that a timeline shows, if it is one clip that nothing
+/// was done to except shortening it. Otherwise null.
+OriginalPart? untouchedPart(Project project, Timeline timeline) {
+  final used = [
+    for (final t in timeline.tracks)
+      if (t.clips.isNotEmpty) t,
+  ];
+  if (used.length != 1 || used.single.clips.length != 1) return null;
+  final track = used.single;
+  final clip = track.clips.single;
+  final media = project.mediaById(clip.mediaId);
+  // A clip that was only placed, compared without its place.
+  final plain = Clip(
+    id: clip.id,
+    mediaId: clip.mediaId,
+    start: 0,
+    duration: clip.duration,
+    sourceIn: clip.sourceIn,
+  );
+  final same =
+      media.kind == MediaKind.video &&
+      media.log == null &&
+      !track.hidden &&
+      !track.muted &&
+      jsonEncode(clip.toJson()) == jsonEncode(plain.toJson()) &&
+      // Another shape would show bars at the sides.
+      (media.width * timeline.height - media.height * timeline.width).abs() <=
+          media.width * timeline.height ~/ 100;
+  return same ? OriginalPart(media.path, clip.sourceIn, clip.duration) : null;
+}
+
+List<MediaItem> _shownVideos(Project project, Timeline timeline) => [
+  for (final t in timeline.tracks)
+    if (t.kind == TrackKind.video && !t.hidden)
+      for (final c in t.clips)
+        if (project.mediaById(c.mediaId) case final m
+            when m.kind == MediaKind.video)
+          m,
+];
+
+/// The lines of the most detailed video on a timeline, or 0.
+int sharpestLines(Project project, Timeline timeline) => _shownVideos(
+  project,
+  timeline,
+).fold(0, (side, m) => max(side, min(m.width, m.height)));
+
+/// The smallest of the [possible] sizes that keeps all detail of the footage,
+/// or else the largest.
+int keepingSize(Iterable<int> possible, int lines) {
+  final sizes = possible.toList()..sort();
+  return sizes.firstWhere((s) => s * 1.02 >= lines, orElse: () => sizes.last);
+}
+
+/// What an export would lose compared with the footage, in plain words.
+List<String> exportLosses(
+  Project project,
+  Timeline timeline,
+  int width,
+  int height,
+  ExportSettings settings,
+) {
+  final shown = _shownVideos(project, timeline);
+  final sharpest = sharpestLines(project, timeline);
+  return [
+    if (sharpest > min(width, height) * 1.02)
+      'Your footage has more detail than this size keeps '
+          '($sharpest instead of ${min(width, height)} lines).',
+    if (!timeline.hdr && shown.any((m) => m.isHdr))
+      'HDR footage is turned into normal colours. To keep it, turn on HDR '
+          'in the menu of the timeline.',
+    if (settings.quality == ExportQuality.small)
+      'Fine moving detail can suffer in a smaller file.',
+  ];
 }
 
 int ticksToMicros(int ticks) => ticks * 10 ~/ 7056;
@@ -254,6 +397,7 @@ Map<String, Object?> sceneOf(
       'reversed': c.reversed,
       'keepPitch': !c.pitchFollowsSpeed,
       'mediaDurationUs': ticksToMicros(media.duration),
+      if (media.log case final log?) 'footage': log.name,
       if (c.freezeAt case final at?) 'freezeUs': ticksToMicros(at),
       'props': {
         for (final MapEntry(:key, :value) in c.props.entries)
@@ -304,6 +448,7 @@ Map<String, Object?> sceneOf(
     'height': height ?? timeline.height,
     'frameRateNum': timeline.frameRate.num,
     'frameRateDen': timeline.frameRate.den,
+    'hdr': timeline.hdr,
     'videoTracks': [
       for (final track in timeline.tracks)
         if (track.kind == TrackKind.video && !track.hidden)

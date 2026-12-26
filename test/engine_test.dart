@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/scene_core.dart';
+import 'package:single_scene/editor/format_sheet.dart';
 import 'package:single_scene/engine/media_engine.dart';
 
 void main() {
@@ -77,6 +78,141 @@ void main() {
   test('only clips with sound are mixed', () {
     final audio = sceneOf(project, timeline())['audioClips'] as List;
     expect(audio.map((c) => (c as Map)['path']), ['/a', '/a']);
+  });
+
+  test('only an unchanged clip counts as untouched', () {
+    Timeline one(Clip clip, {bool muted = false, List<Clip> more = const []}) =>
+        Timeline(
+          id: 't',
+          name: 'T',
+          width: 1080,
+          height: 1920,
+          frameRate: const FrameRate(30),
+          tracks: [
+            Track(
+              id: 'v',
+              kind: TrackKind.video,
+              muted: muted,
+              clips: [clip, ...more],
+            ),
+            Track(id: 'a', kind: TrackKind.audio),
+          ],
+        );
+    const clip = Clip(id: 'c', mediaId: 'm', start: 0, duration: 1000);
+    Project with_({CameraLog? log, int width = 2160}) => Project(
+      id: 'p',
+      name: 'P',
+      media: [
+        MediaItem(
+          id: 'm',
+          kind: MediaKind.video,
+          path: '/a',
+          name: 'a',
+          duration: 100000,
+          width: width,
+          height: 3840,
+          log: log,
+        ),
+      ],
+      timelines: [one(clip)],
+    );
+    final part = untouchedPart(
+      with_(),
+      one(clip.copyWith(sourceIn: 7056, start: 50)),
+    );
+    expect(part, isNull, reason: 'a gap at the start is a change');
+    expect(
+      untouchedPart(with_(), one(clip.copyWith(sourceIn: 7056)))!.from,
+      7056,
+    );
+    expect(untouchedPart(with_(), one(clip)), isNotNull);
+    for (final (why, project, timeline) in [
+      ('muted', with_(), one(clip, muted: true)),
+      ('log', with_(log: CameraLog.oLog), one(clip)),
+      ('other shape', with_(width: 3840), one(clip)),
+      ('mirrored', with_(), one(clip.copyWith(flipX: true))),
+      (
+        'two clips',
+        with_(),
+        one(clip, more: [clip.copyWith(id: 'd', start: 1000)]),
+      ),
+      (
+        'quieter',
+        with_(),
+        one(clip.copyWith(props: {ClipProp.volume: const Animated(0.5)})),
+      ),
+    ]) {
+      expect(untouchedPart(project, timeline), isNull, reason: why);
+    }
+  });
+
+  test('says what an export would lose', () {
+    final t = timeline();
+    Project with_({bool hdr = false}) => Project(
+      id: 'p',
+      name: 'P',
+      media: [
+        for (final id in ['loud', 'silent'])
+          MediaItem(
+            id: id,
+            kind: MediaKind.video,
+            path: id,
+            name: id,
+            duration: 100 * ticksPerSecond,
+            width: 2160,
+            height: 3840,
+            isHdr: hdr,
+          ),
+      ],
+      timelines: [t],
+    );
+    const high = ExportSettings();
+    expect(exportLosses(with_(), t, 2160, 3840, high), isEmpty);
+    expect(exportLosses(with_(), t, 1080, 1920, high).single, contains('2160'));
+    expect(
+      exportLosses(with_(hdr: true), t, 2160, 3840, high).single,
+      contains('HDR'),
+    );
+    expect(
+      exportLosses(with_(hdr: true), t.copyWith(hdr: true), 2160, 3840, high),
+      isEmpty,
+    );
+    expect(
+      exportLosses(
+        with_(),
+        t,
+        2160,
+        3840,
+        const ExportSettings(quality: ExportQuality.small),
+      ),
+      hasLength(1),
+    );
+  });
+
+  test('an export starts at the size of the footage', () {
+    expect(keepingSize([2160, 1080, 1440], 2160), 2160);
+    expect(keepingSize([1080, 1440, 2160], 1088), 1080);
+    expect(keepingSize([1080, 1440, 2160], 1200), 1440);
+    expect(keepingSize([1080], 2160), 1080, reason: 'nothing larger');
+    expect(keepingSize([1080, 1440], 0), 1080, reason: 'only photos or text');
+  });
+
+  test('log and HDR reach the engine', () {
+    final logged = project.copyWith(
+      media: [for (final m in project.media) m.withLog(CameraLog.oLog)],
+    );
+    final scene = sceneOf(logged, timeline().copyWith(hdr: true));
+    expect(scene['hdr'], isTrue);
+    final clips = (scene['videoTracks']! as List).single as List;
+    expect(clips.map((c) => (c as Map)['footage']), everyElement('oLog'));
+  });
+
+  test('reads sizes people write', () {
+    expect(parseSize('1920 x 1080'), (1920, 1080));
+    expect(parseSize('1081×1351 px'), (1080, 1350));
+    expect(parseSize('1920'), isNull);
+    expect(parseSize('10 × 20'), isNull);
+    expect(parseSize('9000 × 1000'), isNull);
   });
 
   test('sizes keep their shape and stay even', () {

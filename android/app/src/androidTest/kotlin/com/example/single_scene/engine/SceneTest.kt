@@ -945,7 +945,12 @@ class SceneTest {
         val plain = TextStyle("Hello", bold = false)
         val own = plain.copy(fontPath = font.path)
         assertTrue(abs(width(plain) - width(own)) > 10)
-        assertEquals(width(plain.copy(family = "cursive")), width(own), 0.5f)
+        // The phone's own families may be other files: the owner can change them.
+        val paint = android.text.TextPaint().apply {
+            typeface = android.graphics.Typeface.createFromFile(font)
+            textSize = plain.size * TextLayout.UNITS
+        }
+        assertEquals(paint.measureText("Hello") + 0.7f * paint.textSize, width(own), 2f)
         val broken = File(files, "text.txt").apply { writeText("This is not a font") }
         assertThrows(Exception::class.java) { TextLayout.fontOf(broken.path) }
     }

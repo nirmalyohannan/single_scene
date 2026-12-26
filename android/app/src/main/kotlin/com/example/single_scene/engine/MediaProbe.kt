@@ -12,6 +12,7 @@ data class MediaFacts(
     val width: Int,
     val height: Int,
     val hasAudio: Boolean,
+    val isHdr: Boolean = false,
 ) {
     fun toMap() = mapOf(
         "kind" to kind,
@@ -19,6 +20,7 @@ data class MediaFacts(
         "width" to width,
         "height" to height,
         "hasAudio" to hasAudio,
+        "isHdr" to isHdr,
     )
 }
 
@@ -68,6 +70,8 @@ private fun probeTracks(path: String): MediaFacts? {
             width = if (sideways) height else width,
             height = if (sideways) width else height,
             hasAudio = audio != null,
+            isHdr = video?.getInteger(MediaFormat.KEY_COLOR_TRANSFER, 0) in
+                setOf(MediaFormat.COLOR_TRANSFER_HLG, MediaFormat.COLOR_TRANSFER_ST2084),
         )
     } catch (_: java.io.IOException) {
         return null
