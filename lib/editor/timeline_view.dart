@@ -8,6 +8,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:scene_core/scene_core.dart';
 
+import '../theme.dart';
 import 'editor_controller.dart';
 import 'marker_dialog.dart';
 import 'timeline_math.dart';
@@ -16,8 +17,11 @@ import 'waveform_painter.dart';
 
 /// Tracks that slide under a playhead fixed in the middle.
 class TimelineView extends StatefulWidget {
-  const TimelineView({super.key, required this.controller});
+  const TimelineView({super.key, required this.controller, this.strip = false});
   final EditorController controller;
+
+  /// Shows the main track alone, only to move through it.
+  final bool strip;
 
   @override
   State<TimelineView> createState() => _TimelineViewState();
@@ -32,11 +36,10 @@ class _TimelineViewState extends State<TimelineView>
     vsync: this,
   )..addListener(() => _c.seek(_fling.value.round()));
 
-  /// Pixels per second.
-  double _zoom = 60;
   double _startZoom = 60;
 
   EditorController get _c => widget.controller;
+  double get _zoom => _c.zoom.value;
   double get _ticksPerPixel => ticksPerSecond / _zoom;
 
   @override
@@ -47,9 +50,9 @@ class _TimelineViewState extends State<TimelineView>
 
   void _onScale(ScaleUpdateDetails d) {
     if (d.pointerCount > 1) {
-      setState(
-        () =>
-            _zoom = (_startZoom * d.horizontalScale).clamp(_minZoom, _maxZoom),
+      _c.zoom.value = (_startZoom * d.horizontalScale).clamp(
+        _minZoom,
+        _maxZoom,
       );
     } else {
       _c.seek(
@@ -80,7 +83,7 @@ class _TimelineViewState extends State<TimelineView>
       final middle = constraints.maxWidth / 2;
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => _c.select(null),
+        onTap: widget.strip ? null : () => _c.select(null),
         onScaleStart: (_) {
           _fling.stop();
           _startZoom = _zoom;
@@ -88,11 +91,36 @@ class _TimelineViewState extends State<TimelineView>
         onScaleUpdate: _onScale,
         onScaleEnd: _onScaleEnd,
         child: ListenableBuilder(
-          listenable: Listenable.merge([_c, _c.position]),
+          listenable: Listenable.merge([_c, _c.position, _c.zoom]),
           builder: (context, _) {
             final timeline = _c.timeline;
             double x(int ticks) =>
                 middle + (ticks - _c.position.value) / _ticksPerPixel;
+            final playhead = Positioned(
+              left: middle - 1,
+              top: widget.strip ? 0 : 18,
+              bottom: 0,
+              child: IgnorePointer(
+                child: Container(width: 2, color: Colors.white),
+              ),
+            );
+            if (widget.strip) {
+              return Stack(
+                children: [
+                  IgnorePointer(
+                    child: _TrackRow(
+                      controller: _c,
+                      track: _c.mainTrack,
+                      x: x,
+                      ticksPerPixel: _ticksPerPixel,
+                      width: constraints.maxWidth,
+                      plain: true,
+                    ),
+                  ),
+                  playhead,
+                ],
+              );
+            }
             return Stack(
               children: [
                 Column(
@@ -154,14 +182,7 @@ class _TimelineViewState extends State<TimelineView>
                         ),
                       ),
                     ),
-                Positioned(
-                  left: middle - 1,
-                  top: 18,
-                  bottom: 0,
-                  child: IgnorePointer(
-                    child: Container(width: 2, color: Colors.white),
-                  ),
-                ),
+                playhead,
               ],
             );
           },
@@ -178,8 +199,11 @@ class _TrackRow extends StatelessWidget {
     required this.x,
     required this.ticksPerPixel,
     required this.width,
+    this.plain = false,
   });
 
+  /// Without buttons.
+  final bool plain;
   final EditorController controller;
   final Track track;
   final double Function(int ticks) x;
@@ -204,7 +228,7 @@ class _TrackRow extends StatelessWidget {
               ticksPerPixel: ticksPerPixel,
               viewWidth: width,
             ),
-        if (track.kind == TrackKind.video && !track.locked)
+        if (track.kind == TrackKind.video && !track.locked && !plain)
           for (var i = 1; i < track.clips.length; i++)
             if (track.clips[i - 1].end == track.clips[i].start &&
                 x(track.clips[i].start) > 0 &&
@@ -214,12 +238,13 @@ class _TrackRow extends StatelessWidget {
                 top: 14,
                 child: _CutButton(controller: controller, clip: track.clips[i]),
               ),
-        Positioned(
-          left: 0,
-          top: 0,
-          bottom: 0,
-          child: _TrackMenu(controller: controller, track: track),
-        ),
+        if (!plain)
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            child: _TrackMenu(controller: controller, track: track),
+          ),
       ],
     ),
   );
@@ -486,7 +511,7 @@ class _ClipBoxState extends State<_ClipBox> {
                   borderRadius: BorderRadius.circular(6),
                   child: ColoredBox(
                     color: widget.track.kind == TrackKind.audio
-                        ? const Color(0xFF7A3E9D)
+                        ? SceneColors.sound
                         : colors.surfaceContainerHighest,
                     child: widget.track.kind == TrackKind.audio
                         ? CustomPaint(
@@ -549,7 +574,7 @@ class _ClipBoxState extends State<_ClipBox> {
                     child: Container(
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: colors.primary.withValues(alpha: 0.35),
+                        color: Colors.black54,
                         border: Border.all(color: colors.primary, width: 2),
                         borderRadius: BorderRadius.circular(6),
                       ),
@@ -673,10 +698,10 @@ class _Filmstrip extends StatelessWidget {
       final words = clip.text?.text.replaceAll('\n', ' ');
       return ColoredBox(
         color: media.kind == MediaKind.timeline
-            ? const Color(0xFF3F6B45)
+            ? SceneColors.nested
             : words == null
-            ? const Color(0xFF2B5D7E)
-            : const Color(0xFF8A5A1C),
+            ? SceneColors.drawing
+            : SceneColors.text,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           child: Text(

@@ -6,7 +6,10 @@ import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 /** Draws any moment of a scene. Preview and export share it. */
-class SceneRenderer(private var scene: Scene, val compositor: Compositor) : AutoCloseable {
+class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoCloseable {
+    var compositor = compositor
+        private set
+
     /** By clip id, so an edited clip keeps its decoder. */
     private val open = LinkedHashMap<String, Pair<Any, Picture>>()
 
@@ -24,6 +27,16 @@ class SceneRenderer(private var scene: Scene, val compositor: Compositor) : Auto
     /** Switches to an edited scene of the same size. */
     fun update(next: Scene) {
         scene = next
+    }
+
+    /** Switches to a scene of another size, and what draws it. Videos stay open. */
+    fun resize(next: Scene, with: Compositor) {
+        scene = next
+        compositor = with
+        // These are drawn for one size.
+        open.entries.removeAll { (_, value) ->
+            (value.second is CanvasPicture).also { if (it) close(value.second) }
+        }
     }
 
     /** Leaves the finished frame in the compositor. */

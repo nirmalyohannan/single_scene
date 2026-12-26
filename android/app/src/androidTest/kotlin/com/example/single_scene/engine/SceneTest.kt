@@ -673,6 +673,53 @@ class SceneTest {
     }
 
     @Test
+    fun thumbnailsShowTheRightMoment() {
+        // Frame n has the brightness 20 + 3n, and every 30th is a key frame.
+        fun brightness(timeUs: Long, reachUs: Long): Int {
+            val jpeg = thumbnailOf(clip("counter.mp4"), timeUs, 96, reachUs)!!
+            val picture = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
+            return Color.green(picture.getPixel(picture.width / 2, picture.height / 2))
+        }
+        val exact = brightness(500_000, 200_000)
+        assertTrue("$exact", exact in 47..67)
+        val near = brightness(900_000, 500_000)
+        assertTrue("$near", near in 100..120)
+    }
+
+    @Test
+    fun previewGoesOnPlayingAtAnotherSize() {
+        val textures = listOf(320 to 240, 1280 to 960).map { (w, h) ->
+            SurfaceTexture(false).apply { setDefaultBufferSize(w, h) }
+        }
+        val surfaces = textures.map(::Surface)
+        val events = LinkedBlockingQueue<Any>()
+        val player = PreviewPlayer(
+            surfaces[0], 320, 240, onPosition = { time, on -> events.add(time to on) }, onError = events::add,
+        )
+        try {
+            player.setScene(scene(listOf(SceneClip(image(), 0, 3_000_000, isImage = true))), 0)
+            player.play()
+            Thread.sleep(400)
+            player.resize(surfaces[1], 1280, 960)
+            val pixels = LinkedBlockingQueue<Any>()
+            player.scopePixels { pixels.add(it ?: "none") }
+            assertTrue(pixels.poll(5, TimeUnit.SECONDS) is Map<*, *>)
+            Thread.sleep(400)
+            player.pause()
+            Thread.sleep(200)
+            val seen = events.map { it as Pair<*, *> }
+            assertTrue("starts once", seen.dropWhile { it.second == false }.dropLast(1).all { it.second == true })
+            val times = seen.map { it.first as Long }
+            assertEquals(times.sorted(), times)
+            assertTrue("$times", times.last() > 500_000)
+        } finally {
+            player.close()
+            surfaces.forEach(Surface::release)
+            textures.forEach(SurfaceTexture::release)
+        }
+    }
+
+    @Test
     fun showsAndPlaysNestedTimelines() {
         val inner = Scene(
             640, 480, 25, 1,

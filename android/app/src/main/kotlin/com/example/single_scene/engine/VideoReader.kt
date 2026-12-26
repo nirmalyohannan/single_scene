@@ -400,7 +400,9 @@ class VideoReader(private val path: String) : Picture, AutoCloseable {
     }
 
     private fun stop() {
-        codec.stop()
+        // A decoder that failed cannot be stopped, only released. Its own error is
+        // reported where it happened.
+        runCatching { codec.stop() }
         codec.release()
         direct?.close()
         extractor.release()

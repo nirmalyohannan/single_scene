@@ -153,6 +153,12 @@ class MediaEngine {
   Future<int> openPreview(int width, int height) async => (await _channel
       .invokeMethod<int>('openPreview', {'width': width, 'height': height}))!;
 
+  /// Changes the size of the open preview. It goes on playing.
+  Future<void> resizePreview(int width, int height) => _channel.invokeMethod(
+    'resizePreview',
+    {'width': width, 'height': height},
+  );
+
   Future<void> closePreview() => _channel.invokeMethod('closePreview');
 
   /// Shows [scene] at [ticks], or goes on playing it.

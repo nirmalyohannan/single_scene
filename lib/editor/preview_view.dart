@@ -11,8 +11,25 @@ import 'placement.dart';
 
 /// The picture, with the selected clip movable by touch.
 class PreviewView extends StatefulWidget {
-  const PreviewView({super.key, required this.controller});
+  const PreviewView({
+    super.key,
+    required this.controller,
+    required this.large,
+    required this.onLarge,
+    required this.onDrag,
+    required this.onDragEnd,
+  });
   final EditorController controller;
+
+  /// Whether the picture fills the screen. It is only watched then.
+  final bool large;
+  final VoidCallback onLarge;
+
+  /// Up and down over a picture without a selected clip.
+  final ValueChanged<double> onDrag;
+
+  /// Gets the speed in pixels per second.
+  final ValueChanged<double> onDragEnd;
 
   @override
   State<PreviewView> createState() => _PreviewViewState();
@@ -29,7 +46,9 @@ class _PreviewViewState extends State<PreviewView> {
   /// The selected clip, if it is a picture at the playhead that can be edited.
   Clip? get _target {
     final selected = _c.selected;
-    if (selected == null || _c.shown != _c.timeline) return null;
+    if (selected == null || _c.shown != _c.timeline || widget.large) {
+      return null;
+    }
     final (track, clip) = selected;
     final at = _c.position.value;
     final visible = at >= clip.start && at <= clip.end && !track.hidden;
@@ -92,8 +111,9 @@ class _PreviewViewState extends State<PreviewView> {
 
   void _update(ScaleUpdateDetails d, Size view) {
     final group = _group;
+    if (group == null) return widget.onDrag(d.focalPointDelta.dy);
     final clip = _target;
-    if (group == null || clip == null) return;
+    if (clip == null) return;
     final moved = d.localFocalPoint - _fromPoint;
     if (_movesMask(clip)) return _updateMask(clip, d, moved, view, group);
     final degrees = _from[ClipProp.rotation]! + d.rotation * 180 / pi;
@@ -142,11 +162,11 @@ class _PreviewViewState extends State<PreviewView> {
   Widget build(BuildContext context) {
     final timeline = _c.shown;
     final texture = _c.textureId;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Center(
-        child: AspectRatio(
-          aspectRatio: timeline.width / timeline.height,
+    return Center(
+      child: AspectRatio(
+        aspectRatio: timeline.width / timeline.height,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
           child: timeline.duration == 0
               ? ColoredBox(
                   color: Colors.black,
@@ -173,7 +193,11 @@ class _PreviewViewState extends State<PreviewView> {
                     onScaleStart: _start,
                     onScaleUpdate: (d) => _update(d, box.biggest),
                     onScaleEnd: (d) {
-                      if (d.pointerCount == 0) _group = null;
+                      if (d.pointerCount > 0) return;
+                      if (_group == null) {
+                        widget.onDragEnd(d.velocity.pixelsPerSecond.dy);
+                      }
+                      _group = null;
                     },
                     child: Stack(
                       fit: StackFit.expand,
@@ -249,11 +273,22 @@ class _PreviewViewState extends State<PreviewView> {
                                         placed.corners(box.biggest),
                                         true,
                                       )),
-                                Theme.of(context).colorScheme.primary,
                               ),
                             );
                           },
                         ),
+                        if (!widget.large && _c.sketch.value == null)
+                          Align(
+                            alignment: Alignment.bottomCenter,
+                            child: IconButton(
+                              tooltip: 'Large picture',
+                              onPressed: widget.onLarge,
+                              icon: const Icon(
+                                Icons.keyboard_arrow_down,
+                                shadows: [Shadow(blurRadius: 6)],
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -299,20 +334,26 @@ class SketchPainter extends CustomPainter {
 }
 
 class _Outline extends CustomPainter {
-  _Outline(this.edge, this.color);
+  _Outline(this.edge);
   final Path edge;
-  final Color color;
 
   @override
-  void paint(Canvas canvas, Size size) => canvas
-    ..clipRect(Offset.zero & size)
-    ..drawPath(
-      edge,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5,
-    );
+  void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size);
+    // Dark sides keep it visible on white.
+    for (final (color, width) in const [
+      (Colors.black54, 3.5),
+      (Colors.white, 1.5),
+    ]) {
+      canvas.drawPath(
+        edge,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = width,
+      );
+    }
+  }
 
   @override
   bool shouldRepaint(_Outline old) => true;

@@ -32,8 +32,6 @@ class EditorController extends ChangeNotifier {
     ];
   }
 
-  static const _previewShortSide = 540;
-
   final Editor editor;
   final ProjectStore _store;
   final MediaEngine _engine;
@@ -183,7 +181,7 @@ class EditorController extends ChangeNotifier {
   Future<void> _updatePreview() async {
     if (!_active || _disposed) return;
     final shown = this.shown;
-    final size = scaledSize(shown, _previewShortSide);
+    final size = _sizeOf(shown);
     if (size != _previewSize) {
       _previewSize = size;
       final id = await _engine.openPreview(size.$1, size.$2);
@@ -201,6 +199,23 @@ class EditorController extends ChangeNotifier {
     if (recording) scene['audioClips'] = const <Object?>[];
     await _engine.setScene(scene, position.value);
   }
+
+  /// Enough for the picture between the bars, or for the whole screen.
+  (int, int) _sizeOf(Timeline t) =>
+      scaledSize(t, _large ? min(1080, min(t.width, t.height)) : 540);
+  var _large = false;
+
+  /// Draws the preview sharp enough for the whole screen.
+  Future<void> showLarge(bool large) async {
+    if (large == _large) return;
+    _large = large;
+    if (textureId == null) return;
+    final size = _previewSize = _sizeOf(shown);
+    await _engine.resizePreview(size.$1, size.$2);
+  }
+
+  /// Pixels per second on the timeline.
+  final zoom = ValueNotifier(60.0);
 
   /// The timeline in the preview: the open one, unless another is compared.
   Timeline get shown =>
@@ -1762,6 +1777,7 @@ class EditorController extends ChangeNotifier {
     unawaited(flush().then((_) => _saveHistory()));
     unawaited(_messages.close());
     position.dispose();
+    zoom.dispose();
     scope.dispose();
     sketch.dispose();
     super.dispose();

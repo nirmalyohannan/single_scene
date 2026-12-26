@@ -13,7 +13,9 @@ import 'clip_panel.dart';
 import 'draw_panel.dart';
 import '../audio/audio_source.dart';
 import '../audio/find_sound_page.dart';
+import '../theme.dart';
 import 'editor_controller.dart';
+import 'editor_layout.dart';
 import 'export_sheet.dart';
 import 'format_sheet.dart';
 import 'preview_view.dart';
@@ -43,10 +45,23 @@ class EditorPage extends StatefulWidget {
   State<EditorPage> createState() => _EditorPageState();
 }
 
-class _EditorPageState extends State<EditorPage> {
+class _EditorPageState extends State<EditorPage>
+    with SingleTickerProviderStateMixin {
   late final EditorController _c;
   late final AppLifecycleListener _lifecycle;
   var _exporting = false;
+
+  /// 1 when the picture fills the screen.
+  late final AnimationController _large =
+      AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 320),
+      )..addStatusListener((status) {
+        // Not during the animation, where it would cost frames. Its status is
+        // "completed" at both ends.
+        if (!status.isAnimating) unawaited(_c.showLarge(_large.value == 1));
+        setState(() {});
+      });
   _Panel? _panel;
   late final StreamSubscription<String> _messages;
 
@@ -76,10 +91,27 @@ class _EditorPageState extends State<EditorPage> {
 
   @override
   void dispose() {
+    _large.dispose();
     _lifecycle.dispose();
     unawaited(_messages.cancel());
     widget.ai.release(_c);
     super.dispose();
+  }
+
+  bool get _mayGrow => _c.timeline.duration > 0 && _c.sketch.value == null;
+
+  void _setLarge(bool on) {
+    if (on && !_mayGrow) return;
+    unawaited(_large.animateTo(on ? 1 : 0, curve: Curves.easeOutCubic));
+  }
+
+  void _drag(double down) {
+    if (_mayGrow) _large.value += down / 280;
+  }
+
+  void _dragEnd(double speed) {
+    if (_large.value == 0 || _large.value == 1) return;
+    _setLarge(speed.abs() > 300 ? speed > 0 : _large.value > 0.5);
   }
 
   Future<void> _export() async {
@@ -106,57 +138,114 @@ class _EditorPageState extends State<EditorPage> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _c,
-    builder: (context, _) => Scaffold(
-      appBar: AppBar(
-        title: Text(_c.project.name),
-        actions: [
-          IconButton(
-            tooltip: 'AI chat',
-            onPressed: () => Navigator.push(
+    builder: (context, _) => PopScope(
+      canPop: _large.value == 0,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _setLarge(false);
+      },
+      child: Scaffold(
+        body: EditorLayout(
+          large: _large,
+          header: _Header(
+            large: _large,
+            title: _c.project.name,
+            onChat: () => Navigator.push(
               context,
               MaterialPageRoute<void>(
                 builder: (_) => ChatPage(session: widget.ai, controller: _c),
               ),
             ),
-            icon: const Icon(Icons.auto_awesome_outlined),
+            onExport: _c.timeline.duration == 0 ? null : _export,
           ),
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: FilledButton(
-              onPressed: _c.timeline.duration == 0 ? null : _export,
-              child: const Text('Export'),
+          tabs: _TimelineTabs(controller: _c),
+          preview: PreviewView(
+            controller: _c,
+            large: _large.value > 0,
+            onLarge: () => _setLarge(true),
+            onDrag: _drag,
+            onDragEnd: _dragEnd,
+          ),
+          controls: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onVerticalDragUpdate: (d) => _drag(d.delta.dy),
+            onVerticalDragEnd: (d) => _dragEnd(d.velocity.pixelsPerSecond.dy),
+            child: _Transport(
+              controller: _c,
+              large: _large,
+              onEdit: () => _setLarge(false),
             ),
           ),
-        ],
-      ),
-      body: Column(
-        children: [
-          _TimelineTabs(controller: _c),
-          Expanded(flex: 5, child: PreviewView(controller: _c)),
-          _Transport(controller: _c),
-          Expanded(
-            flex: 4,
-            child: _c.sketch.value != null
-                ? DrawPanel(controller: _c)
-                : switch (_c.selected == null ? null : _panel) {
-                    _Panel.adjust => ClipPanel(controller: _c),
-                    _Panel.grade => GradePanel(controller: _c),
-                    _Panel.text => TextPanel(controller: _c),
-                    null => TimelineView(controller: _c),
-                  },
-          ),
-          if (_c.sketch.value == null)
-            SafeArea(
-              top: false,
-              child: _Tools(
-                controller: _c,
-                panel: _panel,
-                onPanel: (panel) => setState(() => _panel = panel),
-              ),
-            ),
-        ],
+          panel: _c.sketch.value != null
+              ? DrawPanel(controller: _c)
+              : switch (_c.selected == null ? null : _panel) {
+                  _Panel.adjust => ClipPanel(controller: _c),
+                  _Panel.grade => GradePanel(controller: _c),
+                  _Panel.text => TextPanel(controller: _c),
+                  null => TimelineView(controller: _c),
+                },
+          tools: _c.sketch.value != null
+              ? null
+              : SafeArea(
+                  top: false,
+                  child: _Tools(
+                    controller: _c,
+                    panel: _panel,
+                    onPanel: (panel) => setState(() => _panel = panel),
+                  ),
+                ),
+          strip: TimelineView(controller: _c, strip: true),
+        ),
       ),
     ),
+  );
+}
+
+/// Only the export button stays over a large picture.
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.large,
+    required this.title,
+    required this.onChat,
+    required this.onExport,
+  });
+  final Animation<double> large;
+  final String title;
+  final VoidCallback onChat;
+  final VoidCallback? onExport;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: AnimatedBuilder(
+          animation: large,
+          builder: (_, child) =>
+              FadedPart(opacity: 1 - large.value * 2, child: child!),
+          child: Row(
+            children: [
+              const BackButton(),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              IconButton(
+                tooltip: 'AI chat',
+                onPressed: onChat,
+                icon: const Icon(Icons.auto_awesome_outlined),
+              ),
+            ],
+          ),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: FilledButton(onPressed: onExport, child: const Text('Export')),
+      ),
+    ],
   );
 }
 
@@ -291,8 +380,16 @@ class _TimelineTabs extends StatelessWidget {
 }
 
 class _Transport extends StatelessWidget {
-  const _Transport({required this.controller});
+  const _Transport({
+    required this.controller,
+    required this.large,
+    required this.onEdit,
+  });
   final EditorController controller;
+  final Animation<double> large;
+
+  /// Goes back from a large picture.
+  final VoidCallback onEdit;
 
   String _format(int ticks) {
     if (controller.showsFrames) {
@@ -304,52 +401,106 @@ class _Transport extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      IconButton(
-        tooltip: controller.playing ? 'Pause' : 'Play',
-        onPressed: controller.timeline.duration == 0
-            ? null
-            : controller.togglePlay,
-        icon: Icon(controller.playing ? Icons.pause : Icons.play_arrow),
-      ),
-      Expanded(
-        child: ValueListenableBuilder(
-          valueListenable: controller.position,
-          builder: (_, ticks, _) => Text(
-            '${_format(ticks)} / ${_format(controller.timeline.duration)}',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: large,
+    builder: (context, _) {
+      final t = large.value;
+      Widget usual(Widget child) => FadedPart(opacity: 1 - t * 2, child: child);
+      return DecoratedBox(
+        // White buttons would be lost on a bright picture.
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.transparent,
+              Colors.black.withValues(alpha: 0.6 * t),
+            ],
           ),
         ),
-      ),
-      IconButton(
-        tooltip: controller.linked
-            ? 'Other tracks follow the main track'
-            : 'Other tracks stay in place',
-        onPressed: controller.toggleLinked,
-        isSelected: controller.linked,
-        icon: Icon(controller.linked ? Icons.link : Icons.link_off),
-      ),
-      IconButton(
-        tooltip: controller.snapping ? 'Snapping on' : 'Snapping off',
-        onPressed: controller.toggleSnapping,
-        isSelected: controller.snapping,
-        icon: const Icon(Icons.align_horizontal_center),
-      ),
-      IconButton(
-        tooltip: 'Undo',
-        onPressed: controller.editor.canUndo ? controller.undo : null,
-        icon: const Icon(Icons.undo),
-      ),
-      IconButton(
-        tooltip: 'Redo',
-        onPressed: controller.editor.canRedo ? controller.redo : null,
-        icon: const Icon(Icons.redo),
-      ),
-    ],
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Row(
+              children: [
+                IconButton(
+                  tooltip: controller.playing ? 'Pause' : 'Play',
+                  onPressed: controller.timeline.duration == 0
+                      ? null
+                      : controller.togglePlay,
+                  icon: Icon(
+                    controller.playing ? Icons.pause : Icons.play_arrow,
+                  ),
+                ),
+                Expanded(
+                  child: usual(
+                    ValueListenableBuilder(
+                      valueListenable: controller.position,
+                      builder: (_, ticks, _) => Text(
+                        '${_format(ticks)} / '
+                        '${_format(controller.timeline.duration)}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                usual(
+                  IconButton(
+                    tooltip: controller.linked
+                        ? 'Other tracks follow the main track'
+                        : 'Other tracks stay in place',
+                    onPressed: controller.toggleLinked,
+                    isSelected: controller.linked,
+                    icon: Icon(controller.linked ? Icons.link : Icons.link_off),
+                  ),
+                ),
+                usual(
+                  IconButton(
+                    tooltip: controller.snapping
+                        ? 'Snapping on'
+                        : 'Snapping off',
+                    onPressed: controller.toggleSnapping,
+                    isSelected: controller.snapping,
+                    icon: Icon(
+                      Icons.align_horizontal_center,
+                      color: controller.snapping ? null : SceneColors.muted,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Undo',
+                  onPressed: controller.editor.canUndo ? controller.undo : null,
+                  icon: const Icon(Icons.undo),
+                ),
+                IconButton(
+                  tooltip: 'Redo',
+                  onPressed: controller.editor.canRedo ? controller.redo : null,
+                  icon: const Icon(Icons.redo),
+                ),
+              ],
+            ),
+            if (t > 0)
+              FadedPart(
+                opacity: t * 2 - 1,
+                child: TextButton(
+                  onPressed: onEdit,
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                  child: const Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.keyboard_arrow_up, size: 20),
+                      Text('Edit', style: TextStyle(height: 1)),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    },
   );
 }
 
@@ -631,7 +782,13 @@ class _Tool extends StatelessWidget {
         children: [
           Icon(icon),
           const SizedBox(height: 4),
-          Text(label, style: const TextStyle(fontSize: 11)),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              color: onTap == null ? null : SceneColors.muted,
+            ),
+          ),
         ],
       ),
     ),

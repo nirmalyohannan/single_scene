@@ -6,8 +6,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -36,11 +34,11 @@ import com.example.single_scene.engine.Waveform
 import com.example.single_scene.engine.contactSheetOf
 import com.example.single_scene.engine.probeMedia
 import com.example.single_scene.engine.stillsOf
+import com.example.single_scene.engine.thumbnailOf
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.view.TextureRegistry
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
@@ -54,6 +52,7 @@ class EngineChannel(
     private val channel = MethodChannel(messenger, "single_scene/engine")
     private val main = Handler(Looper.getMainLooper())
     private val files = Executors.newFixedThreadPool(2)
+    private val thumbnails = Executors.newSingleThreadExecutor()
     private val exports = Executors.newSingleThreadExecutor()
     private val waveforms = Executors.newSingleThreadExecutor()
     private val voice = VoiceRecorder(context)
@@ -72,8 +71,8 @@ class EngineChannel(
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "probe" -> background(files, result) { probeMedia(call.argument<String>("path")!!)?.toMap() }
-            "thumbnail" -> background(files, result) {
-                thumbnail(
+            "thumbnail" -> background(thumbnails, result) {
+                thumbnailOf(
                     call.argument<String>("path")!!,
                     call.argument<Number>("timeUs")!!.toLong(),
                     call.argument<Int>("height")!!,
@@ -120,6 +119,15 @@ class EngineChannel(
             "openPreview" -> result.success(
                 openPreview(call.argument<Int>("width")!!, call.argument<Int>("height")!!),
             )
+            "resizePreview" -> {
+                val width = call.argument<Int>("width")!!
+                val height = call.argument<Int>("height")!!
+                producer?.let {
+                    it.setSize(width, height)
+                    preview?.resize(it.surface, width, height)
+                }
+                result.success(null)
+            }
             "setScene" -> {
                 preview?.setScene(
                     Scene.fromMap(call.argument<Map<*, *>>("scene")!!),
@@ -392,18 +400,6 @@ class EngineChannel(
         }
         return mapOf("width" to width, "height" to height, "bytes" to bytes)
     }
-
-    private fun thumbnail(path: String, timeUs: Long, height: Int): ByteArray? =
-        MediaMetadataRetriever().use { retriever ->
-            retriever.setDataSource(path)
-            val frame = retriever.getScaledFrameAtTime(
-                timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, height * 2, height,
-            ) ?: return null
-            ByteArrayOutputStream().use {
-                frame.compress(Bitmap.CompressFormat.JPEG, 80, it)
-                it.toByteArray()
-            }
-        }
 
     private fun background(
         executor: java.util.concurrent.Executor,

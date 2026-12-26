@@ -13,6 +13,7 @@ import 'ai/pair_page.dart';
 import 'data/project_store.dart';
 import 'engine/media_engine.dart';
 import 'projects/projects_page.dart';
+import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -71,13 +72,7 @@ class SingleSceneApp extends StatelessWidget {
     title: 'Single Scene',
     navigatorKey: navigatorKey,
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFFFFC83D),
-        brightness: Brightness.dark,
-        surface: const Color(0xFF0E0F12),
-      ),
-    ),
+    theme: sceneTheme(),
     home: ProjectsPage(store: store, engine: engine, ai: ai),
   );
 }

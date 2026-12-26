@@ -11,16 +11,16 @@ import kotlin.concurrent.thread
 
 /** Shows a scene on a surface. All methods can be called from any thread. */
 class PreviewPlayer(
-    private val surface: Surface,
-    private val width: Int,
-    private val height: Int,
+    surface: Surface,
+    private var width: Int,
+    private var height: Int,
     private val onPosition: (timeUs: Long, playing: Boolean) -> Unit,
     private val onError: (Throwable) -> Unit,
 ) {
     private val worker = HandlerThread("Preview").apply { start() }
     private val handler = Handler(worker.looper)
 
-    // Used on the worker thread only.
+    // Used on the worker thread only, like the size.
     private lateinit var gl: GlContext
     private lateinit var window: EGLSurface
     private lateinit var compositor: Compositor
@@ -50,14 +50,33 @@ class PreviewPlayer(
      * dragging, only the newest scene is drawn.
      */
     fun setScene(next: Scene, timeUs: Long) {
-        wantedScene = next.copy(width = width, height = height) to timeUs
+        wantedScene = next to timeUs
         handler.removeCallbacks(sceneTask)
         handler.post(sceneTask)
     }
 
+    /** Goes on at another size, on what the owner of [surface] gives for it. The sound does not stop. */
+    fun resize(surface: Surface, width: Int, height: Int) = onWorker {
+        this.width = width
+        this.height = height
+        // The new surface can be the old one, which takes only one window.
+        gl.destroyWindow(window)
+        window = gl.createWindow(surface)
+        gl.makeCurrent(window)
+        val old = compositor
+        compositor = Compositor(width, height)
+        scene?.copy(width = width, height = height)?.let {
+            scene = it
+            renderer?.resize(it, compositor)
+            show(positionUs)
+        }
+        old.close()
+    }
+
     private val sceneTask = Runnable {
         runCatching {
-            val (next, timeUs) = wantedScene!!
+            val (wanted, timeUs) = wantedScene!!
+            val next = wanted.copy(width = width, height = height)
             val wasPlaying = sound != null
             stopSound()
             scene = next

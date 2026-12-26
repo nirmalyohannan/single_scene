@@ -9,6 +9,7 @@ import '../data/project_store.dart';
 import '../editor/editor_page.dart';
 import '../engine/media_engine.dart';
 import '../widgets/name_dialog.dart';
+import '../widgets/wordmark.dart';
 
 class ProjectsPage extends StatefulWidget {
   const ProjectsPage({
@@ -127,7 +128,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
   Widget build(BuildContext context) {
     final projects = _projects;
     return Scaffold(
-      appBar: AppBar(title: const Text('Projects')),
+      appBar: AppBar(title: const Wordmark()),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _create,
         icon: const Icon(Icons.add),
