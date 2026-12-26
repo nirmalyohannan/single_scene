@@ -1,8 +1,10 @@
 package com.example.single_scene
 
+import android.Manifest
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -30,6 +32,7 @@ import com.example.single_scene.engine.SceneRenderer
 import com.example.single_scene.engine.TextLayout
 import com.example.single_scene.engine.TextStyle
 import com.example.single_scene.engine.Waveform
+import com.example.single_scene.engine.contactSheetOf
 import com.example.single_scene.engine.probeMedia
 import com.example.single_scene.engine.stillsOf
 import io.flutter.plugin.common.BinaryMessenger
@@ -105,6 +108,8 @@ class EngineChannel(
             }
             "speechLanguages" -> speech.languages(result::success)
             "startSpeech" -> startSpeech(call, result)
+            "mayReadSpeech" -> result.success(mayReadSpeech())
+            "askToReadSpeech" -> MainActivity.askToRecord(result::success)
             "cancelSpeech" -> {
                 speech.cancel()
                 result.success(null)
@@ -131,6 +136,14 @@ class EngineChannel(
                 framePixels(
                     call.argument<String>("path")!!, call.argument<Number>("timeUs")!!.toLong(),
                     call.argument<String>("footage"),
+                )
+            }
+            "contactSheet" -> background(files, result) {
+                contactSheetOf(
+                    Scene.fromMap(call.argument<Map<*, *>>("scene")!!),
+                    call.argument<List<Number>>("timesUs")!!.map { it.toLong() },
+                    call.argument<List<String>>("labels")!!,
+                    call.argument<Int>("columns")!!,
                 )
             }
             "stills" -> background(files, result) {
@@ -232,13 +245,20 @@ class EngineChannel(
         return target.id()
     }
 
+    /** Android wants the microphone allowed for this, even though it stays off. */
+    private fun mayReadSpeech() =
+        context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
     private fun startSpeech(call: MethodCall, result: MethodChannel.Result) {
         val scene = Scene.fromMap(call.argument<Map<*, *>>("scene")!!)
         val language = call.argument<String>("language")!!
-        // Android asks for this even though the microphone stays off.
-        MainActivity.askToRecord { allowed ->
+        // The AI may work while nobody is there to answer a question.
+        val ask = call.argument<Boolean>("ask")!!
+        val whenKnown: ((Boolean) -> Unit) -> Unit =
+            if (ask) MainActivity::askToRecord else { then -> then(mayReadSpeech()) }
+        whenKnown { allowed ->
             if (!allowed || Build.VERSION.SDK_INT < 34) {
-                return@askToRecord result.error("failed", "Allow the microphone to use the speech model", null)
+                return@whenKnown result.error("failed", "Allow the microphone to use the speech model", null)
             }
             speech.start(scene, language, { send("speechProgress", it) }) { outcome ->
                 outcome.fold({ words ->

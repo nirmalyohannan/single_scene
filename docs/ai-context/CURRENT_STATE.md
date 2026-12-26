@@ -48,7 +48,8 @@ Every phase in order. The Find X9 is available since 2026-12-26 and may be used 
 - ColorOS freezes the app about 20 s after the screen turns off, although its service and wake lock are active, and closes its connection. It was frozen after its card was swiped away; without the swipe this was not tried. It reconnects by itself when the screen turns on, and no edit was lost. With Android's battery exemption it is still frozen at times, but the next message from the computer wakes it within a second. The chat now asks for the exemption.
 - An hour of background AI work, with the card swiped away and the screen off: 1800 of 1800 edits, none failed. The slowest took 69 s, while the app was frozen before it had the battery exemption. The rest ran with the exemption, over Wi-Fi, with the battery reported as unplugged. "AI" was `test/endurance.dart`.
 - The chat's battery notice opens Android's question and goes away once allowed.
-- `view_frames` with a scripted AI: refused while "Show frames to AI" is off; with it on, three 360 × 640 frames in 0.5 s. No real AI has used it yet.
+- Real AI runs on a made-up clip (2 s black, 4 s of a room with speech, 3 s colour bars) whose content was not told: Claude Code as a desktop app cut the useless parts and made a title from the speech in 26 s; in the phone's chat it brightened the room in 25 s; Antigravity cut the same parts in 75 s. All looked at `contact_sheet` or `view_frames` and `get_transcript`.
+- `get_transcript` needs the microphone permission, because Android asks for it to use the speech model. The AI never triggers that question; the chat offers it.
 - By hand: "Slide", dragging two marked sounds together (refused with a main-track clip among them), "Count in frames", a custom size, "Fill the frame" for the whole main track, and 4K exports of the camera's O-Log (SDR) and Dolby Vision (HLG, 10-bit) clips.
 - `adb shell input draganddrop` does not hold long enough for our long press. Use `input motionevent` with a pause.
 - Each `adb install` shows a prompt on the phone that must be accepted. The phone's "cursive" font is not the usual one.
@@ -66,7 +67,9 @@ Every phase in order. The Find X9 is available since 2026-12-26 and may be used 
 
 ## Not verified
 
-- The app with the real `agy`. The bridge was tested with it, and the app with the real `claude`.
+- Claude Desktop, Cursor and the Antigravity app as MCP clients. Only Claude Code was tried.
+- The end of a desktop session after 30 minutes without use.
+- Timeline thumbnails come from the nearest key frame. In a file with few of them, they can show a moment from beyond the cut.
 - Clips on other tracks following main-track edits, by hand in the app. The commands have tests.
 
 - Pinch and turn on the preview, and most sliders of the Adjust panel, by hand.

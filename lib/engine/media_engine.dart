@@ -208,6 +208,26 @@ class MediaEngine {
     return pictures!;
   }
 
+  /// One JPEG picture with a frame for each of [ticks], in rows with labels.
+  Future<Uint8List> contactSheet(
+    Project project,
+    Timeline timeline,
+    List<int> ticks,
+    List<String> labels,
+  ) async {
+    final longest = ticks.length > 20 ? 320 : 384;
+    final shrink = min(1, longest / max(timeline.width, timeline.height));
+    final width = max(1, (timeline.width * shrink).round());
+    final height = max(1, (timeline.height * shrink).round());
+    return (await _channel.invokeMethod<Uint8List>('contactSheet', {
+      'scene': sceneOf(project, timeline, width: width, height: height),
+      'timesUs': [for (final t in ticks) ticksToMicros(t)],
+      'labels': labels,
+      // About as wide as high.
+      'columns': min(ticks.length, sqrt(ticks.length * height / width).ceil()),
+    }))!;
+  }
+
   static ScopePixels? _pixels(Map<String, Object?>? map) => map == null
       ? null
       : ScopePixels(
@@ -284,15 +304,23 @@ class MediaEngine {
   Future<List<String>> speechLanguages() async =>
       await _channel.invokeListMethod<String>('speechLanguages') ?? const [];
 
+  /// Whether the speech model can be used without asking the user. Android
+  /// wants the microphone allowed for it, even though it stays off.
+  Future<bool> mayReadSpeech() async =>
+      await _channel.invokeMethod<bool>('mayReadSpeech') ?? true;
+  Future<void> askToReadSpeech() => _channel.invokeMethod('askToReadSpeech');
+
   /// The words in the scene's sound, each with its start in ticks. Throws
   /// [PlatformException] with the code "cancelled" after [cancelSpeech].
+  /// Without [ask] it fails if the user has not allowed it before.
   Future<List<(int, String)>> speech(
     Map<String, Object?> scene,
-    String language,
-  ) async => [
+    String language, {
+    bool ask = true,
+  }) async => [
     for (final word in (await _channel.invokeListMethod<Map<Object?, Object?>>(
       'startSpeech',
-      {'scene': scene, 'language': language},
+      {'scene': scene, 'language': language, 'ask': ask},
     ))!)
       (microsToTicks(word['timeUs']! as int), word['text']! as String),
   ];

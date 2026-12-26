@@ -141,6 +141,20 @@ class SceneTest {
     }
 
     @Test
+    fun drawsAContactSheet() {
+        val scene = scene(listOf(SceneClip(clip("rotated.mp4"), 0, 200_000)))
+        val sheet = contactSheetOf(scene, listOf(0, 100_000, 5_000_000), listOf("0:00.0", "0:00.1", "0:05.0"), 2)
+        val picture = BitmapFactory.decodeByteArray(sheet, 0, sheet.size)
+        assertEquals(640 to 536, picture.width to picture.height)
+        // Red is at the top of both pictures in the first row. The third is black.
+        assertTrue(Color.red(picture.getPixel(160, 68)) > 240)
+        assertTrue(Color.red(picture.getPixel(480, 68)) > 240)
+        assertColor(Color.BLACK, picture.getPixel(160, 268 + 68), "after the end")
+        val label = (0 until 80).any { Color.green(picture.getPixel(it, 14)) > 200 }
+        assertTrue("label", label)
+    }
+
+    @Test
     fun usesTheMatrixStatedInTheFile() {
         // Each clip is the same red, stored with a different matrix and in a
         // size for which guessing would pick the wrong one.

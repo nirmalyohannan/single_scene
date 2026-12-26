@@ -44,6 +44,42 @@ class EditorController extends ChangeNotifier {
     List<int> frames, {
     required int longest,
   }) => _engine.stills(project, timeline, frames, longest: longest);
+
+  Future<Uint8List> contactSheet(
+    Timeline timeline,
+    List<int> ticks,
+    List<String> labels,
+  ) => _engine.contactSheet(project, timeline, ticks, labels);
+
+  /// The words said on a timeline, each with its start in ticks.
+  Future<List<(int, String)>> wordsOf(
+    Timeline timeline, {
+    String? language,
+  }) async {
+    final known = await _engine.speechLanguages();
+    if (known.isEmpty) {
+      throw const EditException('This phone has no speech model');
+    }
+    if (language != null && !known.contains(language)) {
+      throw EditException('The phone only knows ${known.join(', ')}');
+    }
+    final scene = sceneOf(project, timeline);
+    if ((scene['audioClips']! as List).isEmpty) return const [];
+    if (!await _engine.mayReadSpeech()) {
+      throw const EditException(
+        'The user has not allowed this yet. They can press "Allow" for it in '
+        'the AI chat on the phone. Go on without it',
+      );
+    }
+    return _engine.speech(scene, language ?? known.first, ask: false);
+  }
+
+  /// Whether there is a speech model that the user still has to allow.
+  Future<bool> needsSpeechPermission() async =>
+      (await _engine.speechLanguages()).isNotEmpty &&
+      !await _engine.mayReadSpeech();
+  Future<void> askToReadSpeech() => _engine.askToReadSpeech();
+
   final _messages = StreamController<String>.broadcast();
   final _thumbnails = <(String, int), Future<Uint8List?>>{};
   final _positions = <String, int>{};

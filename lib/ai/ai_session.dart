@@ -11,12 +11,30 @@ import 'background.dart';
 import 'chat.dart';
 
 class _Turn {
-  _Turn(this.id, this.controller, this.chat, this.reply, this.host);
+  _Turn(
+    this.id,
+    this.controller,
+    this.chat,
+    this.reply,
+    this.host,
+    this.target,
+  );
   final String id;
   final EditorController controller;
   final Chat chat;
   final ChatMessage reply;
   final ToolHost host;
+
+  /// The timeline to edit.
+  final String target;
+
+  /// Whether prompts come from AI apps on the computer, until it is stopped.
+  bool get isDesktop => chat.provider == desktopProvider;
+
+  /// Which edits are undone together. A desktop app does not say where its
+  /// requests begin, so there a pause starts a new group.
+  late String group = isDesktop ? randomId() : id;
+  final sinceCall = Stopwatch();
 
   /// Set if a copy was made: it, the original, and the revision after copying.
   ({String copy, String original, int revision})? copied;
@@ -44,6 +62,7 @@ class AiSession extends ChangeNotifier {
   Map<String, String> _providers = const {};
   _Turn? _turn;
   Timer? _saveTimer;
+  Timer? _idle;
   Future<void> _saving = Future.value();
   final _released = <EditorController>{};
 
@@ -82,6 +101,8 @@ class AiSession extends ChangeNotifier {
     }
     _connect();
   }
+
+  bool isPairedWith(String code) => _pairing?.encode() == code;
 
   /// Throws [FormatException] if [code] is not a pairing code.
   Future<void> pair(String code) async {
@@ -184,7 +205,9 @@ class AiSession extends ChangeNotifier {
               if (!chat.timelineIds.contains(t.id)) t.id,
         },
       ),
+      target.id,
     )..copied = copied;
+    _watchIdle();
     unawaited(_background.begin(controller.project.name));
     client.prompt(
       turnId: id,
@@ -203,9 +226,13 @@ class AiSession extends ChangeNotifier {
   }) {
     final selected = c.selected?.$2.id;
     return [
-      '[From the app: timeline "${target.name}" (id ${target.id}) is open, '
-          'playhead at frame '
-          '${target.frameRate.floorFrame(c.position.value)}.',
+      if (c.timeline.id == target.id)
+        '[From the app: timeline "${target.name}" (id ${target.id}) is open, '
+            'playhead at frame '
+            '${target.frameRate.floorFrame(c.position.value)}.'
+      else
+        '[From the app: the timeline to edit is "${target.name}" '
+            '(id ${target.id}).',
       if (selected != null) 'Clip $selected is selected.',
       if (useCopy)
         'Edit this timeline. It is a copy made for you; the others are '
@@ -232,7 +259,21 @@ class AiSession extends ChangeNotifier {
     final turn = _turn;
     if (turn == null) return;
     _client?.stop(turn.id);
-    _finish(turn, 'Stopped');
+    // For desktop apps this is the normal end.
+    _finish(turn, turn.isDesktop ? null : 'Stopped');
+  }
+
+  /// Desktop apps never say that they are done, and the phone should not stay
+  /// awake for nothing.
+  void _watchIdle() {
+    _idle?.cancel();
+    final turn = _turn;
+    if (turn == null || !turn.isDesktop) return;
+    _idle = Timer(const Duration(minutes: 30), () {
+      if (_turn != turn) return;
+      turn.reply.text = 'Ended after 30 minutes without use';
+      stop();
+    });
   }
 
   Future<List<Map<String, Object?>>> _runTool(
@@ -245,30 +286,64 @@ class AiSession extends ChangeNotifier {
     if (turn == null || turn.id != turnId) {
       throw const EditException('The request ended');
     }
-    if (name == ToolHost.viewFrames) return _view(turn, args);
-    final before = turn.controller.editor.revision;
-    final result = turn.host.call(name, args, turnId: turnId, callId: callId);
-    if (turn.controller.editor.revision != before) {
+    _watchIdle();
+    if (turn.isDesktop && turn.sinceCall.elapsed > const Duration(minutes: 1)) {
+      turn.group = randomId();
+    }
+    turn.sinceCall
+      ..reset()
+      ..start();
+    switch (name) {
+      case ToolHost.viewFrames:
+        return _viewFrames(turn, args);
+      case ToolHost.contactSheet:
+        return _contactSheet(turn, args);
+      case ToolHost.transcript:
+        return _transcript(turn, args);
+    }
+    final c = turn.controller;
+    final before = c.editor.revision;
+    final result = turn.host.call(
+      name,
+      args,
+      turnId: turn.group,
+      callId: callId,
+    );
+    if (c.editor.revision != before) {
       turn.reply.edits++;
-      turn.controller.editedOutside();
+      c.editedOutside();
       _save(now: true);
       notifyListeners();
     }
     return [
-      {'type': 'text', 'text': jsonEncode(result)},
+      _text(jsonEncode(result)),
+      if (turn.isDesktop && name == 'get_project')
+        _text(
+          _context(
+            c,
+            c.project.timelines.where((t) => t.id == turn.target).firstOrNull ??
+                c.timeline,
+            useCopy: turn.host.readOnlyTimelines.isNotEmpty,
+          ),
+        ),
     ];
   }
 
-  Future<List<Map<String, Object?>>> _view(
+  static Map<String, Object?> _text(String text) => {
+    'type': 'text',
+    'text': text,
+  };
+
+  static Map<String, Object?> _picture(Uint8List jpeg) => {
+    'type': 'image',
+    'data': base64Encode(jpeg),
+    'mimeType': 'image/jpeg',
+  };
+
+  static Future<List<Map<String, Object?>>> _viewFrames(
     _Turn turn,
     Map<String, Object?> args,
   ) async {
-    if (!turn.chat.showsVideo) {
-      throw const EditException(
-        'The user has not allowed you to see the video. They can turn on '
-        '"Show frames to AI" in this chat.',
-      );
-    }
     final (timeline, frames) = turn.host.framesToView(args);
     final pictures = await turn.controller.stills(
       timeline,
@@ -281,13 +356,51 @@ class AiSession extends ChangeNotifier {
     );
     return [
       for (final (i, picture) in pictures.indexed) ...[
-        {'type': 'text', 'text': 'Frame ${frames[i]}'},
-        {
-          'type': 'image',
-          'data': base64Encode(picture),
-          'mimeType': 'image/jpeg',
-        },
+        _text('Frame ${frames[i]}'),
+        _picture(picture),
       ],
+    ];
+  }
+
+  static Future<List<Map<String, Object?>>> _contactSheet(
+    _Turn turn,
+    Map<String, Object?> args,
+  ) async {
+    final (timeline, times) = turn.host.sheetToView(args);
+    final edited = args['timelineId'] != null;
+    final labels = [
+      for (final t in times)
+        [
+          '${(t / ticksPerSecond).toStringAsFixed(2)}s',
+          if (edited) 'f${timeline.frameRate.floorFrame(t)}',
+        ].join(' '),
+    ];
+    return [
+      _text(
+        '${timeline.name}, ${(timeline.duration / ticksPerSecond).toStringAsFixed(2)} s. '
+        'Left to right, then down: ${labels.join(', ')}',
+      ),
+      _picture(await turn.controller.contactSheet(timeline, times, labels)),
+    ];
+  }
+
+  static Future<List<Map<String, Object?>>> _transcript(
+    _Turn turn,
+    Map<String, Object?> args,
+  ) async {
+    final words = await turn.controller.wordsOf(
+      turn.host.sourceToView(args),
+      language: args['language'] as String?,
+    );
+    return [
+      _text(
+        words.isEmpty
+            ? 'No speech was found'
+            : jsonEncode([
+                for (final (at, word) in words)
+                  [(at / ticksPerSecond * 100).round() / 100, word],
+              ]),
+      ),
     ];
   }
 
@@ -311,6 +424,7 @@ class AiSession extends ChangeNotifier {
   }
 
   void _finish(_Turn turn, String? error) {
+    _idle?.cancel();
     final controller = turn.controller;
     final copied = turn.copied;
     if (copied != null && controller.editor.revision == copied.revision) {

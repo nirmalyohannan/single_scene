@@ -68,7 +68,7 @@ void main() {
   late AiSession ai;
   late EditorController c;
   final background = <String>[];
-  var stills = const <Object?, Object?>{};
+  var asked = const <Object?, Object?>{};
 
   setUpAll(() async {
     dir = await Directory.systemTemp.createTemp('ai_test');
@@ -83,14 +83,15 @@ void main() {
         MethodChannel('single_scene/$name'),
         (call) async {
           if (name == 'background') background.add(call.method);
-          if (call.method == 'stills') {
-            stills = call.arguments as Map;
-            return [
-              for (final _ in stills['timesUs'] as List)
+          if (call.arguments case final Map args) asked = args;
+          return switch (call.method) {
+            'stills' => [
+              for (final _ in asked['timesUs'] as List)
                 Uint8List.fromList([1, 2, 3]),
-            ];
-          }
-          return null;
+            ],
+            'contactSheet' => Uint8List.fromList([4, 5, 6]),
+            _ => null,
+          };
         },
       );
     }
@@ -248,35 +249,124 @@ void main() {
     expect(c.project.name, 'P');
   });
 
-  test('the AI sees frames only in a chat that allows it', () async {
-    late Map<String, Object?> shown;
+  test('the AI can look at footage and at the result', () async {
+    late Map<String, Object?> frames;
     late Map<String, Object?> outside;
+    late Map<String, Object?> sheet;
+    late Map<String, Object?> silent;
     fake.answer = (_, tool) async {
       final id = c.timeline.id;
-      shown = await tool('view_frames', {
+      frames = await tool('view_frames', {
         'timelineId': id,
         'frames': [0, 30],
       });
+      expect(asked['timesUs'], [0, 1000000]);
+      expect((asked['scene']! as Map)['height'], lessThanOrEqualTo(640));
       outside = await tool('view_frames', {
         'timelineId': id,
         'frames': [9999],
       });
+      sheet = await tool('contact_sheet', {'timelineId': id, 'count': 5});
+      silent = await tool('get_transcript', {'timelineId': id});
       return 'Seen';
     };
-    final chat = await ask('Look');
-    expect(shown['isError'], isTrue);
-    expect('$shown', contains('Show frames to AI'));
-    expect(stills, isEmpty);
-
-    chat.showsVideo = true;
-    await ask('Look again', chat: chat);
-    final content = (shown['content']! as List).cast<Map>();
+    await ask('Look');
+    final content = (frames['content']! as List).cast<Map>();
     expect(content.map((e) => e['type']), ['text', 'image', 'text', 'image']);
     expect(content[1]['data'], 'AQID');
-    expect(stills['timesUs'], [0, 1000000]);
-    expect((stills['scene']! as Map)['height'], lessThanOrEqualTo(640));
     expect(outside['isError'], isTrue);
-    expect(Chat.fromJson(chat.toJson()).showsVideo, isTrue);
+    expect(((sheet['content']! as List)[1] as Map)['data'], 'BAUG');
+    expect(asked['timesUs'], [1000000, 3000000, 5000000, 7000000, 9000000]);
+    expect(asked['labels'], contains('9.00s f270'));
+    expect('$silent', contains('no speech model'));
+  });
+
+  test('desktop apps edit a copy until the user stops them', () async {
+    final folder = Directory('${dir.path}/identity');
+    await bridge.close();
+    bridge = await Bridge.start(
+      identity: identity,
+      providers: [fake, DesktopProvider(folder)],
+      address: '127.0.0.1',
+      port: 0,
+    );
+    await ai.pair(
+      Pairing(
+        hosts: ['127.0.0.1'],
+        port: bridge.port,
+        token: identity.token,
+        fingerprint: identity.certificateFingerprint,
+      ).encode(),
+    );
+    final input = StreamController<List<int>>();
+    final replies = <int, Map<String, Object?>>{};
+    final served = serveDesktopApp(folder, input.stream, (line) {
+      final reply = (jsonDecode(line) as Map).cast<String, Object?>();
+      replies[reply['id']! as int] = reply;
+    });
+    var next = 0;
+    Future<Map<String, Object?>> rpc(String method, [Object? params]) async {
+      final id = ++next;
+      input.add(
+        utf8.encode(
+          '${jsonEncode({'jsonrpc': '2.0', 'id': id, 'method': method, 'params': ?params})}\n',
+        ),
+      );
+      await until(() => replies.containsKey(id));
+      return (replies[id]!['result']! as Map).cast();
+    }
+
+    Future<Map<String, Object?>> tool(String name, [Map? args]) =>
+        rpc('tools/call', {'name': name, 'arguments': args ?? {}});
+
+    expect(
+      (await rpc('initialize', {
+        'protocolVersion': '2025-06-18',
+      }))['instructions'],
+      contains('contact_sheet'),
+    );
+    expect('${await rpc('tools/list')}', contains('get_transcript'));
+    final early = await tool('get_project');
+    expect(early['isError'], isTrue);
+    expect('$early', contains('Let desktop apps edit'));
+
+    await until(() => ai.providers.containsKey(desktopProvider));
+    final original = c.timeline;
+    final chat = ai.chats.create();
+    ai.send(
+      c,
+      chat,
+      'Let desktop apps edit',
+      provider: desktopProvider,
+      useCopy: true,
+    );
+    await until(() => chat.sessionId != null);
+    final read = '${await tool('get_project')}';
+    expect(read, contains('id ${c.timeline.id}'));
+    expect(read, contains('copy made for you'));
+    final refused = await tool('timeline_rename', {
+      'timelineId': original.id,
+      'name': 'Hacked',
+    });
+    expect(refused['isError'], isTrue);
+    await tool('timeline_rename', {
+      'timelineId': c.timeline.id,
+      'name': 'From the desk',
+    });
+    expect(c.timeline.name, 'From the desk');
+    expect(chat.messages.last.edits, 1);
+    // Undoing the edits leaves the copy itself.
+    await tool('undo_my_edits');
+    expect(c.project.timelines, hasLength(2));
+    expect(c.timeline.name, isNot('From the desk'));
+
+    ai.stop();
+    expect(ai.busy, isFalse);
+    expect(chat.messages.last.error, isNull);
+    await until(() => !File('${folder.path}/desktop.json').existsSync());
+    expect((await tool('get_project'))['isError'], isTrue);
+    await input.close();
+    await served;
   });
 
   test('another AI gets the earlier conversation as text', () async {

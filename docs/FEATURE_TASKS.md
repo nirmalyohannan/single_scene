@@ -112,14 +112,13 @@ Edits has only "Add version" in the project menu (S).
 
 ## 9. AI editing (R)
 
-- [ ] P6 Mac bridge: pairing by QR, reconnect, status
-- [ ] P6 Providers: Claude Code CLI, Antigravity CLI (`agy`)
-- [ ] P6 MCP server for desktop AI apps that support it
-- [ ] P6 Chat screen per project: streaming, stop, tool activity
-- [ ] P6 Chat history per project; resume later
-- [x] P6 AI can see: several rendered frames at once, if the user allows it; beats
-- [ ] P6 AI can read what is said, and the scopes
-- [ ] P6 AI edits a cloned timeline by default; one undo reverts a whole turn
+- [x] P6 Mac bridge: pairing by QR, reconnect, status
+- [x] P6 Providers: Claude Code CLI, Antigravity CLI (`agy`)
+- [x] P6 MCP server for desktop AI apps that support it
+- [x] P6 Chat screen per project: streaming, stop, tool activity
+- [x] P6 Chat history per project; resume later
+- [x] P6 AI can see and hear: contact sheets of clips and timelines, rendered frames, transcript, beats. Without scopes: it judges colour from the pictures
+- [x] P6 AI edits a cloned timeline by default; one undo reverts a whole turn
 - [x] P6 Foreground service with notification, progress and Stop
 - [ ] P6 Internet access away from home
 

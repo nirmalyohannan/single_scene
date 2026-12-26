@@ -55,6 +55,10 @@ class Pairing {
   }
 }
 
+/// The provider that stands for AI apps on the computer. Its request goes on
+/// until it is stopped, and the prompts are typed in those apps.
+const desktopProvider = 'desktop';
+
 sealed class BridgeEvent {}
 
 class BridgeStatus extends BridgeEvent {
@@ -268,6 +272,10 @@ class PhoneClient {
         _waiting.remove(turn);
         _emit(TurnDone(turn, 'The computer restarted during this request'));
       }
+    }
+    // Left over from before the app was closed. Its edits would be refused.
+    if (m['activeTurn'] case final String old when !_waiting.containsKey(old)) {
+      _send({'t': 'stop', 'turnId': old});
     }
     // The bridge ignores prompts it already has.
     _waiting.values.forEach(_send);

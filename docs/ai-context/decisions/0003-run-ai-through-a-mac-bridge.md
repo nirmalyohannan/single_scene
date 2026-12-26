@@ -19,6 +19,11 @@ We will build a Dart bridge that starts `claude` or `agy` headless and exposes a
 | Copy the project to the Mac and edit there | Large media transfers and conflicting copies |
 | Call an AI API from the phone | Does not use the owner's desktop tools; possible later provider |
 
+## Update, 2026-12-26
+
+- The AI always may look at small pictures of the footage and read what is said. The owner decided this: without it an AI edits blindly. The pairing page says so.
+- Apps on the computer use the same link. "Desktop apps" is a provider whose request lasts until the user stops it on the phone, so copies, undo, background work and Stop are shared with the chat. The apps start `scene_bridge mcp`, which reads the address and secret of the running session from a private file.
+
 ## Consequences
 
 The Mac must be awake and reachable. Desktop apps can connect as MCP clients, but no documented way was found for the phone chat to prompt them. Anthropic's credential rules need review before distributing the bridge to others.

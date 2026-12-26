@@ -48,7 +48,6 @@ class Chat {
     required this.updated,
     this.provider,
     this.sessionId,
-    this.showsVideo = false,
     Set<String>? timelineIds,
     List<ChatMessage>? messages,
   }) : timelineIds = timelineIds ?? {},
@@ -61,9 +60,6 @@ class Chat {
   /// The AI tool's own id for this conversation. Null if it must start anew.
   String? sessionId;
 
-  /// Whether the AI may look at frames of the project.
-  bool showsVideo;
-
   /// Copies made for this chat, which the AI may keep editing.
   final Set<String> timelineIds;
   final List<ChatMessage> messages;
@@ -75,7 +71,6 @@ class Chat {
     'updated': updated.toIso8601String(),
     'provider': provider,
     'sessionId': sessionId,
-    'showsVideo': showsVideo,
     'timelineIds': [...timelineIds],
     'messages': [for (final m in messages) m.toJson()],
   };
@@ -85,7 +80,6 @@ class Chat {
     updated: DateTime.parse(j['updated'] as String),
     provider: j['provider'] as String?,
     sessionId: j['sessionId'] as String?,
-    showsVideo: j['showsVideo'] as bool? ?? false,
     timelineIds: {...(j['timelineIds'] as List).cast<String>()},
     messages: [
       for (final m in j['messages'] as List)

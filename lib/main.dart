@@ -46,7 +46,8 @@ Future<void> main() async {
     ),
   );
   final link = await background.takeLink();
-  if (link != null) {
+  // Android can repeat an old link when it opens the app again.
+  if (link != null && !ai.isPairedWith(link)) {
     WidgetsBinding.instance.addPostFrameCallback((_) => openLink(link));
     WidgetsBinding.instance.scheduleFrame();
   }

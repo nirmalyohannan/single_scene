@@ -61,9 +61,29 @@ class ToolHost {
       required: ['commands'],
     ),
     _tool(
+      contactSheet,
+      'See a whole video at a glance: one picture with many small frames in '
+      'rows, each with its time in seconds (and frame, for a timeline). '
+      'Give mediaId for original footage before it is edited, or '
+      'timelineId for the edited result. Look closer by giving a shorter '
+      'part. Start here to learn what the footage shows.',
+      {
+        ..._source,
+        'fromSeconds': {'type': 'number', 'minimum': 0},
+        'toSeconds': {'type': 'number', 'description': 'Default: the end'},
+        'count': {
+          'type': 'integer',
+          'minimum': 1,
+          'maximum': maxSheet,
+          'description': 'How many frames. Default 16',
+        },
+      },
+    ),
+    _tool(
       viewFrames,
-      'Look at finished frames of a timeline, with all edits applied. Fewer '
-      'frames give larger pictures. The user may not have allowed this.',
+      'Look closely at finished frames of a timeline, with all edits applied. '
+      'Use it to check edits, text and colours. Fewer frames give larger '
+      'pictures.',
       {
         'timelineId': {'type': 'string'},
         'frames': {
@@ -76,12 +96,113 @@ class ToolHost {
       },
       required: ['timelineId', 'frames'],
     ),
+    _tool(
+      transcript,
+      'Read what is said, as [seconds, word] pairs. Give mediaId for original '
+      'footage or timelineId for the edited result. Can take a while. Not '
+      'every phone has a speech model.',
+      {
+        ..._source,
+        'language': {
+          'type': 'string',
+          'description': 'Such as en-IN. Default: the first one the phone has',
+        },
+      },
+    ),
     _tool('undo_my_edits', 'Undo the edits made since the last prompt', {}),
   ];
 
-  /// Needs the media engine, so the app runs this tool itself.
+  // These need the media engine, so the app runs them itself.
+  static const contactSheet = 'contact_sheet';
   static const viewFrames = 'view_frames';
+  static const transcript = 'get_transcript';
   static const maxFrames = 12;
+  static const maxSheet = 30;
+
+  static const _source = <String, Object?>{
+    'mediaId': {'type': 'string', 'description': 'Original footage'},
+    'timelineId': {'type': 'string', 'description': 'Or a timeline'},
+  };
+
+  Timeline _timeline(Object? id) => editor.project.timelines.firstWhere(
+    (t) => t.id == id,
+    orElse: () => throw EditException('No timeline "$id"'),
+  );
+
+  /// The timeline that [args] names, or one that shows only the named media.
+  Timeline sourceToView(Map<String, Object?> args) {
+    final mediaId = args['mediaId'];
+    if ((mediaId == null) == (args['timelineId'] == null)) {
+      throw const EditException('Give either "mediaId" or "timelineId"');
+    }
+    if (mediaId == null) return _timeline(args['timelineId']);
+    final media = editor.project.media.firstWhere(
+      (m) => m.id == mediaId,
+      orElse: () => throw EditException('No media "$mediaId"'),
+    );
+    final hasPicture = media.width > 0 && media.height > 0;
+    final clip = Clip(
+      id: 'view',
+      mediaId: media.id,
+      start: 0,
+      duration: media.duration > 0 ? media.duration : ticksPerSecond,
+    );
+    return Timeline(
+      id: 'view',
+      name: media.name,
+      width: hasPicture ? media.width : 2,
+      height: hasPicture ? media.height : 2,
+      frameRate: const FrameRate(30),
+      tracks: [
+        Track(
+          id: 'view',
+          kind: hasPicture ? TrackKind.video : TrackKind.audio,
+          clips: [clip],
+        ),
+      ],
+    );
+  }
+
+  /// Reads the arguments of [contactSheet]: what to show, and when, in ticks.
+  (Timeline, List<int>) sheetToView(Map<String, Object?> args) {
+    final timeline = sourceToView(args);
+    if (!timeline.tracks.any(
+      (t) => t.kind == TrackKind.video && t.clips.isNotEmpty,
+    )) {
+      throw const EditException('It has no picture');
+    }
+    num? number(String name) => switch (args[name]) {
+      null => null,
+      final num n when n.isFinite => n,
+      _ => throw EditException('"$name" must be a number'),
+    };
+    final end = timeline.duration;
+    final from = ((number('fromSeconds') ?? 0) * ticksPerSecond).round();
+    final to = switch (number('toSeconds')) {
+      null => end,
+      final n => (n * ticksPerSecond).round().clamp(0, end),
+    };
+    final count = number('count') ?? 16;
+    if (count is! int || count < 1 || count > maxSheet) {
+      throw const EditException('"count" must be 1 to $maxSheet');
+    }
+    if (from < 0 || from >= to) {
+      throw EditException(
+        'That part is empty. It lasts ${end / ticksPerSecond} seconds',
+      );
+    }
+    // In the middle of equal parts, on whole frames, without repeats.
+    final rate = timeline.frameRate;
+    return (
+      timeline,
+      {
+        for (var i = 0; i < count; i++)
+          rate.toTicks(
+            rate.floorFrame(from + (to - from) * (2 * i + 1) ~/ (2 * count)),
+          ),
+      }.toList(),
+    );
+  }
 
   /// Reads the arguments of [viewFrames].
   (Timeline, List<int>) framesToView(Map<String, Object?> args) {
@@ -92,12 +213,7 @@ class ToolHost {
         frames.any((f) => f is! int)) {
       throw const EditException('"frames" needs 1 to $maxFrames whole numbers');
     }
-    final timeline = editor.project.timelines
-        .where((t) => t.id == args['timelineId'])
-        .firstOrNull;
-    if (timeline == null) {
-      throw EditException('No timeline "${args['timelineId']}"');
-    }
+    final timeline = _timeline(args['timelineId']);
     final end = timeline.frameRate.nearestFrame(timeline.duration);
     for (final f in frames.cast<int>()) {
       if (f < 0 || f >= end) {

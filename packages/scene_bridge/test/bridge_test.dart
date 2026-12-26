@@ -186,6 +186,26 @@ void main() {
     expect(status, 401);
   });
 
+  test('a request from before the app was closed is ended', () async {
+    final started = Completer<void>();
+    provider.script = (r, _) {
+      started.complete();
+      return Completer<void>().future; // Never ends by itself.
+    };
+    unawaited(prompt().then((_) {}, onError: (_) {}));
+    await started.future;
+    await phone.client.close();
+    phone = FakePhone(
+      pairingFor(bridge.port, identity.token, identity.certificateFingerprint),
+    );
+    phone.client.start();
+    while (!provider.cancelled) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    provider.script = (_, _) async {};
+    expect((await prompt('t2')).error, isNull);
+  });
+
   test('a second prompt is refused while one is running', () async {
     final release = Completer<void>();
     provider.script = (_, _) => release.future;

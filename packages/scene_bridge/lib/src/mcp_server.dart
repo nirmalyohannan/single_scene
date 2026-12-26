@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'security.dart';
 
+const _versions = ['2025-06-18', '2025-03-26', '2024-11-05'];
+
 typedef ToolCaller = Future<Map<String, Object?>> Function(
   String name,
   Map<String, Object?> args,
@@ -11,8 +13,9 @@ typedef ToolCaller = Future<Map<String, Object?>> Function(
 
 /// Access to the project for one AI turn.
 class McpGrant {
-  McpGrant(this.tools, this.call);
+  McpGrant(this.tools, this.call, {this.instructions});
   final List<Object?> tools;
+  final String? instructions;
 
   /// Returns an MCP tool result.
   final ToolCaller call;
@@ -24,7 +27,6 @@ class McpServer {
     _http.listen(_handle);
   }
 
-  static const _versions = ['2025-06-18', '2025-03-26', '2024-11-05'];
   static const _maxBody = 4 * 1024 * 1024;
 
   final HttpServer _http;
@@ -58,7 +60,7 @@ class McpServer {
         response.statusCode = HttpStatus.methodNotAllowed;
       } else {
         final body = await _readBody(request);
-        final reply = body == null ? null : await _answer(body, grant);
+        final reply = body == null ? null : await answerMcp(body, grant);
         if (reply == null) {
           response.statusCode = body == null
               ? HttpStatus.badRequest
@@ -99,54 +101,56 @@ class McpServer {
       return null;
     }
   }
+}
 
-  /// Returns null for notifications, which get no reply.
-  Future<Map<String, Object?>?> _answer(
-    Map<String, Object?> message,
-    McpGrant grant,
-  ) async {
-    final id = message['id'];
-    if (id == null) return null;
-    final params = message['params'];
-    final args = params is Map ? params : const {};
-    switch (message['method']) {
-      case 'initialize':
-        final asked = args['protocolVersion'];
+/// Answers one MCP message, without the "jsonrpc" field. Returns null for
+/// notifications, which get no reply.
+Future<Map<String, Object?>?> answerMcp(
+  Map<String, Object?> message,
+  McpGrant grant,
+) async {
+  final id = message['id'];
+  if (id == null) return null;
+  final params = message['params'];
+  final args = params is Map ? params : const {};
+  switch (message['method']) {
+    case 'initialize':
+      final asked = args['protocolVersion'];
+      return {
+        'id': id,
+        'result': {
+          'protocolVersion': _versions.contains(asked)
+              ? asked
+              : _versions.first,
+          'capabilities': {'tools': <String, Object?>{}},
+          'serverInfo': {'name': 'single-scene', 'version': '0.1.0'},
+          'instructions': ?grant.instructions,
+        },
+      };
+    case 'ping':
+      return {'id': id, 'result': <String, Object?>{}};
+    case 'tools/list':
+      return {
+        'id': id,
+        'result': {'tools': grant.tools},
+      };
+    case 'tools/call':
+      final name = args['name'];
+      final input = args['arguments'] ?? const <String, Object?>{};
+      if (name is! String || input is! Map) {
         return {
           'id': id,
-          'result': {
-            'protocolVersion': _versions.contains(asked)
-                ? asked
-                : _versions.first,
-            'capabilities': {'tools': <String, Object?>{}},
-            'serverInfo': {'name': 'single-scene', 'version': '0.1.0'},
-          },
+          'error': {'code': -32602, 'message': 'Invalid tool call'},
         };
-      case 'ping':
-        return {'id': id, 'result': <String, Object?>{}};
-      case 'tools/list':
-        return {
-          'id': id,
-          'result': {'tools': grant.tools},
-        };
-      case 'tools/call':
-        final name = args['name'];
-        final input = args['arguments'] ?? const <String, Object?>{};
-        if (name is! String || input is! Map) {
-          return {
-            'id': id,
-            'error': {'code': -32602, 'message': 'Invalid tool call'},
-          };
-        }
-        return {
-          'id': id,
-          'result': await grant.call(name, input.cast<String, Object?>()),
-        };
-      default:
-        return {
-          'id': id,
-          'error': {'code': -32601, 'message': 'Unknown method'},
-        };
-    }
+      }
+      return {
+        'id': id,
+        'result': await grant.call(name, input.cast<String, Object?>()),
+      };
+    default:
+      return {
+        'id': id,
+        'error': {'code': -32601, 'message': 'Unknown method'},
+      };
   }
 }

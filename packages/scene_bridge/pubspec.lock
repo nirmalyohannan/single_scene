@@ -226,7 +226,7 @@ packages:
     source: hosted
     version: "4.0.1"
   scene_core:
-    dependency: "direct dev"
+    dependency: "direct main"
     description:
       path: "../scene_core"
       relative: true

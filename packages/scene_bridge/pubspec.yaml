@@ -7,8 +7,8 @@ environment:
 dependencies:
   crypto: ^3.0.6
   qr: ^4.0.1
-dev_dependencies:
-  lints: ^6.0.0
   scene_core:
     path: ../scene_core
+dev_dependencies:
+  lints: ^6.0.0
   test: ^1.25.0

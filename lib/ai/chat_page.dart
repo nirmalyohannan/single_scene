@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:scene_bridge/client.dart';
 
 import '../editor/editor_controller.dart';
 import 'ai_session.dart';
@@ -23,6 +24,7 @@ class _ChatPageState extends State<ChatPage> {
   Chat? _chat;
   var _useCopy = true;
   var _mayRunInBackground = true;
+  var _needsSpeech = false;
   late final AppLifecycleListener _lifecycle;
 
   AiSession get _s => widget.session;
@@ -34,13 +36,18 @@ class _ChatPageState extends State<ChatPage> {
     _s.retryNow();
     unawaited(_load());
     // The answer to Android's question arrives when the app is shown again.
-    _lifecycle = AppLifecycleListener(onResume: _checkBackground);
-    unawaited(_checkBackground());
+    _lifecycle = AppLifecycleListener(onResume: _checkPermissions);
+    unawaited(_checkPermissions());
   }
 
-  Future<void> _checkBackground() async {
+  Future<void> _checkPermissions() async {
     final allowed = await _s.mayRunInBackground();
-    if (mounted) setState(() => _mayRunInBackground = allowed);
+    final speech = await widget.controller.needsSpeechPermission();
+    if (!mounted) return;
+    setState(() {
+      _mayRunInBackground = allowed;
+      _needsSpeech = speech;
+    });
   }
 
   @override
@@ -81,8 +88,7 @@ class _ChatPageState extends State<ChatPage> {
     return _s.providers.keys.firstOrNull;
   }
 
-  void _send() {
-    final text = _input.text.trim();
+  void _send(String text) {
     final provider = _provider;
     if (text.isEmpty || provider == null) return;
     final chat = _chat!;
@@ -138,15 +144,17 @@ class _ChatPageState extends State<ChatPage> {
             : Column(
                 children: [
                   if (!_mayRunInBackground)
-                    ListTile(
-                      leading: const Icon(Icons.battery_alert_outlined),
-                      title: const Text(
-                        'Your phone may pause the AI when the screen is off',
-                      ),
-                      trailing: TextButton(
-                        onPressed: _s.askToRunInBackground,
-                        child: const Text('Allow'),
-                      ),
+                    _notice(
+                      Icons.battery_alert_outlined,
+                      'Your phone may pause the AI when the screen is off',
+                      _s.askToRunInBackground,
+                    ),
+                  if (_needsSpeech)
+                    _notice(
+                      Icons.hearing_outlined,
+                      'To know what is said in your videos, the AI needs the '
+                      'microphone permission. It never records',
+                      widget.controller.askToReadSpeech,
                     ),
                   Expanded(child: _messages(chat)),
                   SafeArea(top: false, child: _composer(context, chat)),
@@ -155,6 +163,19 @@ class _ChatPageState extends State<ChatPage> {
       );
     },
   );
+
+  Widget _notice(IconData icon, String text, Future<void> Function() ask) =>
+      ListTile(
+        leading: Icon(icon),
+        title: Text(text, style: Theme.of(context).textTheme.bodyMedium),
+        trailing: TextButton(
+          onPressed: () async {
+            await ask();
+            await _checkPermissions();
+          },
+          child: const Text('Allow'),
+        ),
+      );
 
   Widget _messages(Chat chat) {
     if (chat.messages.isEmpty) {
@@ -176,6 +197,7 @@ class _ChatPageState extends State<ChatPage> {
       itemBuilder: (context, i) => _Message(
         message: chat.messages[chat.messages.length - 1 - i],
         running: _s.busyChatId == chat.id && i == 0,
+        desktop: chat.provider == desktopProvider,
         controller: widget.controller,
       ),
     );
@@ -216,51 +238,61 @@ class _ChatPageState extends State<ChatPage> {
           if (_s.connected)
             Align(
               alignment: Alignment.centerLeft,
-              child: Wrap(
-                spacing: 8,
-                children: [
-                  FilterChip(
-                    label: const Text('Work on a copy'),
-                    selected: _useCopy,
-                    onSelected: (v) => setState(() => _useCopy = v),
-                  ),
-                  FilterChip(
-                    label: const Text('Show frames to AI'),
-                    selected: chat.showsVideo,
-                    onSelected: (v) => setState(() => chat.showsVideo = v),
-                  ),
-                ],
+              child: FilterChip(
+                label: const Text('Work on a copy'),
+                selected: _useCopy,
+                onSelected: (v) => setState(() => _useCopy = v),
               ),
             ),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _input,
-                  minLines: 1,
-                  maxLines: 5,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    hintText: 'Describe an edit',
-                    border: OutlineInputBorder(),
+          if (_provider == desktopProvider)
+            SizedBox(
+              width: double.infinity,
+              child: runningHere
+                  ? FilledButton.icon(
+                      onPressed: _s.stop,
+                      icon: const Icon(Icons.stop),
+                      label: const Text('Stop desktop apps'),
+                    )
+                  : FilledButton.icon(
+                      onPressed: _s.busy || !_s.connected
+                          ? null
+                          : () => _send('Let desktop apps edit'),
+                      icon: const Icon(Icons.desktop_mac_outlined),
+                      label: const Text('Let desktop apps edit'),
+                    ),
+            )
+          else
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _input,
+                    minLines: 1,
+                    maxLines: 5,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      hintText: 'Describe an edit',
+                      border: OutlineInputBorder(),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              if (runningHere)
-                IconButton.filled(
-                  tooltip: 'Stop',
-                  onPressed: _s.stop,
-                  icon: const Icon(Icons.stop),
-                )
-              else
-                IconButton.filled(
-                  tooltip: 'Send',
-                  onPressed: _s.busy || !_s.connected ? null : _send,
-                  icon: const Icon(Icons.arrow_upward),
-                ),
-            ],
-          ),
+                const SizedBox(width: 8),
+                if (runningHere)
+                  IconButton.filled(
+                    tooltip: 'Stop',
+                    onPressed: _s.stop,
+                    icon: const Icon(Icons.stop),
+                  )
+                else
+                  IconButton.filled(
+                    tooltip: 'Send',
+                    onPressed: _s.busy || !_s.connected
+                        ? null
+                        : () => _send(_input.text.trim()),
+                    icon: const Icon(Icons.arrow_upward),
+                  ),
+              ],
+            ),
         ],
       ),
     );
@@ -315,11 +347,13 @@ class _Message extends StatelessWidget {
   const _Message({
     required this.message,
     required this.running,
+    required this.desktop,
     required this.controller,
   });
 
   final ChatMessage message;
   final bool running;
+  final bool desktop;
   final EditorController controller;
 
   @override
@@ -352,10 +386,14 @@ class _Message extends StatelessWidget {
             if (running)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  m.edits == 0 ? 'Working…' : 'Working… ${m.edits} edits',
-                  style: TextStyle(color: colors.outline),
-                ),
+                child: Text(switch ((desktop, m.edits)) {
+                  (true, 0) =>
+                    'Ready. Now ask the AI app on your computer to edit this '
+                        'project',
+                  (true, final n) => 'Open for desktop apps. Edits: $n',
+                  (false, 0) => 'Working…',
+                  (false, final n) => 'Working… $n edits',
+                }, style: TextStyle(color: colors.outline)),
               )
             else if (m.edits > 0)
               Row(

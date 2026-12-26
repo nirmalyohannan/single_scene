@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:qr/qr.dart';
@@ -6,17 +7,65 @@ import 'package:scene_bridge/server.dart';
 
 Future<void> main(List<String> args) async {
   final home = Platform.environment['HOME'];
-  if (home == null || args.isNotEmpty) {
-    stderr.writeln('Usage: scene_bridge');
+  if (home == null) {
+    stderr.writeln('HOME is not set');
     exitCode = 64;
     return;
   }
-  final identity = await Identity.load(
-    Directory('$home/Library/Application Support/SingleSceneBridge'),
+  final folder = Directory(
+    '$home/Library/Application Support/SingleSceneBridge',
   );
+  switch (args) {
+    case []:
+      await _runBridge(folder);
+    case ['mcp']:
+      await serveDesktopApp(folder, stdin, stdout.writeln);
+    default:
+      stdout.writeln(_help);
+      if (args.first != '--help') exitCode = 64;
+  }
+}
+
+/// This program, or how to start it from its source.
+List<String> get _command {
+  final script = Platform.script.toFilePath();
+  return script.endsWith('.dart')
+      ? [Platform.resolvedExecutable, 'run', script]
+      : [Platform.resolvedExecutable];
+}
+
+String get _help {
+  final [program, ...rest] = _command;
+  final config = const JsonEncoder.withIndent('  ').convert({
+    'mcpServers': {
+      'single-scene': {
+        'command': program,
+        'args': [...rest, 'mcp'],
+      },
+    },
+  });
+  final words = [..._command, 'mcp'].map((w) => '"$w"').join(' ');
+  return '''
+scene_bridge          Connect your phone. Keep it running while you edit.
+scene_bridge mcp      For AI apps. They start this by themselves.
+
+To edit from an AI app on this computer, add this server to it once.
+
+Claude Code:
+  claude mcp add --scope user single-scene -- $words
+
+Claude Desktop, Antigravity, Cursor and others, in their MCP settings file:
+$config
+
+Then, with scene_bridge running, open the project on the phone, open AI chat,
+choose "Desktop apps" and press "Let desktop apps edit".''';
+}
+
+Future<void> _runBridge(Directory folder) async {
+  final identity = await Identity.load(folder);
   final bridge = await Bridge.start(
     identity: identity,
-    providers: [ClaudeProvider(), AgyProvider()],
+    providers: [ClaudeProvider(), AgyProvider(), DesktopProvider(folder)],
   );
   final hosts = await _addresses();
   final pairing = Pairing(
@@ -33,6 +82,7 @@ Future<void> main(List<String> args) async {
     ..writeln('Anyone with this code can use your AI tools. Keep it private.')
     ..writeln('AI tools: ${bridge.providers.map((p) => p.label).join(', ')}')
     ..writeln('Addresses: ${hosts.join(', ')}  Port: ${bridge.port}')
+    ..writeln('To edit from other AI apps here, see: scene_bridge --help')
     ..writeln('Press Ctrl+C to stop.');
 
   await ProcessSignal.sigint.watch().first;
