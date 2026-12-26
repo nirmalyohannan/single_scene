@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:scene_bridge/client.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../ai/ai_session.dart';
@@ -13,6 +14,7 @@ import 'clip_panel.dart';
 import 'draw_panel.dart';
 import '../audio/audio_source.dart';
 import '../audio/find_sound_page.dart';
+import '../audio/youtube.dart';
 import '../theme.dart';
 import 'editor_controller.dart';
 import 'editor_layout.dart';
@@ -191,6 +193,7 @@ class _EditorPageState extends State<EditorPage>
                     controller: _c,
                     panel: _panel,
                     onPanel: (panel) => setState(() => _panel = panel),
+                    pairing: () => widget.ai.pairing,
                   ),
                 ),
           strip: TimelineView(controller: _c, strip: true),
@@ -512,7 +515,11 @@ class _Tools extends StatelessWidget {
     required this.controller,
     required this.panel,
     required this.onPanel,
+    required this.pairing,
   });
+
+  /// The computer that is paired now, if any.
+  final Pairing? Function() pairing;
   final EditorController controller;
   final _Panel? panel;
   final ValueChanged<_Panel?> onPanel;
@@ -674,8 +681,13 @@ class _Tools extends StatelessWidget {
         () => Navigator.push(
           context,
           MaterialPageRoute<void>(
-            builder: (_) =>
-                FindSoundPage(controller: c, source: YouTubeOnPhone()),
+            builder: (_) => FindSoundPage(
+              controller: c,
+              source: YouTube(YouTubeOnPhone(), switch (pairing()) {
+                null => null,
+                final p => YouTubeOnComputer(p),
+              }),
+            ),
           ),
         ),
       ),

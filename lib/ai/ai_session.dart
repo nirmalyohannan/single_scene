@@ -67,6 +67,7 @@ class AiSession extends ChangeNotifier {
   final _released = <EditorController>{};
 
   bool get paired => _pairing != null;
+  Pairing? get pairing => _pairing;
   bool get connected => _client?.connected ?? false;
 
   /// Id and label of the AI tools on the computer.

@@ -1,6 +1,6 @@
 # Current State
 
-> **Last updated:** 2026-12-26 · **Observed at commit:** `ec2ffc9` · **Updated by:** Find X9 session
+> **Last updated:** 2026-12-26 · **Observed at commit:** `fd4eebe` · **Updated by:** Find X9 session
 
 ## Snapshot
 
@@ -63,6 +63,17 @@ Built on 2026-12-26: exporting several timelines, comparing timelines, tool sear
 - By hand on the emulator only: picking a colour range by touch, a filter on that range, "Only people", tool search, nesting a timeline, holding a tab to compare, exporting two timelines. A nested timeline was 64 dB from its own export, with equal loudness.
 - Texture unit 6 belongs to `FootageConverter`. Sharing it made HDR and log clips black; only `ColorTest` noticed, so run it after shader changes.
 
+## Look, large picture and hand checks
+
+Built on 2026-12-26, after Phase 7.
+
+- Black and white theme, and a logo that is the sister of Single Shot's (same colours and lines, a film frame instead of a disc).
+- The large picture was recorded on the Find X9 at 120 frames per second while playing. Going to the larger preview takes one gap of 50 ms; the sound goes on.
+- By hand on the emulator, checked against `project.json`: scrolling, splitting, trimming with ripple, reordering, duplicating, overlay, track hide and lock, linked tracks, pasting into another timeline, cloning, moving and deleting timelines, undo, a force stop right after an edit, and renaming, duplicating and deleting projects.
+- That found one fault: the transition button covered the trim handles at a cut. It is now hidden next to the selected clip.
+- `ColorTest` on the emulator: 3 HDR tests fail, because its decoder gives up on 10-bit video. All pass on the Find X9.
+- YouTube through the Mac was tried with real videos on the Mac itself, and from the phone's code in tests. Not from the phone over Wi-Fi.
+
 ## Still open on the Find X9
 
 - Cutting out a real person: quality of the edges, flicker, and how smoothly it plays.
@@ -70,7 +81,6 @@ Built on 2026-12-26: exporting several timelines, comparing timelines, tool sear
 - Our test projects and files were removed. The project that is left on the phone belongs to the owner: do not change or delete it.
 
 - Playing with pitch and noise tools on several clips at once.
-- 10-bit video on the emulator, which copies frames through memory: changed, but not run there since.
 - Scanning the pairing code with the phone's camera.
 
 - Exact copy is not offered for Dolby Vision files, because Android lists their picture twice. This was read from the code, not tried.
@@ -79,11 +89,9 @@ Built on 2026-12-26: exporting several timelines, comparing timelines, tool sear
 
 - Claude Desktop, Cursor and the Antigravity app as MCP clients. Only Claude Code was tried.
 - The end of a desktop session after 30 minutes without use.
-- Timeline thumbnails come from the nearest key frame. In a file with few of them, they can show a moment from beyond the cut.
-- Clips on other tracks following main-track edits, by hand in the app. The commands have tests.
 
 - Pinch and turn on the preview, and most sliders of the Adjust panel, by hand.
-- Pinch zoom, speed, volume, snapping, paste, track menus and project duplication by hand in the app. Their logic has tests, except pinch zoom.
+- Speed, volume, snapping and pinch zoom by hand in the app. They have tests.
 - A green screen with real footage: only a made-up clip was tried.
 - How the sound tools and the 12 sound effects sound to a person: they were only measured, with made-up signals. This includes noise removal on a real recording.
 - Beats with real music: only made-up onsets in tests and a drum loop by hand.
@@ -91,7 +99,7 @@ Built on 2026-12-26: exporting several timelines, comparing timelines, tool sear
 
 ## Next steps
 
-1. Try the cutout with a real person, and Tailscale, with the owner. The YouTube fallback through the Mac bridge, if the phone's own way turns out to fail often. Relinking is low priority because media is copied into the project.
+1. Try the cutout with a real person, and Tailscale, with the owner. Preview proxies only if a phone turns out to be too slow without them.
 
 ## Handover history
 

@@ -84,7 +84,7 @@ ThemeData sceneTheme() {
     ),
     chipTheme: ChipThemeData(
       color: WidgetStateProperty.resolveWith(
-        (s) => whenChosen(s, Colors.white, SceneColors.track),
+        (s) => whenChosen(s, Colors.white, const Color(0xFF23282D)),
       ),
       labelStyle: TextStyle(
         color: WidgetStateColor.resolveWith(

@@ -6,6 +6,7 @@ import 'instructions.dart';
 import 'mcp_server.dart';
 import 'provider.dart';
 import 'security.dart';
+import 'youtube.dart';
 
 class _Turn {
   _Turn(this.id);
@@ -20,7 +21,13 @@ class _Turn {
 /// A turn keeps running while the phone is disconnected. Events and tool calls
 /// the phone missed are sent again when it returns.
 class Bridge {
-  Bridge._(this._identity, this._server, this._mcp, this._providers) {
+  Bridge._(
+    this._identity,
+    this._server,
+    this._mcp,
+    this._providers,
+    this._youtube,
+  ) {
     _server.listen(_onRequest);
   }
 
@@ -30,6 +37,7 @@ class Bridge {
   final HttpServer _server;
   final McpServer _mcp;
   final Map<String, AgentProvider> _providers;
+  final YouTubeOnComputer _youtube;
 
   /// Changes on restart, so the phone knows when old turns are gone.
   final String instance = newSecret();
@@ -49,6 +57,7 @@ class Bridge {
   static Future<Bridge> start({
     required Identity identity,
     required List<AgentProvider> providers,
+    YouTubeOnComputer? youtube,
     Object address = '0.0.0.0',
     int port = 47800,
   }) async {
@@ -61,6 +70,7 @@ class Bridge {
       await HttpServer.bindSecure(address, port, identity.securityContext),
       await McpServer.start(),
       available,
+      youtube ?? YouTubeOnComputer(Directory('${identity.dir.path}/youtube')),
     );
   }
 
@@ -81,6 +91,7 @@ class Bridge {
       await request.response.close();
       return;
     }
+    if (request.uri.path.startsWith('/youtube/')) return _onYouTube(request);
     if (!WebSocketTransformer.isUpgradeRequest(request)) {
       request.response.statusCode = HttpStatus.badRequest;
       await request.response.close();
@@ -104,6 +115,45 @@ class Bridge {
         if (_phone == socket) _phone = null;
       },
     );
+  }
+
+  /// `/youtube/search?q=` answers with JSON lines, `/youtube/sound?id=` with
+  /// the file.
+  Future<void> _onYouTube(HttpRequest request) async {
+    final response = request.response;
+    final query = request.uri.queryParameters;
+    File? file;
+    try {
+      switch (request.uri.path) {
+        case '/youtube/search':
+          final found = await _youtube.search(query['q'] ?? '');
+          response
+            ..headers.contentType = ContentType(
+              'text',
+              'plain',
+              charset: 'utf-8',
+            )
+            ..write(found);
+        case '/youtube/sound':
+          file = await _youtube.download(query['id'] ?? '');
+          response
+            ..contentLength = file.lengthSync()
+            ..headers.set('x-file-name', file.uri.pathSegments.last);
+          await response.addStream(file.openRead());
+        default:
+          response.statusCode = HttpStatus.notFound;
+      }
+    } on YouTubeProblem catch (e) {
+      response
+        ..statusCode = HttpStatus.badGateway
+        ..headers.contentType = ContentType('text', 'plain', charset: 'utf-8')
+        ..write(e.message);
+    } catch (_) {
+      // The phone is gone.
+    } finally {
+      file?.parent.deleteSync(recursive: true);
+      await response.close().catchError((Object _) {});
+    }
   }
 
   void _onMessage(WebSocket socket, Map<String, Object?> m) {

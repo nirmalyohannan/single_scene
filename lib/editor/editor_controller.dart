@@ -81,6 +81,7 @@ class EditorController extends ChangeNotifier {
   final _messages = StreamController<String>.broadcast();
   final _thumbnails = <(String, int), Future<Uint8List?>>{};
   final _positions = <String, int>{};
+  final _zooms = <String, double>{};
   final _waveforms = <String, Uint8List?>{};
   final _textSizes = <String, Size?>{};
   late final List<StreamSubscription<Object?>> _subscriptions;
@@ -989,9 +990,11 @@ class EditorController extends ChangeNotifier {
     if (position != null) _positions[id] = position;
     if (id == _timelineId) return;
     _positions[_timelineId] = this.position.value;
+    _zooms[_timelineId] = zoom.value;
     _timelineId = id;
     _selectedClipId = null;
     this.position.value = (_positions[id] ?? 0).clamp(0, timeline.duration);
+    zoom.value = _zooms[id] ?? zoom.value;
     unawaited(_engine.pause());
     notifyListeners();
     unawaited(_updatePreview());

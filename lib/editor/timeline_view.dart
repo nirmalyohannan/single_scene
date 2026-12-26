@@ -210,6 +210,8 @@ class _TrackRow extends StatelessWidget {
   final double ticksPerPixel;
   final double width;
 
+  bool _isSelected(Clip clip) => controller.selected?.$2.id == clip.id;
+
   @override
   Widget build(BuildContext context) => Container(
     height: track.kind == TrackKind.video ? 56 : 36,
@@ -231,6 +233,9 @@ class _TrackRow extends StatelessWidget {
         if (track.kind == TrackKind.video && !track.locked && !plain)
           for (var i = 1; i < track.clips.length; i++)
             if (track.clips[i - 1].end == track.clips[i].start &&
+                // It would cover the handles for trimming.
+                !_isSelected(track.clips[i - 1]) &&
+                !_isSelected(track.clips[i]) &&
                 x(track.clips[i].start) > 0 &&
                 x(track.clips[i].start) < width)
               Positioned(

@@ -7,37 +7,38 @@ Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator o
 
 ## 1. Projects and media
 
-- [ ] P1 Project list: create, rename, sort, delete (S); duplicate (+)
-- [ ] P1 Import video and photos: multi-select, ordered, from gallery or files (S)
-- [ ] P1 Work with Android limited media access (S)
-- [ ] P1 Background preview proxies, skippable, never used for export (S: "Optimizing media… / Skip")
-- [ ] P1 Autosave, crash recovery, missing-media relink (+)
+- [x] P1 Project list: create, rename, sort, delete (S); duplicate (+)
+- [x] P1 Import video and photos: multi-select, ordered, from gallery or files (S)
+- [x] P1 Work with Android limited media access (S). The system photo picker needs no access at all
+- [ ] P1 Background preview proxies, skippable, never used for export (S: "Optimizing media… / Skip"). Not built: the Find X9 plays three 4K60 clips at once without them
+- [x] P1 Autosave and crash recovery (+). Nothing to relink: media is copied into the project
 - [x] P1 Project settings: aspect ratio 9:16, 3:4, 1:1, 16:9 (S); 4:5, custom (+)
 - [x] P1 Frame rate 24, 30, 60 (S); 23.976, 25, 29.97, 50, 59.94 (+)
 - [x] P7 Camera button (S). Opens the phone's whole camera app, then offers the newest recordings. No camera screen of our own
 
 ## 2. Timeline editing
 
-- [ ] P1 Fixed centre playhead, scrolling timeline, pinch zoom, time ruler (S)
-- [ ] P1 Main track plus stacked overlay, audio and text tracks (S); track lock and hide (+)
-- [ ] P1 Trim handles, split, delete, duplicate, copy, paste, reorder (S)
+- [x] P1 Fixed centre playhead, scrolling timeline, pinch zoom, time ruler (S)
+- [x] P1 Main track plus stacked overlay, audio and text tracks (S); track lock and hide (+)
+- [x] P1 Trim handles, split, delete, duplicate, copy, paste, reorder (S)
 - [x] P1 Undo and redo, saved with the project (S; persistence +)
 - [x] P1 Snapping toggle, frame display toggle, guides toggle (S)
-- [ ] P1 Linked edits: visual or audio clips follow main-track changes (S)
+- [x] P1 Linked edits: visual or audio clips follow main-track changes (S)
 - [x] P2 Multi-select (S)
 - [x] P2 Slip (S); ripple, roll and slide trims (+)
 - [x] P2 Freeze frame, reverse (S)
 - [x] P2 Speed: constant and curve (S)
 - [x] P2 Named, coloured markers (+)
 - [x] P7 Reorderable toolbar and tool search (S)
+- [x] P7 Large picture to watch, by an arrow or a swipe, with a one-row timeline (S)
 
 ## 3. Multiple timelines (R)
 
 Edits has only "Add version" in the project menu (S).
 
 - [x] P1 Many timelines per project, sharing one media pool
-- [ ] P1 Create empty, clone, rename, reorder, delete with undo
-- [ ] P1 Timeline tabs; each keeps its own playhead, zoom, aspect ratio and frame rate
+- [x] P1 Create empty, clone, rename, reorder, delete with undo
+- [x] P1 Timeline tabs; each keeps its own playhead, zoom, aspect ratio and frame rate
 - [x] P2 Copy and paste clips between timelines
 - [x] P2 Reframe a clone to another aspect ratio: change the shape, then fit or fill all pictures in one step
 - [x] P7 Nested timelines (compound clips), with cycle detection. They cannot play backwards, and empty parts are black, not see-through
@@ -45,10 +46,10 @@ Edits has only "Add version" in the project menu (S).
 
 ## 4. Transform and compositing
 
-- [ ] P2 On-canvas move, scale, rotate; crop; mirror (S)
-- [ ] P2 Overlay clips (S); opacity and blend modes (+)
-- [ ] P2 Keyframes on every animatable value (S for the button); easing editor (+)
-- [ ] P2 Transitions between clips (W)
+- [x] P2 On-canvas move, scale, rotate; crop; mirror (S)
+- [x] P2 Overlay clips (S); opacity and blend modes (+)
+- [x] P2 Keyframes on every animatable value (S for the button); easing editor (+)
+- [x] P2 Transitions between clips (W)
 - [x] P4 Masks (S), also on colour layers (+)
 - [x] P4 Green screen (S)
 - [ ] P7 Cutout: on-device subject segmentation (S). Built for people only (ADR 0007), and tested with a drawn person. To check with a real person
@@ -90,7 +91,7 @@ Edits has only "Add version" in the project menu (S).
 - [x] P5 Store source URL, title and channel with the media item
 - [x] P5 Update the extractor without an app release
 - [x] P5 Clear errors for blocked, age-restricted or region-locked items. Only a missing video was tried for real; the rest are matched by their text
-- [ ] P5 Fallback through the Mac bridge
+- [x] P5 Fallback through the Mac bridge, when the phone fails and the bridge runs
 
 ## 7. Text and graphics
 

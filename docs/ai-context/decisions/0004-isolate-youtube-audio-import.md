@@ -20,4 +20,6 @@ We will put YouTube behind an `AudioSourceProvider` interface with on-device yt-
 
 ## Consequences
 
+The bridge downloads its own yt-dlp from the project's releases, checks its SHA-256, and renews it after three days. It does not use or change a copy that the user installed, because those are often too old for YouTube.
+
 Import can be repaired quickly. GPL terms apply when distributing a build that contains these libraries.

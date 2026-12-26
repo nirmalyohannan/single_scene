@@ -14,10 +14,12 @@ import 'package:single_scene/engine/media_engine.dart';
 import 'package:single_scene/theme.dart';
 
 void main() {
-  testWidgets('the picture grows by its arrow and by a swipe', (t) async {
+  final sizes = <Object?>[];
+
+  Future<void> open(WidgetTester t) async {
+    sizes.clear();
     final folder = Directory.systemTemp.createTempSync();
     addTearDown(() => folder.deleteSync(recursive: true));
-    final sizes = <Object?>[];
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('single_scene/engine'),
       (call) async {
@@ -80,6 +82,63 @@ void main() {
       ),
     );
     await t.pumpAndSettle();
+  }
+
+  testWidgets('a clip at a cut can be trimmed by its handle', (t) async {
+    await open(t);
+    // Move to 1 s and cut there.
+    await t.dragFrom(const Offset(300, 600), const Offset(-60, 0));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Split'));
+    await t.pumpAndSettle();
+    final clips = find.bySemanticsLabel('Clip Photo');
+    expect(clips, findsNWidgets(2));
+    expect(find.bySemanticsLabel('Transition'), findsOneWidget);
+    final cut = t.getTopLeft(clips.last).dx;
+    await t.tapAt(t.getTopLeft(clips.last) + const Offset(60, 20));
+    await t.pumpAndSettle();
+    expect(find.bySemanticsLabel('Transition'), findsNothing);
+    final length = t.getSize(clips.last).width;
+    await t.timedDragFrom(
+      Offset(cut + 8, t.getCenter(clips.last).dy),
+      const Offset(30, 0),
+      const Duration(milliseconds: 500),
+    );
+    await t.pumpAndSettle();
+    expect(t.getSize(clips.last).width, closeTo(length - 12, 3));
+    // The first 18 pixels only start the drag.
+    expect(t.getTopLeft(clips.last).dx, closeTo(cut, 1), reason: 'it follows');
+  });
+
+  testWidgets('every timeline keeps its zoom', (t) async {
+    await open(t);
+    double zoom() => t.getSize(find.bySemanticsLabel('Clip Photo').first).width;
+    final usual = zoom();
+    await t.tap(find.byTooltip('Timelines'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Clone this timeline'));
+    await t.pumpAndSettle();
+    final a = await t.startGesture(const Offset(150, 650));
+    final b = await t.startGesture(const Offset(210, 650));
+    for (var i = 0; i < 6; i++) {
+      await a.moveBy(const Offset(-10, 0));
+      await b.moveBy(const Offset(10, 0));
+    }
+    await a.up();
+    await b.up();
+    await t.pumpAndSettle();
+    final wide = zoom();
+    expect(wide, greaterThan(usual * 1.3));
+    await t.tap(find.text('Main'));
+    await t.pumpAndSettle();
+    expect(zoom(), usual);
+    await t.tap(find.text('Main copy'));
+    await t.pumpAndSettle();
+    expect(zoom(), wide);
+  });
+
+  testWidgets('the picture grows by its arrow and by a swipe', (t) async {
+    await open(t);
     double width() => t.getSize(find.byType(PreviewView)).width;
     double height() => t.getSize(find.byType(PreviewView)).height;
     final small = height();

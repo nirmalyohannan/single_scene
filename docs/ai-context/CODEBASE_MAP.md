@@ -5,6 +5,9 @@
 | Responsibility | File | Symbols |
 |---|---|---|
 | App entry | `lib/main.dart` | `main()`, `SingleSceneApp` |
+| Colours and button shapes | `lib/theme.dart` | `sceneTheme()`, `SceneColors` |
+| Logo and launcher icons | `tool/brand/generate_test.dart`, `lib/widgets/wordmark.dart` | `Wordmark` |
+| Editor layout, large picture | `lib/editor/editor_layout.dart` | `EditorLayout` |
 | Project list | `lib/projects/projects_page.dart` | `ProjectsPage` |
 | Project files on disk | `lib/data/project_store.dart` | `ProjectStore` |
 | Editor state, import, autosave | `lib/editor/editor_controller.dart` | `EditorController` |
@@ -37,6 +40,7 @@
 | Noise, echo, room, phone, robot | `android/app/src/main/kotlin/com/example/single_scene/engine/NoiseCleaner.kt`, `android/app/src/main/kotlin/com/example/single_scene/engine/VoiceEffects.kt` | `NoiseProfile`, `NoiseCleaner`, `VoiceEffects`; `ClipProp.snd…` |
 | Loudness (LUFS) | `android/app/src/main/kotlin/com/example/single_scene/engine/Loudness.kt` | `Loudness` |
 | Sound effects library | `lib/editor/sounds_sheet.dart`, `tool/make_sounds.py`, `android/app/src/main/kotlin/com/example/single_scene/SoundPlayer.kt` | `SoundsSheet`, `SoundPlayer` |
+| Sound from YouTube, by the computer | `lib/audio/youtube.dart`, `packages/scene_bridge/lib/src/youtube.dart` | `YouTube`, `YouTubeOnComputer` |
 | Sound from YouTube | `lib/audio/audio_source.dart`, `lib/audio/find_sound_page.dart`, `android/app/src/main/kotlin/com/example/single_scene/YouTubeAudio.kt`, `android/app/src/main/kotlin/com/example/single_scene/YouTubeChannel.kt` | `AudioSourceProvider`, `YouTubeOnPhone`, `FindSoundPage`, `PartSheet`, `YouTubeAudio` |
 | Drawings, shapes, stickers | `packages/scene_core/lib/src/drawing.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/DrawingPicture.kt`, `lib/editor/draw_panel.dart`, `lib/editor/sticker_sheet.dart` | `Stroke`, `Drawing`, `DrawingPicture`, commands `drawing_add`, `drawing_set` |
 | Pictures drawn by Android (text, drawings) | `android/app/src/main/kotlin/com/example/single_scene/engine/CanvasPicture.kt` | `CanvasPicture` |

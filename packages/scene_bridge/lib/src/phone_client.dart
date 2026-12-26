@@ -32,6 +32,30 @@ class Pairing {
     },
   ).toString();
 
+  /// Trusts exactly the certificate from the QR code, nothing else.
+  HttpClient newClient() => HttpClient(context: SecurityContext())
+    ..connectionTimeout = const Duration(seconds: 5)
+    ..badCertificateCallback = (cert, _, _) =>
+        '${sha256.convert(cert.der)}' == fingerprint;
+
+  /// Asks the computer for something, at the first address that answers.
+  /// Closing [client] cancels it.
+  Future<HttpClientResponse> get(HttpClient client, Uri what) async {
+    Object? problem;
+    for (final host in hosts) {
+      try {
+        final request = await client.getUrl(
+          what.replace(scheme: 'https', host: host, port: port),
+        );
+        request.headers.set('Authorization', 'Bearer $token');
+        return await request.close();
+      } on IOException catch (e) {
+        problem = e;
+      }
+    }
+    throw problem!;
+  }
+
   factory Pairing.decode(String text) {
     final uri = Uri.tryParse(text);
     final q = uri?.queryParameters ?? const {};
@@ -202,11 +226,7 @@ class PhoneClient {
 
   Future<WebSocket?> _connect() async {
     for (final host in pairing.hosts) {
-      // Trust exactly the certificate from the QR code, nothing else.
-      final http = HttpClient(context: SecurityContext())
-        ..connectionTimeout = const Duration(seconds: 5)
-        ..badCertificateCallback = (cert, _, _) =>
-            '${sha256.convert(cert.der)}' == pairing.fingerprint;
+      final http = pairing.newClient();
       try {
         final socket = await WebSocket.connect(
           'wss://$host:${pairing.port}/phone',
