@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:scene_bridge/client.dart';
 import 'package:scene_core/scene_core.dart';
 
@@ -115,6 +116,10 @@ class AiSession extends ChangeNotifier {
   var _computer = '';
   String? _provider;
   final _choices = <String, AiChoice>{};
+
+  /// How the computer tells this phone from others.
+  String _deviceId = randomId();
+  String? _deviceName;
   _Turn? _turn;
   Timer? _saveTimer;
   Timer? _idle;
@@ -179,6 +184,7 @@ class AiSession extends ChangeNotifier {
     notifyListeners();
     await _choicesFile.writeAsString(
       jsonEncode({
+        'device': _deviceId,
         'provider': _provider,
         'tools': {
           for (final MapEntry(:key, value: (:model, :effort))
@@ -223,8 +229,20 @@ class AiSession extends ChangeNotifier {
           effort: value['effort'] as String?,
         );
       }
+      if (json['device'] case final String id) {
+        _deviceId = id;
+      } else {
+        await _saveChoices();
+      }
     } on Object {
-      // Nothing chosen yet.
+      await _saveChoices(); // Nothing chosen yet.
+    }
+    try {
+      _deviceName = await _background.deviceName();
+    } on PlatformException {
+      // The computer calls it "Phone".
+    } on MissingPluginException {
+      // Only Android has this.
     }
     try {
       _pairing = Pairing.decode(await _pairingFile.readAsString());
@@ -260,6 +278,8 @@ class AiSession extends ChangeNotifier {
       pairing: _pairing!,
       tools: ToolHost.tools,
       runTool: _runTool,
+      deviceId: _deviceId,
+      deviceName: _deviceName,
     )..events.listen(_onEvent);
     _client!.start();
   }
@@ -407,6 +427,7 @@ class AiSession extends ChangeNotifier {
       sessionId: memory?.sessionId,
       model: turn.choice.model,
       effort: turn.choice.effort,
+      project: turn.controller.project.name,
     );
   }
 

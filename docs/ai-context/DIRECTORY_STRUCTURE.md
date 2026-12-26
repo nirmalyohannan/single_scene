@@ -7,6 +7,7 @@
 | `lib/` | App code by area: projects, editor, data (storage), engine (channel), widgets |
 | `packages/scene_core/` | Project model, commands, undo and AI tools; pure Dart |
 | `packages/scene_bridge/` | Mac bridge and the phone's connection client; pure Dart |
+| `desktop/` | Mac app in the menu bar, in Swift; contains and runs the bridge. `desktop/build.sh` builds it |
 | `test/` | Tests for storage and the scene sent to the engine |
 | `android/` | Android host project; Kotlin entry in `android/app/src/main/kotlin/com/example/single_scene/MainActivity.kt` |
 | `ios/`, `macos/`, `linux/`, `windows/`, `web/` | Template host projects |

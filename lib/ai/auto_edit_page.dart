@@ -312,7 +312,7 @@ class _AutoEditPageState extends State<AutoEditPage> {
               contentPadding: EdgeInsets.zero,
               leading: const Icon(SceneIcons.notConnected),
               title: const Text('Your computer does not answer'),
-              subtitle: const Text('Is scene_bridge running on it?'),
+              subtitle: const Text('Is Single Scene open on it?'),
               onTap: _openSettings,
               trailing: TextButton(
                 onPressed: _s.retryNow,

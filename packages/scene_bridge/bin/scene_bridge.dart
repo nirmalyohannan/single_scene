@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -18,6 +19,8 @@ Future<void> main(List<String> args) async {
   switch (args) {
     case []:
       await _runBridge(folder);
+    case ['app']:
+      await _serveApp(folder);
     case ['mcp']:
       await serveDesktopApp(folder, stdin, stdout.writeln);
     default:
@@ -61,19 +64,86 @@ Then, with scene_bridge running, open the project on the phone, open Auto Edit,
 choose "Desktop apps" and press "Let desktop apps edit".''';
 }
 
+Future<Bridge> _start(Identity identity) => Bridge.start(
+  identity: identity,
+  providers: [ClaudeProvider(), AgyProvider(), DesktopProvider(identity.dir)],
+);
+
+String _pairing(Identity identity, Bridge bridge, List<String> hosts) =>
+    Pairing(
+      hosts: hosts,
+      port: bridge.port,
+      token: identity.token,
+      fingerprint: identity.certificateFingerprint,
+    ).encode();
+
+/// For the Mac app in `desktop/`, which starts this program. It gets what it
+/// shows as JSON lines, writes commands, and ends this by closing the input,
+/// which also happens if it crashes.
+Future<void> _serveApp(Directory folder) async {
+  final Identity identity;
+  final Bridge bridge;
+  try {
+    identity = await Identity.load(folder);
+    bridge = await _start(identity);
+  } on Object catch (e) {
+    stdout.writeln(
+      jsonEncode({
+        't': 'error',
+        'inUse': e is SocketException && e.osError?.errorCode == 48,
+        'message': '$e',
+      }),
+    );
+    await stdout.flush();
+    exit(1);
+  }
+  var hosts = await _addresses();
+  void report() => stdout.writeln(
+    jsonEncode({
+      't': 'status',
+      ...bridge.status(),
+      'addresses': hosts,
+      'pairing': _pairing(identity, bridge, hosts),
+      'command': [..._command, 'mcp'],
+    }),
+  );
+  Timer? soon;
+  void reportSoon() => soon ??= Timer(const Duration(milliseconds: 150), () {
+    soon = null;
+    report();
+  });
+  bridge.onChange = reportSoon;
+  report();
+  // The Mac may have changed to another network.
+  final watch = Timer.periodic(const Duration(seconds: 10), (_) async {
+    final now = await _addresses();
+    if (now.join() == hosts.join()) return;
+    hosts = now;
+    reportSoon();
+  });
+  final commands = stdin
+      .transform(utf8.decoder)
+      .transform(const LineSplitter());
+  await for (final line in commands) {
+    switch (jsonDecode(line)) {
+      case {'do': 'stop', 'job': final String id}:
+        bridge.stopJob(id);
+      case {'do': 'refresh'}:
+        unawaited(bridge.refreshTools());
+      case {'do': 'renew'}:
+        await bridge.renewPairing();
+    }
+  }
+  watch.cancel();
+  await bridge.close();
+  exit(0);
+}
+
 Future<void> _runBridge(Directory folder) async {
   final identity = await Identity.load(folder);
-  final bridge = await Bridge.start(
-    identity: identity,
-    providers: [ClaudeProvider(), AgyProvider(), DesktopProvider(folder)],
-  );
+  final bridge = await _start(identity);
   final hosts = await _addresses();
-  final pairing = Pairing(
-    hosts: hosts,
-    port: bridge.port,
-    token: identity.token,
-    fingerprint: identity.certificateFingerprint,
-  ).encode();
+  final pairing = _pairing(identity, bridge, hosts);
 
   stdout
     ..writeln(_qr(pairing))

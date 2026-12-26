@@ -22,9 +22,12 @@ class AgyProvider implements AgentProvider {
   @override
   Future<bool> isInstalled() => commandExists(command);
 
+  /// Otherwise each command adds a file to its own folder.
+  static const _noLog = ['--log-file', '/dev/null'];
+
   @override
   Future<List<AiModel>> models() async {
-    final result = await Process.run(command, ['models']);
+    final result = await Process.run(command, [..._noLog, 'models']);
     final found = readModels('${result.stdout}');
     if (result.exitCode != 0 || found.isEmpty) {
       throw AgentException(
@@ -71,6 +74,7 @@ class AgyProvider implements AgentProvider {
   Future<void> forget(String sessionId, Directory workDir) async {
     if (!RegExp(r'^[\w-]+$').hasMatch(sessionId)) return;
     final result = await Process.run(command, [
+      ..._noLog,
       'conversations',
       'clean',
       '--yes',
@@ -90,25 +94,24 @@ class AgyProvider implements AgentProvider {
     }
   }
 
-  static File _log(Directory workDir) => File('${workDir.path}/agy.log');
+  static final _logName = RegExp(r'/agy[^/]*\.log$');
 
   @override
   Future<void> tidy(Directory workDir) async {
-    final log = _log(workDir);
-    if (log.existsSync()) await log.delete();
+    if (!workDir.existsSync()) return;
+    for (final file in workDir.listSync()) {
+      if (_logName.hasMatch(file.path)) await file.delete();
+    }
   }
 
   @override
   Stream<AgentEvent> run(AgentRequest request) => runProcess(
-    () async {
-      await tidy(request.workDir);
-      return Process.start(command, [
-        'acp',
-        // Otherwise it adds a file to its own folder for each run.
-        '--log-file',
-        _log(request.workDir).path,
-      ], workingDirectory: request.workDir.path);
-    },
+    () => Process.start(command, [
+      'acp',
+      // Otherwise it adds a file to its own folder for each run.
+      '--log-file',
+      '${request.workDir.path}/agy-${DateTime.now().microsecondsSinceEpoch}.log',
+    ], workingDirectory: request.workDir.path),
     (process, emit) async {
       final rpc = _Acp(process, emit);
       await rpc.call('initialize', {
@@ -174,6 +177,18 @@ class AgyProvider implements AgentProvider {
           },
         ],
       });
+      if (reply['usage'] case {
+        'inputTokens': final int read,
+        'outputTokens': final int written,
+      }) {
+        final cached = (reply['usage'] as Map)['cachedReadTokens'];
+        emit(
+          AgentUsage(
+            read: read + (cached is int ? cached : 0),
+            written: written,
+          ),
+        );
+      }
       if (rpc.refused) {
         // Antigravity ends its turn without a word after a refusal.
         throw AgentException(

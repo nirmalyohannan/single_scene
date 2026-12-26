@@ -127,6 +127,8 @@ Edits has only "Add version" in the project menu (S).
 - [x] P6 Settings: computer, AI, model and effort
 - [x] P6 Moving border and badge on the timeline and project the AI works on
 - [x] P6 No leftovers: conversations on the Mac are deleted with the chat or after 30 days, logs daily
+- [x] P6 Mac app with a menu bar icon: status, phones, running jobs with Stop, AI usage and plan limits, start at login
+- [x] P6 Several phones at one Mac at the same time
 - [ ] P6 Internet access away from home
 
 ## Left out on purpose

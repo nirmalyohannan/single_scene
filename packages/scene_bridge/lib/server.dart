@@ -1,6 +1,7 @@
 /// The computer's side of the connection.
 library;
 
+export 'src/activity.dart';
 export 'src/agy_provider.dart';
 export 'src/ai_tool.dart';
 export 'src/bridge.dart';

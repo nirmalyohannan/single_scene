@@ -38,8 +38,9 @@ class _PairPageState extends State<PairPage> {
       padding: const EdgeInsets.all(24),
       children: [
         const Text(
-          'Run scene_bridge on the computer that you want to use. Scan the code '
-          'it shows with your camera app, or paste it here. A computer that '
+          'Open Single Scene on the Mac that you want to use, and choose '
+          '"Phones" there. Scan the code with your camera app, or paste it '
+          'here. A computer that '
           'was connected before is replaced.',
         ),
         const SizedBox(height: 16),

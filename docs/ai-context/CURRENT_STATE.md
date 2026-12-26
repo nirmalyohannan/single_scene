@@ -1,6 +1,6 @@
 # Current State
 
-> **Last updated:** 2026-12-26 · **Observed at commit:** `fd2fa9f` and the commit after it · **Updated by:** Find X9 session
+> **Last updated:** 2026-12-26 · **Observed at commit:** `0a36988` and the commit after it · **Updated by:** Find X9 session
 
 ## Snapshot
 
@@ -70,7 +70,6 @@ Built on 2026-12-26, asked for by the owner after trying the app.
 - Find X9: YouTube search in 3 s, a tapped song plays after about 6 s, added, and the cache folder empty afterwards. Bridge reached over Wi-Fi; a request with Claude, Haiku, low effort.
 - Emulator, real AIs: Antigravity graded a copy after a photo reference; Claude (Haiku) described a video reference rightly, and added a title with a pop sound at the same moment. Deleting the chats removed both conversations from the Mac.
 - `live_check.dart` passes with both AIs, including model, effort and deletion.
-- One bridge serves one phone at a time: two running apps paired with it keep taking the connection from each other.
 - The theme makes the icons of all icon buttons white. Filled ones need `onWhiteButton`.
 - A method channel cannot return Kotlin's `Unit`; it crashes the app.
 
@@ -82,6 +81,16 @@ Built on 2026-12-26, asked for by the owner.
 - `live_check.dart` passes with both AIs, including another model within a conversation and a lost conversation.
 - Find X9: `FilesTest` (PDF, Word, PowerPoint, Excel, zip) passes.
 - `file_selector` reads whole files into memory, so large videos are picked with `MainActivity.pickFiles` instead. It is still used for subtitles, fonts and looks.
+
+## Mac app
+
+Built on 2026-12-26, asked for by the owner. Installed in `/Applications` on the owner's Mac.
+
+- Tried on the Mac: it restarts a crashed bridge after 5 s, leaves nothing running after a quit or crash, and takes over when a Terminal copy ends. The question before quitting, Stop, the login switch and keeping the Mac awake work.
+- The Find X9 connects and appears with its own name. The AI jobs were real (Claude Haiku and Antigravity), but came from a test program on the Mac, not from the phone.
+- Two phones at once: in tests only.
+- When an app enters the Dock while a full-screen app is in front, macOS moves its window to another desktop space. `DesktopApp.open()` fetches it.
+- `agy` writes a log for each command unless told otherwise; `agy conversations list` shows only 20 unless given `--limit 0`.
 
 ## Look, large picture and hand checks
 
@@ -109,6 +118,8 @@ Built on 2026-12-26, after Phase 7.
 
 - Claude Desktop, Cursor and the Antigravity app as MCP clients. Only Claude Code was tried.
 - The end of a desktop session after 30 minutes without use.
+
+- The Mac app on another Mac, or on macOS older than 27.
 
 - Pinch and turn on the preview, and most sliders of the Adjust panel, by hand.
 - Speed, volume, snapping and pinch zoom by hand in the app. They have tests.

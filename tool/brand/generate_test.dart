@@ -137,17 +137,20 @@ Future<void> _write(
   Image? gradient, {
   required double width,
   _Shape shape = _Shape.none,
+  double margin = 0,
 }) async {
   final recorder = PictureRecorder();
   final canvas = Canvas(recorder);
-  final all = Offset.zero & Size.square(size.toDouble());
+  final all = (Offset.zero & Size.square(size.toDouble())).deflate(
+    size * margin,
+  );
   if (shape == _Shape.rounded) {
     canvas.drawRRect(
-      RRect.fromRectAndRadius(all, Radius.circular(size * 0.2237)),
+      RRect.fromRectAndRadius(all, Radius.circular(all.width * 0.2237)),
       Paint()..shader = Gradient.linear(all.topCenter, all.bottomCenter, _tile),
     );
   }
-  final scale = size * width / _mark.width;
+  final scale = all.width * width / _mark.width;
   canvas
     ..translate(all.center.dx, all.center.dy)
     ..scale(scale)
@@ -169,6 +172,15 @@ void main() {
       gradient,
       width: 0.68,
       shape: _Shape.rounded,
+    );
+    // Mac icons leave a margin.
+    await _write(
+      'desktop/AppIcon.png',
+      1024,
+      gradient,
+      width: 0.68,
+      shape: _Shape.rounded,
+      margin: 100 / 1024,
     );
     const densities = {
       'mdpi': 1.0,

@@ -80,7 +80,11 @@
 | Undo, revisions, retries | `packages/scene_core/lib/src/editor.dart` | `Editor.apply()` |
 | AI tool list and execution | `packages/scene_core/lib/src/tools.dart` | `ToolHost` |
 | Mac bridge entry | `packages/scene_bridge/bin/scene_bridge.dart` | `main()` |
-| Turns, reconnects | `packages/scene_bridge/lib/src/bridge.dart` | `Bridge` |
+| Mac app: window, menu bar | `desktop/Sources/Desktop/DesktopApp.swift`, `desktop/Sources/Desktop/MainView.swift`, `desktop/Sources/Desktop/MenuView.swift` | `DesktopApp`, `MainView`, `MenuView` |
+| Mac app: running the bridge, reading its reports | `desktop/Sources/Desktop/BridgeRunner.swift`, `desktop/Sources/Desktop/Status.swift` | `BridgeRunner`, `Report` |
+| What the Mac app shows of the past | `packages/scene_bridge/lib/src/activity.dart` | `Activity`, `Bridge.status()` |
+| Phones, requests, pairing | `packages/scene_bridge/lib/src/bridge.dart` | `Bridge` |
+| Turns, reconnects | `packages/scene_bridge/lib/src/phone_link.dart` | `_PhoneLink` |
 | Phone connection | `packages/scene_bridge/lib/src/phone_client.dart` | `PhoneClient`, `Pairing` |
 | MCP server | `packages/scene_bridge/lib/src/mcp_server.dart` | `McpServer` |
 | AI tools | `packages/scene_bridge/lib/src/claude_provider.dart`, `packages/scene_bridge/lib/src/agy_provider.dart` | `ClaudeProvider`, `AgyProvider` |

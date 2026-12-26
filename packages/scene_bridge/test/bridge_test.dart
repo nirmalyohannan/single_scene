@@ -377,6 +377,122 @@ void main() {
     expect((await first).error, isNull);
   });
 
+  test('two phones work at the same time, and the app sees both', () async {
+    final a = FakePhone(phone.client.pairing, id: 'a');
+    final b = FakePhone(phone.client.pairing, id: 'b');
+    addTearDown(a.client.close);
+    addTearDown(b.client.close);
+    final both = Completer<void>();
+    var running = 0;
+    provider.script = (r, emit) async {
+      if (++running == 2) both.complete();
+      await both.future;
+      final result = await callTool(r, 'project_rename', {'name': r.prompt});
+      expect(result['isError'], isNull);
+      emit(AgentUsage(read: 10, written: 2));
+      emit(AgentLimits([(label: 'Week', used: 0.5, resets: null)]));
+    };
+    Future<TurnDone> ask(FakePhone p, String text) {
+      final done = p.client.events.where((e) => e is TurnDone).first;
+      p.client
+        ..start()
+        ..prompt(
+          turnId: text,
+          provider: 'fake',
+          text: text,
+          model: 'small',
+          project: 'Film',
+        );
+      return done.then((e) => e as TurnDone);
+    }
+
+    var most = 0;
+    bridge.onChange = () {
+      final n = (bridge.status()['jobs']! as List).length;
+      if (n > most) most = n;
+    };
+    final done = await Future.wait([
+      ask(a, 'First wish'),
+      ask(b, 'Second wish'),
+    ]).timeout(const Duration(seconds: 15));
+    expect(done.map((d) => d.error), [null, null]);
+    expect(a.editor.project.name, 'First wish');
+    expect(b.editor.project.name, 'Second wish');
+    expect(most, 2);
+
+    final status = jsonDecode(jsonEncode(bridge.status())) as Map;
+    expect(status['jobs'], isEmpty);
+    expect(
+      (status['devices'] as List).map((d) => (d['name'], d['connected'])),
+      containsAll([('Phone a', true), ('Phone b', true)]),
+    );
+    final job = (status['history'] as List).first as Map;
+    expect(job['project'], 'Film');
+    expect((job['read'], job['written'], job['steps']), (10, 2, 1));
+    expect(job.containsKey('ended'), isFalse);
+    expect(((status['limits'] as Map)['fake'] as Map)['windows'], [
+      {'label': 'Week', 'used': 0.5},
+    ]);
+    expect(
+      File('${dir.path}/activity.json').readAsStringSync(),
+      isNot(contains('wish')),
+      reason: 'no words of requests are kept',
+    );
+  });
+
+  test('the app can stop a job and shut out phones', () async {
+    final started = Completer<void>();
+    provider.script = (_, _) {
+      started.complete();
+      return Completer<void>().future;
+    };
+    final done = prompt();
+    await started.future;
+    bridge.stopJob('other');
+    bridge.stopJob('t1');
+    expect((await done).error, 'Stopped');
+    expect((bridge.status()['history']! as List).first['ended'], 'stopped');
+
+    final before = identity.token;
+    final gone = phone.client.events.firstWhere(
+      (e) => e is BridgeStatus && !e.connected,
+    );
+    await bridge.renewPairing();
+    await gone;
+    phone.client.retryNow();
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(phone.client.connected, isFalse);
+    expect(identity.token, isNot(before));
+    expect((await Identity.load(dir)).token, identity.token);
+  });
+
+  test('Claude Code tells its use and the limits of the plan', () {
+    final usage =
+        ClaudeProvider.parseLine({
+              'type': 'result',
+              'usage': {
+                'input_tokens': 1,
+                'cache_read_input_tokens': 20,
+                'output_tokens': 3,
+              },
+            }).single
+            as AgentUsage;
+    expect((usage.read, usage.written), (21, 3));
+    final limits =
+        ClaudeProvider.parseLine({
+              'type': 'rate_limit_event',
+              'rate_limit_info': {
+                'unifiedWindows': {
+                  'five_hour': {'utilization': 0.13, 'resetsAt': 1798302600},
+                  'other': {'status': 'allowed'},
+                },
+              },
+            }).single
+            as AgentLimits;
+    expect(limits.windows.single.label, '5 hours');
+    expect(limits.windows.single.used, 0.13);
+  });
+
   test('the MCP server needs its token and refuses web pages', () async {
     provider.script = (r, _) async {
       final list = rpc('tools/list');

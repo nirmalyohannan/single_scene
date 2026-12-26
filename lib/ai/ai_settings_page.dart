@@ -74,10 +74,7 @@ class AiSettingsPage extends StatelessWidget {
     final pairing = session.pairing;
     if (pairing == null) {
       return [
-        _note(
-          'The AI runs on your computer, through the small program '
-          'scene_bridge.',
-        ),
+        _note('The AI runs on your Mac, through the Single Scene app there.'),
         FilledButton(
           onPressed: () => _pair(context),
           child: const Text('Connect to your computer'),
@@ -104,8 +101,8 @@ class AiSettingsPage extends StatelessWidget {
       ),
       if (!session.connected)
         _note(
-          'Check that scene_bridge is running on this computer, that the '
-          'computer is awake, and that both are on the same Wi-Fi or '
+          'Check that Single Scene is open on your Mac, that the '
+          'Mac is awake, and that both are on the same Wi-Fi or '
           'Tailscale. The app also keeps trying by itself.',
         ),
       Wrap(

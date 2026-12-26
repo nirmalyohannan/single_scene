@@ -33,8 +33,16 @@ class DesktopProvider implements AgentProvider {
   @override
   Future<void> tidy(Directory workDir) async {}
 
+  var _open = false;
+
   @override
   Stream<AgentEvent> run(AgentRequest request) {
+    if (_open) {
+      return Stream.error(
+        AgentException('Another phone is already open for desktop apps'),
+      );
+    }
+    _open = true;
     final file = _sessionFile(dir);
     late final StreamController<AgentEvent> controller;
     controller = StreamController(
@@ -54,6 +62,7 @@ class DesktopProvider implements AgentProvider {
         }
       },
       onCancel: () {
+        _open = false;
         if (file.existsSync()) file.deleteSync();
       },
     );

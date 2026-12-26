@@ -5,10 +5,12 @@ import 'package:scene_core/scene_core.dart';
 
 /// Stands in for the phone app: a toy project and its connection.
 class FakePhone {
-  FakePhone(Pairing pairing) {
+  FakePhone(Pairing pairing, {String? id}) {
     final host = ToolHost(editor);
     client = PhoneClient(
       pairing: pairing,
+      deviceId: id,
+      deviceName: id == null ? null : 'Phone $id',
       tools: ToolHost.tools,
       runTool: (name, args, {required turnId, required callId}) {
         toolCalls.add(name);

@@ -17,6 +17,21 @@ class AgentSession extends AgentEvent {
   final String id;
 }
 
+/// The tokens of the whole turn so far.
+class AgentUsage extends AgentEvent {
+  AgentUsage({required this.read, required this.written});
+
+  /// Includes those that were cached.
+  final int read;
+  final int written;
+}
+
+/// How much of the user's plan is used.
+class AgentLimits extends AgentEvent {
+  AgentLimits(this.windows);
+  final List<({String label, double used, DateTime? resets})> windows;
+}
+
 class AgentRequest {
   AgentRequest({
     required this.prompt,

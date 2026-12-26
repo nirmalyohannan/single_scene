@@ -29,7 +29,9 @@ class Identity {
   Identity._(this.dir, this.token, this.certificateFingerprint);
 
   final Directory dir;
-  final String token;
+
+  /// What phones need to connect.
+  String token;
   final String certificateFingerprint;
 
   String get _cert => '${dir.path}/cert.pem';
@@ -62,6 +64,14 @@ class Identity {
       (await token.readAsString()).trim(),
       fingerprint(base64.decode(body)),
     );
+  }
+
+  /// Shuts out every phone that was paired.
+  Future<void> renewToken() async {
+    final file = File('${dir.path}/token');
+    final next = newSecret();
+    await file.writeAsString(next, flush: true); // Keeps its permissions.
+    token = next;
   }
 
   static Future<void> _run(String command, List<String> args) async {

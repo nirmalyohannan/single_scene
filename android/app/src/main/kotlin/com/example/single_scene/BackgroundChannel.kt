@@ -1,7 +1,9 @@
 package com.example.single_scene
 
 import android.content.Context
+import android.os.Build
 import android.os.PowerManager
+import android.provider.Settings
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
@@ -32,6 +34,10 @@ class BackgroundChannel(context: Context, messenger: BinaryMessenger) {
                     MainActivity.askToRunInBackground()
                     result.success(null)
                 }
+                "deviceName" -> result.success(
+                    Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)
+                        ?.takeIf { it.isNotBlank() } ?: Build.MODEL,
+                )
                 "takeLink" -> {
                     result.success(link)
                     link = null

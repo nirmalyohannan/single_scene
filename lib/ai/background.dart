@@ -31,6 +31,9 @@ class Background {
   Future<void> askToBeAllowed() =>
       _channel.invokeMethod('askToRunInBackground');
 
+  /// What the user calls this phone, or its model.
+  Future<String?> deviceName() => _channel.invokeMethod('deviceName');
+
   /// The link that started the app, if any.
   Future<String?> takeLink() => _channel.invokeMethod('takeLink');
 }

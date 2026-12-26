@@ -145,7 +145,13 @@ class PhoneClient {
     required this.pairing,
     required this.tools,
     required this.runTool,
+    this.deviceId,
+    this.deviceName,
   });
+
+  /// So that the computer can tell its phones apart, and name them.
+  final String? deviceId;
+  final String? deviceName;
 
   final Pairing pairing;
   final List<Map<String, Object?>> tools;
@@ -191,6 +197,7 @@ class PhoneClient {
     String? sessionId,
     String? model,
     String? effort,
+    String? project,
   }) {
     final message = {
       't': 'prompt',
@@ -200,6 +207,7 @@ class PhoneClient {
       'sessionId': ?sessionId,
       'model': ?model,
       'effort': ?effort,
+      'project': ?project,
     };
     _waiting[turnId] = message;
     _send(message);
@@ -271,6 +279,8 @@ class PhoneClient {
       't': 'hello',
       'instance': _instance,
       'lastSeq': _lastSeq,
+      'device': ?deviceId,
+      'deviceName': ?deviceName,
       'tools': tools,
     });
     try {

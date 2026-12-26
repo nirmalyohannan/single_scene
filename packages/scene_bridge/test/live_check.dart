@@ -103,7 +103,7 @@ Future<void> main(List<String> args) async {
         ? Directory('${Platform.environment['HOME']}/.claude/projects')
               .listSync()
               .any((d) => File('${d.path}/$session.jsonl').existsSync())
-        : '${(await Process.run('agy', ['conversations', 'list'])).stdout}'
+        : '${(await Process.run('agy', ['conversations', 'list', '--limit', '0'])).stdout}'
               .contains(session!);
     check('conversation is kept', await isKept());
     phone.client.forget(id, session!);

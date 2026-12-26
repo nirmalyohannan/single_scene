@@ -238,6 +238,41 @@ class ClaudeProvider implements AgentProvider {
         },
       }:
         yield AgentText('\n\n');
+      case {'type': 'result', 'usage': final Map usage}:
+        int count(String name) => switch (usage[name]) {
+          final int n => n,
+          _ => 0,
+        };
+        yield AgentUsage(
+          read:
+              count('input_tokens') +
+              count('cache_creation_input_tokens') +
+              count('cache_read_input_tokens'),
+          written: count('output_tokens'),
+        );
+      case {
+        'type': 'rate_limit_event',
+        'rate_limit_info': {'unifiedWindows': final Map windows},
+      }:
+        yield AgentLimits([
+          for (final MapEntry(:key, :value) in windows.entries)
+            if (value case {'utilization': final num used})
+              (
+                label: switch (key) {
+                  'five_hour' => '5 hours',
+                  'seven_day' => 'Week',
+                  _ => '$key'.replaceAll('_', ' '),
+                },
+                used: used.toDouble(),
+                resets: switch (value['resetsAt']) {
+                  final int s => DateTime.fromMillisecondsSinceEpoch(
+                    s * 1000,
+                    isUtc: true,
+                  ),
+                  _ => null,
+                },
+              ),
+        ]);
     }
   }
 }
