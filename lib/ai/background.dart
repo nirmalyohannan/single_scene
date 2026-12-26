@@ -23,6 +23,14 @@ class Background {
   Future<void> begin(String project) => _channel.invokeMethod('begin', project);
   Future<void> end() => _channel.invokeMethod('end');
 
+  /// Whether Android lets the app work for long with the screen off.
+  Future<bool> isAllowed() async =>
+      await _channel.invokeMethod<bool>('mayRunInBackground') ?? true;
+
+  /// Shows Android's question about it.
+  Future<void> askToBeAllowed() =>
+      _channel.invokeMethod('askToRunInBackground');
+
   /// The link that started the app, if any.
   Future<String?> takeLink() => _channel.invokeMethod('takeLink');
 }

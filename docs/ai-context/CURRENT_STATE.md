@@ -45,6 +45,7 @@ Every phase in order. The Find X9 is available since 2026-12-26 and may be used 
 - YouTube: results in 3 s, sound after about 5 s, import at once after listening. YouTube refuses the quick way (yt-dlp's `visionos` client) now and then with error 403; it is tried twice, and then the slow way takes about 15 s more, for a JavaScript puzzle. yt-dlp's cache does not shorten it, and `skip=hls,dash` gained nothing.
 - Android's `MediaPlayer` never starts YouTube's separate sound streams, so listening fetches the file first.
 - `uiautomator` waits for animations to end, so do not time anything with it.
+- ColorOS freezes the app about 20 s after the screen turns off, although its service and wake lock are active, and closes its connection. It was frozen after its card was swiped away; without the swipe this was not tried. It reconnects by itself when the screen turns on, and no edit was lost. With Android's battery exemption it is still frozen at times, but the next message from the computer wakes it within a second. The chat now asks for the exemption.
 - Each `adb install` shows a prompt on the phone that must be accepted. The phone's "cursive" font is not the usual one.
 
 ## Still open on the Find X9
@@ -60,6 +61,8 @@ Every phase in order. The Find X9 is available since 2026-12-26 and may be used 
 - Exact copy is not offered for Dolby Vision files, because Android lists their picture twice. This was read from the code, not tried.
 
 ## Not verified
+
+- The AI looking at frames (`view_frames`), its test `givesStillsAsPictures`, and the chat's battery notice: written and built, but not run on a phone.
 
 - The app with the real `agy`. The bridge was tested with it, and the app with the real `claude`.
 - Clips on other tracks following main-track edits, by hand in the app. The commands have tests.

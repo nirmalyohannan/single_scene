@@ -68,6 +68,7 @@ void main() {
   late AiSession ai;
   late EditorController c;
   final background = <String>[];
+  var stills = const <Object?, Object?>{};
 
   setUpAll(() async {
     dir = await Directory.systemTemp.createTemp('ai_test');
@@ -82,6 +83,13 @@ void main() {
         MethodChannel('single_scene/$name'),
         (call) async {
           if (name == 'background') background.add(call.method);
+          if (call.method == 'stills') {
+            stills = call.arguments as Map;
+            return [
+              for (final _ in stills['timesUs'] as List)
+                Uint8List.fromList([1, 2, 3]),
+            ];
+          }
           return null;
         },
       );
@@ -238,6 +246,37 @@ void main() {
     expect(afterStop['isError'], isTrue);
     end.complete('');
     expect(c.project.name, 'P');
+  });
+
+  test('the AI sees frames only in a chat that allows it', () async {
+    late Map<String, Object?> shown;
+    late Map<String, Object?> outside;
+    fake.answer = (_, tool) async {
+      final id = c.timeline.id;
+      shown = await tool('view_frames', {
+        'timelineId': id,
+        'frames': [0, 30],
+      });
+      outside = await tool('view_frames', {
+        'timelineId': id,
+        'frames': [9999],
+      });
+      return 'Seen';
+    };
+    final chat = await ask('Look');
+    expect(shown['isError'], isTrue);
+    expect('$shown', contains('Show frames to AI'));
+    expect(stills, isEmpty);
+
+    chat.showsVideo = true;
+    await ask('Look again', chat: chat);
+    final content = (shown['content']! as List).cast<Map>();
+    expect(content.map((e) => e['type']), ['text', 'image', 'text', 'image']);
+    expect(content[1]['data'], 'AQID');
+    expect(stills['timesUs'], [0, 1000000]);
+    expect((stills['scene']! as Map)['height'], lessThanOrEqualTo(640));
+    expect(outside['isError'], isTrue);
+    expect(Chat.fromJson(chat.toJson()).showsVideo, isTrue);
   });
 
   test('another AI gets the earlier conversation as text', () async {

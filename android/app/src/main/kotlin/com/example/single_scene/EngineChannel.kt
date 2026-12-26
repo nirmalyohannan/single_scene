@@ -31,6 +31,7 @@ import com.example.single_scene.engine.TextLayout
 import com.example.single_scene.engine.TextStyle
 import com.example.single_scene.engine.Waveform
 import com.example.single_scene.engine.probeMedia
+import com.example.single_scene.engine.stillsOf
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -130,6 +131,12 @@ class EngineChannel(
                 framePixels(
                     call.argument<String>("path")!!, call.argument<Number>("timeUs")!!.toLong(),
                     call.argument<String>("footage"),
+                )
+            }
+            "stills" -> background(files, result) {
+                stillsOf(
+                    Scene.fromMap(call.argument<Map<*, *>>("scene")!!),
+                    call.argument<List<Number>>("timesUs")!!.map { it.toLong() },
                 )
             }
             "saveText" -> background(files, result) {

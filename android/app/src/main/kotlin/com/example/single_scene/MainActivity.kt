@@ -1,11 +1,14 @@
 package com.example.single_scene
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import java.lang.ref.WeakReference
@@ -66,6 +69,21 @@ class MainActivity : FlutterActivity() {
         }
 
         private var visible: WeakReference<MainActivity>? = null
+
+        /**
+         * Without this, some phones freeze the app soon after the screen turns
+         * off, even while its service runs.
+         */
+        @SuppressLint("BatteryLife") // The app is not in the Play Store, whose rules limit this.
+        fun askToRunInBackground() {
+            val activity = visible?.get() ?: return
+            activity.startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:${activity.packageName}"),
+                ),
+            )
+        }
 
         /** Without this permission work still runs, but its notification is hidden. */
         fun askToShowNotifications() {

@@ -1,6 +1,7 @@
 package com.example.single_scene.engine
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.media.MediaMetadataRetriever
@@ -123,6 +124,20 @@ class SceneTest {
             assertColor(Color.BLUE, pixel(160, 200), "bottom")
             assertColor(Color.BLACK, pixel(20, 120), "side bar")
         }
+    }
+
+    @Test
+    fun givesStillsAsPictures() {
+        val scene = scene(listOf(SceneClip(clip("rotated.mp4"), 0, 200_000)))
+        val stills = stillsOf(scene, listOf(100_000, 0, 5_000_000))
+        val pictures = stills.map { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        assertEquals(listOf(320 to 240), pictures.map { it.width to it.height }.distinct())
+        for (picture in pictures.take(2)) {
+            // JPEG is not exact.
+            assertTrue(Color.red(picture.getPixel(160, 40)) > 240 && Color.blue(picture.getPixel(160, 40)) < 15)
+            assertTrue(Color.blue(picture.getPixel(160, 200)) > 240 && Color.red(picture.getPixel(160, 200)) < 15)
+        }
+        assertColor(Color.BLACK, pictures[2].getPixel(160, 120), "after the end")
     }
 
     @Test

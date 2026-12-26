@@ -119,6 +119,10 @@ class AiSession extends ChangeNotifier {
 
   void retryNow() => _client?.retryNow();
 
+  /// Whether a request can go on for long with the screen off.
+  Future<bool> mayRunInBackground() => _background.isAllowed();
+  Future<void> askToRunInBackground() => _background.askToBeAllowed();
+
   // Requests
 
   /// Sends a request about the open timeline.
@@ -231,16 +235,17 @@ class AiSession extends ChangeNotifier {
     _finish(turn, 'Stopped');
   }
 
-  List<Map<String, Object?>> _runTool(
+  Future<List<Map<String, Object?>>> _runTool(
     String name,
     Map<String, Object?> args, {
     required String turnId,
     required String callId,
-  }) {
+  }) async {
     final turn = _turn;
     if (turn == null || turn.id != turnId) {
       throw const EditException('The request ended');
     }
+    if (name == ToolHost.viewFrames) return _view(turn, args);
     final before = turn.controller.editor.revision;
     final result = turn.host.call(name, args, turnId: turnId, callId: callId);
     if (turn.controller.editor.revision != before) {
@@ -251,6 +256,38 @@ class AiSession extends ChangeNotifier {
     }
     return [
       {'type': 'text', 'text': jsonEncode(result)},
+    ];
+  }
+
+  Future<List<Map<String, Object?>>> _view(
+    _Turn turn,
+    Map<String, Object?> args,
+  ) async {
+    if (!turn.chat.showsVideo) {
+      throw const EditException(
+        'The user has not allowed you to see the video. They can turn on '
+        '"Show frames to AI" in this chat.',
+      );
+    }
+    final (timeline, frames) = turn.host.framesToView(args);
+    final pictures = await turn.controller.stills(
+      timeline,
+      frames,
+      longest: switch (frames.length) {
+        1 => 1024,
+        <= 4 => 640,
+        _ => 384,
+      },
+    );
+    return [
+      for (final (i, picture) in pictures.indexed) ...[
+        {'type': 'text', 'text': 'Frame ${frames[i]}'},
+        {
+          'type': 'image',
+          'data': base64Encode(picture),
+          'mimeType': 'image/jpeg',
+        },
+      ],
     ];
   }
 

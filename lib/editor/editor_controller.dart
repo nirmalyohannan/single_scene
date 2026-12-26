@@ -37,6 +37,13 @@ class EditorController extends ChangeNotifier {
   final Editor editor;
   final ProjectStore _store;
   final MediaEngine _engine;
+
+  /// Small finished frames of a timeline as JPEG pictures.
+  Future<List<Uint8List>> stills(
+    Timeline timeline,
+    List<int> frames, {
+    required int longest,
+  }) => _engine.stills(project, timeline, frames, longest: longest);
   final _messages = StreamController<String>.broadcast();
   final _thumbnails = <(String, int), Future<Uint8List?>>{};
   final _positions = <String, int>{};

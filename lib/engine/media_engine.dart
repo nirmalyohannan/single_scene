@@ -186,6 +186,29 @@ class MediaEngine {
     }),
   );
 
+  /// Finished frames of a timeline as JPEG pictures, [longest] pixels long.
+  Future<List<Uint8List>> stills(
+    Project project,
+    Timeline timeline,
+    List<int> frames, {
+    required int longest,
+  }) async {
+    final shrink = min(1, longest / max(timeline.width, timeline.height));
+    final pictures = await _channel.invokeListMethod<Uint8List>('stills', {
+      'scene': sceneOf(
+        project,
+        timeline,
+        width: max(1, (timeline.width * shrink).round()),
+        height: max(1, (timeline.height * shrink).round()),
+      ),
+      'timesUs': [
+        for (final f in frames)
+          ticksToMicros(timeline.frameRate.toTicks(f)),
+      ],
+    });
+    return pictures!;
+  }
+
   static ScopePixels? _pixels(Map<String, Object?>? map) => map == null
       ? null
       : ScopePixels(

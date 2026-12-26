@@ -22,6 +22,8 @@ class _ChatPageState extends State<ChatPage> {
   List<Chat>? _chats;
   Chat? _chat;
   var _useCopy = true;
+  var _mayRunInBackground = true;
+  late final AppLifecycleListener _lifecycle;
 
   AiSession get _s => widget.session;
   String get _projectId => widget.controller.project.id;
@@ -31,10 +33,19 @@ class _ChatPageState extends State<ChatPage> {
     super.initState();
     _s.retryNow();
     unawaited(_load());
+    // The answer to Android's question arrives when the app is shown again.
+    _lifecycle = AppLifecycleListener(onResume: _checkBackground);
+    unawaited(_checkBackground());
+  }
+
+  Future<void> _checkBackground() async {
+    final allowed = await _s.mayRunInBackground();
+    if (mounted) setState(() => _mayRunInBackground = allowed);
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _input.dispose();
     super.dispose();
   }
@@ -126,6 +137,17 @@ class _ChatPageState extends State<ChatPage> {
             ? const Center(child: CircularProgressIndicator())
             : Column(
                 children: [
+                  if (!_mayRunInBackground)
+                    ListTile(
+                      leading: const Icon(Icons.battery_alert_outlined),
+                      title: const Text(
+                        'Your phone may pause the AI when the screen is off',
+                      ),
+                      trailing: TextButton(
+                        onPressed: _s.askToRunInBackground,
+                        child: const Text('Allow'),
+                      ),
+                    ),
                   Expanded(child: _messages(chat)),
                   SafeArea(top: false, child: _composer(context, chat)),
                 ],
@@ -183,13 +205,7 @@ class _ChatPageState extends State<ChatPage> {
                         }),
                 ),
               const Spacer(),
-              if (_s.connected)
-                FilterChip(
-                  label: const Text('Work on a copy'),
-                  selected: _useCopy,
-                  onSelected: (v) => setState(() => _useCopy = v),
-                )
-              else
+              if (!_s.connected)
                 TextButton.icon(
                   onPressed: _s.retryNow,
                   icon: const Icon(Icons.cloud_off_outlined),
@@ -197,6 +213,25 @@ class _ChatPageState extends State<ChatPage> {
                 ),
             ],
           ),
+          if (_s.connected)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Wrap(
+                spacing: 8,
+                children: [
+                  FilterChip(
+                    label: const Text('Work on a copy'),
+                    selected: _useCopy,
+                    onSelected: (v) => setState(() => _useCopy = v),
+                  ),
+                  FilterChip(
+                    label: const Text('Show frames to AI'),
+                    selected: chat.showsVideo,
+                    onSelected: (v) => setState(() => chat.showsVideo = v),
+                  ),
+                ],
+              ),
+            ),
           Row(
             children: [
               Expanded(

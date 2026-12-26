@@ -1,6 +1,7 @@
 package com.example.single_scene
 
 import android.content.Context
+import android.os.PowerManager
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 
@@ -21,6 +22,14 @@ class BackgroundChannel(context: Context, messenger: BinaryMessenger) {
                 }
                 "end" -> {
                     AiService.stop(context)
+                    result.success(null)
+                }
+                "mayRunInBackground" -> result.success(
+                    context.getSystemService(PowerManager::class.java)
+                        .isIgnoringBatteryOptimizations(context.packageName),
+                )
+                "askToRunInBackground" -> {
+                    MainActivity.askToRunInBackground()
                     result.success(null)
                 }
                 "takeLink" -> {

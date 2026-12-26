@@ -60,8 +60,52 @@ class ToolHost {
       },
       required: ['commands'],
     ),
+    _tool(
+      viewFrames,
+      'Look at finished frames of a timeline, with all edits applied. Fewer '
+      'frames give larger pictures. The user may not have allowed this.',
+      {
+        'timelineId': {'type': 'string'},
+        'frames': {
+          'type': 'array',
+          'minItems': 1,
+          'maxItems': maxFrames,
+          'items': {'type': 'integer', 'minimum': 0},
+          'description': 'Frame numbers on the timeline',
+        },
+      },
+      required: ['timelineId', 'frames'],
+    ),
     _tool('undo_my_edits', 'Undo the edits made since the last prompt', {}),
   ];
+
+  /// Needs the media engine, so the app runs this tool itself.
+  static const viewFrames = 'view_frames';
+  static const maxFrames = 12;
+
+  /// Reads the arguments of [viewFrames].
+  (Timeline, List<int>) framesToView(Map<String, Object?> args) {
+    final frames = args['frames'];
+    if (frames is! List ||
+        frames.isEmpty ||
+        frames.length > maxFrames ||
+        frames.any((f) => f is! int)) {
+      throw const EditException('"frames" needs 1 to $maxFrames whole numbers');
+    }
+    final timeline = editor.project.timelines
+        .where((t) => t.id == args['timelineId'])
+        .firstOrNull;
+    if (timeline == null) {
+      throw EditException('No timeline "${args['timelineId']}"');
+    }
+    final end = timeline.frameRate.nearestFrame(timeline.duration);
+    for (final f in frames.cast<int>()) {
+      if (f < 0 || f >= end) {
+        throw EditException('Frame $f is outside the timeline of $end frames');
+      }
+    }
+    return (timeline, frames.cast<int>());
+  }
 
   /// Runs a tool. [turnId] groups edits for undo; [callId] makes retries safe.
   /// Throws [EditException] with a message the AI can act on.

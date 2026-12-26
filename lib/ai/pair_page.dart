@@ -57,7 +57,9 @@ class _PairPageState extends State<PairPage> {
         const SizedBox(height: 16),
         const Text(
           'What you type, file names and the layout of your timelines go to '
-          'the AI you choose on that computer. Your videos stay on this phone.',
+          'the AI you choose on that computer. Your videos stay on this phone. '
+          'Small pictures of them are sent only in chats where you turn on '
+          '“Show frames to AI”.',
         ),
         const SizedBox(height: 24),
         FilledButton(onPressed: _pair, child: const Text('Allow and connect')),
