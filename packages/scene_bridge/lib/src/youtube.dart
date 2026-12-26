@@ -80,6 +80,17 @@ class YouTubeOnComputer {
     }
   }
 
+  /// Deletes sounds left when the bridge was ended while sending them. Only
+  /// for the start, when none is on its way.
+  void tidy() {
+    if (!folder.existsSync()) return;
+    for (final item in folder.listSync().whereType<Directory>()) {
+      if (item.uri.pathSegments.reversed.skip(1).first.startsWith('sound')) {
+        item.deleteSync(recursive: true);
+      }
+    }
+  }
+
   Future<Process> _start(List<String> args) async {
     final File tool;
     try {

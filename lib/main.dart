@@ -44,6 +44,7 @@ Future<void> main() async {
     chats: ChatStore(projects),
     background: background,
     pairingFile: File('${documents.path}/pairing'),
+    choicesFile: File('${documents.path}/ai_choices'),
   );
   await ai.load();
 

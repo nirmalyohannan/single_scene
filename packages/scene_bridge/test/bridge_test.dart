@@ -10,6 +10,7 @@ import 'support.dart';
 
 /// Runs a script in place of an AI tool.
 class ScriptedProvider implements AgentProvider {
+  final forgotten = <String>[];
   late Future<void> Function(AgentRequest, void Function(AgentEvent)) script;
   var cancelled = false;
 
@@ -19,6 +20,13 @@ class ScriptedProvider implements AgentProvider {
   String get label => 'Fake';
   @override
   Future<bool> isInstalled() async => true;
+  @override
+  Future<List<AiModel>> models() async => const [
+    AiModel('small', 'Small', efforts: ['low', 'high']),
+  ];
+  @override
+  Future<void> forget(String sessionId, Directory workDir) async =>
+      forgotten.add(sessionId);
   @override
   Stream<AgentEvent> run(AgentRequest request) {
     late final StreamController<AgentEvent> c;
@@ -133,6 +141,99 @@ void main() {
       phone.editor.project.timelines.single.tracks.single.clips,
       hasLength(1),
     );
+  });
+
+  test('the chosen model and effort reach the AI tool', () async {
+    final tools = phone.client.events
+        .where(
+          (e) => e is BridgeStatus && e.providers['fake']!.models.isNotEmpty,
+        )
+        .cast<BridgeStatus>()
+        .first;
+    phone.client.start();
+    final model = (await tools).providers['fake']!.models.single;
+    expect(model.label, 'Small');
+    expect(model.efforts, ['low', 'high']);
+    final asked = <AgentRequest>[];
+    provider.script = (r, _) async => asked.add(r);
+    for (final (turn, model) in [('t1', 'small'), ('t2', '--evil')]) {
+      final done = phone.client.events.where((e) => e is TurnDone).first;
+      phone.client.prompt(
+        turnId: turn,
+        provider: 'fake',
+        text: 'Go',
+        model: model,
+        effort: 'high',
+      );
+      await done;
+    }
+    expect(asked.map((r) => r.model), ['small', null]);
+    expect(asked.first.effort, 'high');
+  });
+
+  test('conversations are deleted on request and with age', () async {
+    provider.script = (_, emit) async => emit(AgentSession('mine'));
+    await prompt();
+    phone.client
+      ..forget('fake', 'of-the-user')
+      ..forget('fake', 'mine');
+    while (provider.forgotten.isEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(provider.forgotten, ['mine']);
+
+    File('${dir.path}/sessions.json').writeAsStringSync(
+      jsonEncode({
+        'fake old': '2020-01-01T00:00:00',
+        'fake new': '${DateTime.now()}',
+      }),
+    );
+    final left = File('${dir.path}/work/.mcp-left.json')..createSync();
+    await bridge.close();
+    bridge = await Bridge.start(
+      identity: identity,
+      providers: [provider],
+      address: '127.0.0.1',
+      port: 0,
+    );
+    expect(left.existsSync(), isFalse);
+    while (provider.forgotten.length < 2) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    expect(provider.forgotten, ['mine', 'old']);
+  });
+
+  test('forgetting deletes only that conversation of Claude Code', () async {
+    final work = Directory('${dir.path}/a b')..createSync();
+    final place = work.resolveSymbolicLinksSync().replaceAll(
+      RegExp('[^A-Za-z0-9]'),
+      '-',
+    );
+    final kept = Directory('${dir.path}/claude/projects/$place')
+      ..createSync(recursive: true);
+    for (final name in ['x-1.jsonl', 'x-2.jsonl', 'x-1/tool/y']) {
+      File('${kept.path}/$name').createSync(recursive: true);
+    }
+    final claude = ClaudeProvider(settings: Directory('${dir.path}/claude'));
+    await claude.forget('../$place', work);
+    await claude.forget('x-1', work);
+    expect(kept.listSync().map((e) => e.path.split('/').last), ['x-2.jsonl']);
+  });
+
+  test("Antigravity's list becomes models with efforts", () {
+    final models = AgyProvider.readModels(
+      'Fetching available models...\n'
+      'gemini-x-high\tGemini X (High)\n'
+      'gemini-x-xhigh\tGemini X (XHigh)\n'
+      'gemini-x-low\tGemini X (Low)\n'
+      'plain\tPlain (beta)\n',
+    );
+    expect(models.map((m) => (m.id, m.label)), [
+      ('gemini-x', 'Gemini X'),
+      ('plain', 'Plain (beta)'),
+    ]);
+    expect(models.first.efforts, ['low', 'high', 'xhigh']);
+    expect(models.last.efforts, isEmpty);
   });
 
   test('edit errors reach the AI', () async {

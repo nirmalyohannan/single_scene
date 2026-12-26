@@ -7,8 +7,21 @@ import 'package:scene_bridge/client.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../editor/editor_controller.dart';
+import '../editor/sounds_sheet.dart' show soundEffects;
 import 'background.dart';
 import 'chat.dart';
+import 'edit_instructions.dart';
+
+/// A model and an effort, or null for the AI tool's own choice.
+typedef AiChoice = ({String? model, String? effort});
+
+extension CommonEfforts on AiTool {
+  /// The efforts that every model of this tool has.
+  List<String> get commonEfforts => [
+    for (final e in models.firstOrNull?.efforts ?? const <String>[])
+      if (models.every((m) => m.efforts.contains(e))) e,
+  ];
+}
 
 class _Turn {
   _Turn(
@@ -49,6 +62,7 @@ class AiSession extends ChangeNotifier {
     required this.chats,
     required this._background,
     required this._pairingFile,
+    required this._choicesFile,
   }) {
     _background.onStop = stop;
   }
@@ -56,10 +70,14 @@ class AiSession extends ChangeNotifier {
   final ChatStore chats;
   final Background _background;
   final File _pairingFile;
+  final File _choicesFile;
 
   PhoneClient? _client;
   Pairing? _pairing;
-  Map<String, String> _providers = const {};
+  Map<String, AiTool> _tools = const {};
+  var _computer = '';
+  String? _provider;
+  final _choices = <String, AiChoice>{};
   _Turn? _turn;
   Timer? _saveTimer;
   Timer? _idle;
@@ -70,12 +88,56 @@ class AiSession extends ChangeNotifier {
   Pairing? get pairing => _pairing;
   bool get connected => _client?.connected ?? false;
 
-  /// Id and label of the AI tools on the computer.
-  Map<String, String> get providers => _providers;
+  /// The computer's name, once it was reached.
+  String get computer => _computer;
+
+  /// The AI tools on the computer, by id.
+  Map<String, AiTool> get providers => _tools;
+
+  /// The AI tool to use.
+  AiTool? get provider => _tools[_provider] ?? _tools.values.firstOrNull;
+
+  /// The model and effort to use with an AI tool, where it still has them.
+  AiChoice choiceFor(AiTool tool) {
+    final choice = _choices[tool.id];
+    final model = tool.models.where((m) => m.id == choice?.model).firstOrNull;
+    return (
+      model: model?.id,
+      effort: (model?.efforts ?? tool.commonEfforts).contains(choice?.effort)
+          ? choice?.effort
+          : null,
+    );
+  }
+
+  Future<void> chooseProvider(String id) {
+    _provider = id;
+    return _saveChoices();
+  }
+
+  Future<void> choose(String provider, AiChoice choice) {
+    _choices[provider] = choice;
+    return _saveChoices();
+  }
+
+  Future<void> _saveChoices() async {
+    notifyListeners();
+    await _choicesFile.writeAsString(
+      jsonEncode({
+        'provider': _provider,
+        'tools': {
+          for (final MapEntry(:key, value: (:model, :effort))
+              in _choices.entries)
+            key: {'model': model, 'effort': effort},
+        },
+      }),
+    );
+  }
+
   bool get busy => _turn != null;
   Chat? get runningChat => _turn?.chat;
   String? get busyChatId => _turn?.chat.id;
   String? get busyProjectId => _turn?.controller.project.id;
+  String? get busyTimelineId => _turn?.target;
 
   /// The open project the AI is editing, to show it again on return.
   EditorController? controllerFor(String projectId) {
@@ -96,6 +158,18 @@ class AiSession extends ChangeNotifier {
 
   Future<void> load() async {
     try {
+      final json = jsonDecode(await _choicesFile.readAsString()) as Map;
+      _provider = json['provider'] as String?;
+      for (final MapEntry(:key, :value) in (json['tools'] as Map).entries) {
+        _choices[key as String] = (
+          model: (value as Map)['model'] as String?,
+          effort: value['effort'] as String?,
+        );
+      }
+    } on Object {
+      // Nothing chosen yet.
+    }
+    try {
       _pairing = Pairing.decode(await _pairingFile.readAsString());
     } on Object {
       return; // Not paired yet.
@@ -108,6 +182,7 @@ class AiSession extends ChangeNotifier {
   /// Throws [FormatException] if [code] is not a pairing code.
   Future<void> pair(String code) async {
     final pairing = Pairing.decode(code.trim());
+    if (pairing.fingerprint != _pairing?.fingerprint) stop();
     await _pairingFile.writeAsString(pairing.encode(), flush: true);
     await _disconnect();
     _pairing = pairing;
@@ -135,11 +210,21 @@ class AiSession extends ChangeNotifier {
   Future<void> _disconnect() async {
     final client = _client;
     _client = null;
-    _providers = const {};
+    _tools = const {};
+    _computer = '';
     await client?.close();
   }
 
   void retryNow() => _client?.retryNow();
+
+  /// Deletes a chat, also what the AI tool on the computer keeps of it.
+  Future<void> deleteChat(String projectId, Chat chat) async {
+    if (chat case Chat(:final provider?, :final sessionId?)
+        when chat.computer == _pairing?.fingerprint) {
+      _client?.forget(provider, sessionId);
+    }
+    await chats.delete(projectId, chat.id);
+  }
 
   /// Whether a request can go on for long with the screen off.
   Future<bool> mayRunInBackground() => _background.isAllowed();
@@ -157,12 +242,24 @@ class AiSession extends ChangeNotifier {
     String text, {
     required String provider,
     required bool useCopy,
+    List<EditInstruction> instructions = const [],
+    List<MediaItem> references = const [],
   }) {
     final client = _client;
     if (client == null || _turn != null) return;
     final id = randomId();
-    if (chat.provider != provider) chat.sessionId = null;
-    chat.provider = provider;
+    final computer = _pairing!.fingerprint;
+    if (chat.provider != provider ||
+        chat.computer != computer ||
+        // A day earlier than the computer deletes it.
+        DateTime.now().difference(chat.updated) >
+            sessionLife - const Duration(days: 1)) {
+      chat.sessionId = null;
+    }
+    chat
+      ..provider = provider
+      ..computer = computer
+      ..references.addAll(references);
 
     final original = controller.timeline;
     ({String copy, String original, int revision})? copied;
@@ -186,12 +283,24 @@ class AiSession extends ChangeNotifier {
     final prompt = [
       if (chat.sessionId == null && chat.messages.isNotEmpty) _earlier(chat),
       _context(controller, target, useCopy: useCopy),
-      text,
+      ?_attached(chat.sessionId == null ? chat.references : references),
+      if (instructions.isNotEmpty)
+        '${['[Instructions the user chose:', for (final i in instructions) '${i.title}: ${i.text}'].join('\n')}]',
+      if (text.isNotEmpty) text,
     ].join('\n\n');
 
     final reply = ChatMessage(fromUser: false, turnId: id);
     chat.messages
-      ..add(ChatMessage(fromUser: true, turnId: id, text: text, done: true))
+      ..add(
+        ChatMessage(
+          fromUser: true,
+          turnId: id,
+          text: text,
+          done: true,
+          instructions: [for (final i in instructions) i.title],
+          references: [for (final r in references) r.id],
+        ),
+      )
       ..add(reply);
     _turn = _Turn(
       id,
@@ -210,11 +319,15 @@ class AiSession extends ChangeNotifier {
     )..copied = copied;
     _watchIdle();
     unawaited(_background.begin(controller.project.name));
+    final tool = _tools[provider];
+    final choice = tool == null ? null : choiceFor(tool);
     client.prompt(
       turnId: id,
       provider: provider,
       text: prompt,
       sessionId: chat.sessionId,
+      model: choice?.model,
+      effort: choice?.effort,
     );
     _save(now: true);
     notifyListeners();
@@ -243,11 +356,25 @@ class AiSession extends ChangeNotifier {
     ].join(' ');
   }
 
+  static String? _attached(List<MediaItem> references) {
+    if (references.isEmpty) return null;
+    final list = [
+      for (final r in references)
+        r.kind == MediaKind.image
+            ? '${r.id} (photo)'
+            : '${r.id} (video, '
+                  '${(r.duration / ticksPerSecond).toStringAsFixed(1)} s)',
+    ].join(', ');
+    return '[References the user attached, for view_reference: $list]';
+  }
+
   /// For an AI tool that does not know this conversation.
   static String _earlier(Chat chat) {
     final text = [
       for (final m in chat.messages)
-        if (m.text.isNotEmpty) '${m.fromUser ? 'User' : 'You'}: ${m.text}',
+        if (m.text.isNotEmpty || m.instructions.isNotEmpty)
+          '${m.fromUser ? 'User' : 'You'}: '
+              '${[...m.instructions, m.text].join('. ')}',
     ].join('\n');
     const limit = 6000;
     final recent = text.length > limit
@@ -301,15 +428,14 @@ class AiSession extends ChangeNotifier {
         return _contactSheet(turn, args);
       case ToolHost.transcript:
         return _transcript(turn, args);
+      case ToolHost.viewReference:
+        return _viewReference(turn, args);
     }
     final c = turn.controller;
     final before = c.editor.revision;
-    final result = turn.host.call(
-      name,
-      args,
-      turnId: turn.group,
-      callId: callId,
-    );
+    final result = name == ToolHost.addSoundEffect
+        ? await _addEffect(turn, args)
+        : turn.host.call(name, args, turnId: turn.group, callId: callId);
     if (c.editor.revision != before) {
       turn.reply.edits++;
       c.editedOutside();
@@ -377,12 +503,73 @@ class AiSession extends ChangeNotifier {
         ].join(' '),
     ];
     return [
-      _text(
-        '${timeline.name}, ${(timeline.duration / ticksPerSecond).toStringAsFixed(2)} s. '
-        'Left to right, then down: ${labels.join(', ')}',
-      ),
+      _sheetText(timeline, labels),
       _picture(await turn.controller.contactSheet(timeline, times, labels)),
     ];
+  }
+
+  static Map<String, Object?> _sheetText(
+    Timeline timeline,
+    List<String> labels,
+  ) => _text(
+    '${timeline.name}, '
+    '${(timeline.duration / ticksPerSecond).toStringAsFixed(2)} s. '
+    'Left to right, then down: ${labels.join(', ')}',
+  );
+
+  static Future<List<Map<String, Object?>>> _viewReference(
+    _Turn turn,
+    Map<String, Object?> args,
+  ) async {
+    final reference = turn.chat.references.firstWhere(
+      (r) => r.id == args['referenceId'],
+      orElse: () =>
+          throw EditException('No reference "${args['referenceId']}"'),
+    );
+    final whole = ToolHost.timelineOf(reference);
+    if (reference.kind == MediaKind.image) {
+      final [picture] = await turn.controller.stills(
+        whole,
+        [0],
+        longest: 1024,
+        reference: reference,
+      );
+      return [_picture(picture)];
+    }
+    final (timeline, times) = ToolHost.partToView(whole, args);
+    final labels = [
+      for (final t in times) '${(t / ticksPerSecond).toStringAsFixed(2)}s',
+    ];
+    return [
+      _sheetText(timeline, labels),
+      _picture(
+        await turn.controller.contactSheet(
+          timeline,
+          times,
+          labels,
+          reference: reference,
+        ),
+      ),
+    ];
+  }
+
+  static Future<Map<String, Object?>> _addEffect(
+    _Turn turn,
+    Map<String, Object?> args,
+  ) async {
+    final (:timeline, :name, :frame, :volume) = turn.host.effectToAdd(args);
+    final clip = await turn.controller.placeEffect(
+      timeline.id,
+      name,
+      frame,
+      title: soundEffects[name]!,
+      volume: volume,
+      group: turn.group,
+    );
+    return {
+      'revision': turn.controller.editor.revision,
+      'createdIds': [clip],
+    };
   }
 
   static Future<List<Map<String, Object?>>> _transcript(
@@ -408,8 +595,11 @@ class AiSession extends ChangeNotifier {
   void _onEvent(BridgeEvent event) {
     final turn = _turn;
     switch (event) {
-      case BridgeStatus(:final connected, :final providers):
-        if (connected) _providers = providers;
+      case BridgeStatus(:final connected, :final providers, :final computer):
+        if (connected) {
+          _tools = providers;
+          _computer = computer;
+        }
       case TurnText(:final turnId, :final text) when turnId == turn?.id:
         turn!.reply.text += text;
         _save();

@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:scene_core/scene_core.dart' show ToolHost;
 
 import '../widgets/scene_icons.dart';
 import 'editor_controller.dart';
 
-/// Made by tool/make_sounds.py. The keys are file names.
+/// Made by tool/make_sounds.py. The keys are file names, and also in
+/// [ToolHost.soundEffects].
 const soundEffects = {
   'whoosh': 'Whoosh',
   'swish': 'Swish',

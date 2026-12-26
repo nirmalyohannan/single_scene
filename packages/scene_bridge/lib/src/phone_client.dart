@@ -5,6 +5,8 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 
+import 'ai_tool.dart';
+
 /// What the QR code on the computer contains.
 class Pairing {
   const Pairing({
@@ -86,11 +88,18 @@ const desktopProvider = 'desktop';
 sealed class BridgeEvent {}
 
 class BridgeStatus extends BridgeEvent {
-  BridgeStatus({required this.connected, this.providers = const {}});
+  BridgeStatus({
+    required this.connected,
+    this.computer = '',
+    this.providers = const {},
+  });
   final bool connected;
 
-  /// Id and label of each AI tool found on the computer.
-  final Map<String, String> providers;
+  /// The computer's name.
+  final String computer;
+
+  /// The AI tools found on the computer, by id.
+  final Map<String, AiTool> providers;
 }
 
 class TurnText extends BridgeEvent {
@@ -143,6 +152,7 @@ class PhoneClient {
   WebSocket? _socket;
   Completer<void> _wake = Completer();
   String? _instance;
+  var _computer = '';
   var _lastSeq = 0;
   var _running = false;
 
@@ -175,6 +185,8 @@ class PhoneClient {
     required String provider,
     required String text,
     String? sessionId,
+    String? model,
+    String? effort,
   }) {
     final message = {
       't': 'prompt',
@@ -182,6 +194,8 @@ class PhoneClient {
       'provider': provider,
       'text': text,
       'sessionId': ?sessionId,
+      'model': ?model,
+      'effort': ?effort,
     };
     _waiting[turnId] = message;
     _send(message);
@@ -193,6 +207,11 @@ class PhoneClient {
     if (_waiting.containsKey(turnId)) _waiting[turnId] = message;
     _send(message);
   }
+
+  /// Deletes what the computer keeps of a conversation. While disconnected it
+  /// does nothing, and the computer deletes it after [sessionLife].
+  void forget(String provider, String sessionId) =>
+      _send({'t': 'forget', 'provider': provider, 'sessionId': sessionId});
 
   /// Does nothing while disconnected; the bridge asks again after reconnecting.
   void _send(Map<String, Object?> message) {
@@ -265,6 +284,8 @@ class PhoneClient {
         _onReady(m);
       case 'toolCall':
         unawaited(_onToolCall(m));
+      case 'tools':
+        _emitStatus(m['tools'] as List);
       case 'event':
         final seq = m['seq'] as int;
         if (seq <= _lastSeq) return;
@@ -299,16 +320,21 @@ class PhoneClient {
     }
     // The bridge ignores prompts it already has.
     _waiting.values.forEach(_send);
-    _emit(
-      BridgeStatus(
-        connected: true,
-        providers: {
-          for (final p in m['providers'] as List)
-            (p as Map)['id'] as String: p['label'] as String,
-        },
-      ),
-    );
+    _computer = m['computer'] as String? ?? '';
+    _emitStatus(m['providers'] as List);
   }
+
+  void _emitStatus(List<Object?> tools) => _emit(
+    BridgeStatus(
+      connected: true,
+      computer: _computer,
+      providers: {
+        for (final json in tools)
+          if (AiTool.fromJson((json as Map).cast()) case final tool)
+            tool.id: tool,
+      },
+    ),
+  );
 
   Future<void> _onToolCall(Map<String, Object?> m) async {
     final turn = m['turnId'] as String;

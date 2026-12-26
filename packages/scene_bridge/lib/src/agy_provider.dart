@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'ai_tool.dart';
 import 'provider.dart';
 
 /// Runs the user's Antigravity CLI through the Agent Client Protocol.
@@ -17,6 +18,48 @@ class AgyProvider implements AgentProvider {
   String get label => 'Antigravity';
   @override
   Future<bool> isInstalled() => commandExists(command);
+
+  @override
+  Future<List<AiModel>> models() async {
+    final result = await Process.run(command, ['models']);
+    return result.exitCode == 0 ? readModels('${result.stdout}') : const [];
+  }
+
+  /// Lines such as "gemini-x-high	Gemini X (High)": one for each model and
+  /// effort.
+  static List<AiModel> readModels(String text) {
+    const order = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
+    final found = <String, (String, List<String>)>{};
+    for (final line in const LineSplitter().convert(text)) {
+      final parts = line.split('\t');
+      if (parts.length != 2) continue;
+      final [id, label] = parts;
+      final effort = id.split('-').last;
+      final known = order.contains(effort);
+      final (_, efforts) = found.putIfAbsent(
+        known ? id.substring(0, id.length - effort.length - 1) : id,
+        () => (
+          known ? label.replaceFirst(RegExp(r' \([^)]*\)$'), '') : label,
+          [],
+        ),
+      );
+      if (known) efforts.add(effort);
+    }
+    return [
+      for (final MapEntry(key: id, value: (label, efforts)) in found.entries)
+        AiModel(
+          id,
+          label,
+          efforts: efforts..sort((a, b) => order.indexOf(a) - order.indexOf(b)),
+        ),
+    ];
+  }
+
+  @override
+  Future<void> forget(String sessionId, Directory workDir) => Process.run(
+    command,
+    ['conversations', 'clean', '--yes', '--', sessionId],
+  );
 
   @override
   Stream<AgentEvent> run(AgentRequest request) => runProcess(
@@ -55,6 +98,17 @@ class AgyProvider implements AgentProvider {
         'sessionId': session,
         'modeId': 'default',
       });
+      for (final (option, value) in [
+        ('model', request.model),
+        ('thought_level', request.effort),
+      ]) {
+        if (value == null) continue;
+        await rpc.call('session/set_config_option', {
+          'sessionId': session,
+          'configId': option,
+          'value': value,
+        });
+      }
       emit(AgentSession(session));
       rpc.streaming = true;
       final reply = await rpc.call('session/prompt', {

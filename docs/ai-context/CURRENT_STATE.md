@@ -1,10 +1,10 @@
 # Current State
 
-> **Last updated:** 2026-12-26 · **Observed at commit:** `fd4eebe` · **Updated by:** Find X9 session
+> **Last updated:** 2026-12-26 · **Observed at commit:** `37e3b4a` and the Auto Edit commit after it · **Updated by:** Find X9 session
 
 ## Snapshot
 
-The app has a project list and an editor: import, preview, trim, split, reorder, speed, volume, undo, several timelines, autosave and SDR export. It uses `scene_core` and the Kotlin engine. AI chat works through the Mac bridge, also with the app closed. YouTube audio can be searched, heard and imported.
+The app has a project list and an editor: import, preview, trim, split, reorder, speed, volume, undo, several timelines, autosave and SDR export. It uses `scene_core` and the Kotlin engine. Auto Edit (AI) works through the Mac bridge, also with the app closed. YouTube audio can be searched, heard and imported.
 
 ## Current focus
 
@@ -62,6 +62,17 @@ Built on 2026-12-26: exporting several timelines, comparing timelines, tool sear
 - The camera button gave a 4K clip that was identical to the recording. The small camera that Android lends to apps (`ACTION_VIDEO_CAPTURE`, also used by `image_picker`) recorded only 640 × 480 there, so it is not used.
 - By hand on the emulator only: picking a colour range by touch, a filter on that range, "Only people", tool search, nesting a timeline, holding a tab to compare, exporting two timelines. A nested timeline was 64 dB from its own export, with equal loudness.
 - Texture unit 6 belongs to `FootageConverter`. Sharing it made HDR and log clips black; only `ColorTest` noticed, so run it after shader changes.
+
+## Auto Edit, icons and sound sheet
+
+Built on 2026-12-26, asked for by the owner after trying the app.
+
+- Find X9: YouTube search in 3 s, a tapped song plays after about 6 s, added, and the cache folder empty afterwards. Bridge reached over Wi-Fi; a request with Claude, Haiku, low effort.
+- Emulator, real AIs: Antigravity graded a copy after a photo reference; Claude (Haiku) described a video reference rightly, and added a title with a pop sound at the same moment. Deleting the chats removed both conversations from the Mac.
+- `live_check.dart` passes with both AIs, including model, effort and deletion.
+- One bridge serves one phone at a time: two running apps paired with it keep taking the connection from each other.
+- The theme makes the icons of all icon buttons white. Filled ones need `onWhiteButton`.
+- A method channel cannot return Kotlin's `Unit`; it crashes the app.
 
 ## Look, large picture and hand checks
 

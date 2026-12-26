@@ -41,13 +41,56 @@ class EditorController extends ChangeNotifier {
     Timeline timeline,
     List<int> frames, {
     required int longest,
-  }) => _engine.stills(project, timeline, frames, longest: longest);
+    MediaItem? reference,
+  }) =>
+      _engine.stills(_shownWith(reference), timeline, frames, longest: longest);
 
   Future<Uint8List> contactSheet(
     Timeline timeline,
     List<int> ticks,
-    List<String> labels,
-  ) => _engine.contactSheet(project, timeline, ticks, labels);
+    List<String> labels, {
+    MediaItem? reference,
+  }) => _engine.contactSheet(_shownWith(reference), timeline, ticks, labels);
+
+  /// The project, or one with only a [reference] that is not part of it.
+  Project _shownWith(MediaItem? reference) => reference == null
+      ? project
+      : Project(id: '', name: '', media: [reference], timelines: const []);
+
+  /// Lets the user pick examples for the AI. [keep] moves a file to a lasting
+  /// place and returns its path.
+  Future<List<MediaItem>> pickReferences(
+    Future<String> Function(File file, String name) keep,
+  ) async {
+    final found = <MediaItem>[];
+    try {
+      for (final file in await ImagePicker().pickMultipleMedia()) {
+        final facts = await _engine.probe(file.path);
+        if (facts == null) {
+          _report('Could not read ${file.name}');
+          continue;
+        }
+        found.add(
+          MediaItem(
+            id: randomId(),
+            kind: facts.kind,
+            path: await keep(File(file.path), file.name),
+            name: file.name,
+            duration: facts.kind == MediaKind.image ? 0 : facts.duration,
+            width: facts.width,
+            height: facts.height,
+            hasAudio: facts.hasAudio,
+            isHdr: facts.isHdr,
+          ),
+        );
+      }
+    } on PlatformException catch (e) {
+      _report(e.message ?? 'The files could not be opened');
+    } on FileSystemException catch (e) {
+      _report('Could not save: ${e.osError?.message ?? e.message}');
+    }
+    return found;
+  }
 
   /// The words said on a timeline, each with its start in ticks.
   Future<List<(int, String)>> wordsOf(
@@ -66,7 +109,7 @@ class EditorController extends ChangeNotifier {
     if (!await _engine.mayReadSpeech()) {
       throw const EditException(
         'The user has not allowed this yet. They can press "Allow" for it in '
-        'the AI chat on the phone. Go on without it',
+        'Auto Edit on the phone. Go on without it',
       );
     }
     return _engine.speech(scene, language ?? known.first, ask: false);
@@ -1554,6 +1597,59 @@ class EditorController extends ChangeNotifier {
     } on FileSystemException catch (e) {
       _report('Could not save: ${e.osError?.message ?? e.message}');
     }
+  }
+
+  /// Adds a sound effect to any timeline, for the AI. Returns the clip's id.
+  Future<String> placeEffect(
+    String timelineId,
+    String name,
+    int frame, {
+    required String title,
+    required double volume,
+    required String group,
+  }) async {
+    final file = await _effectFile(name);
+    final facts = (await _engine.probe(file.path))!;
+    String apply(String command, Map<String, Object?> args) => editor
+        .apply([CommandCall(command, args)], group: group, label: 'AI edit')
+        .createdIds
+        .single;
+    final known = project.media
+        .where((m) => m.name == title && m.duration == facts.duration)
+        .firstOrNull;
+    final media =
+        known?.id ??
+        apply('media_add', {
+          'kind': facts.kind.name,
+          'path': await _store.importFile(project.id, file, '$name.m4a'),
+          'name': title,
+          'durationTicks': facts.duration,
+          'hasAudio': true,
+        });
+    final target = project.timelineById(timelineId);
+    final start = target.frameRate.toTicks(frame);
+    final clip = apply('clip_add', {
+      'timelineId': timelineId,
+      'trackId':
+          freeAudioTrack(target, start, start + facts.duration)?.id ??
+          apply('track_add', {'timelineId': timelineId, 'kind': 'audio'}),
+      'mediaId': media,
+      'startFrame': frame,
+    });
+    if (volume != 1) {
+      editor.apply(
+        [
+          CommandCall('clip_set', {
+            'timelineId': timelineId,
+            'clipId': clip,
+            'volume': volume,
+          }),
+        ],
+        group: group,
+        label: 'AI edit',
+      );
+    }
+    return clip;
   }
 
   // Voice-over

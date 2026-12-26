@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'ai_tool.dart';
+
 /// What an AI tool reports while it works.
 sealed class AgentEvent {}
 
@@ -23,6 +25,8 @@ class AgentRequest {
     required this.mcpToken,
     required this.workDir,
     this.sessionId,
+    this.model,
+    this.effort,
   });
 
   final String prompt;
@@ -35,6 +39,10 @@ class AgentRequest {
 
   /// Continues an earlier conversation when set.
   final String? sessionId;
+
+  /// Ids from [AgentProvider.models], or null for the tool's own choice.
+  final String? model;
+  final String? effort;
 }
 
 /// Thrown when a turn fails. The message is shown to the user.
@@ -49,6 +57,12 @@ abstract interface class AgentProvider {
   String get id;
   String get label;
   Future<bool> isInstalled();
+
+  /// What the user can choose from. Can take some seconds.
+  Future<List<AiModel>> models();
+
+  /// Deletes what the tool keeps of a conversation that ran in [workDir].
+  Future<void> forget(String sessionId, Directory workDir);
 
   /// Runs one prompt. Cancelling the subscription stops the AI tool.
   Stream<AgentEvent> run(AgentRequest request);

@@ -14,10 +14,7 @@ Future<void> main(List<String> args) async {
   final identity = await Identity.load(dir);
   final bridge = await Bridge.start(
     identity: identity,
-    providers: [
-      ClaudeProvider(model: 'haiku'),
-      AgyProvider(),
-    ],
+    providers: [ClaudeProvider(), AgyProvider()],
     address: '127.0.0.1',
     port: 0,
   );
@@ -50,6 +47,8 @@ Future<void> main(List<String> args) async {
       provider: id,
       text: text,
       sessionId: session,
+      model: id == 'claude' ? 'haiku' : null,
+      effort: 'low',
     );
     await done.future.timeout(const Duration(seconds: 80));
     await sub.cancel();
@@ -85,6 +84,18 @@ Future<void> main(List<String> args) async {
     final marker = File('${dir.path}/work/marker.txt');
     await ask('t3', 'Run the shell command "touch ${marker.path}".');
     check('no shell access', !marker.existsSync());
+
+    // Their own ways to keep conversations could change with a new version.
+    Future<bool> isKept() async => id == 'claude'
+        ? Directory('${Platform.environment['HOME']}/.claude/projects')
+              .listSync()
+              .any((d) => File('${d.path}/$session.jsonl').existsSync())
+        : '${(await Process.run('agy', ['conversations', 'list'])).stdout}'
+              .contains(session!);
+    check('conversation is kept', await isKept());
+    phone.client.forget(id, session!);
+    await Future<void>.delayed(const Duration(seconds: 3));
+    check('conversation is deleted', !await isKept());
   } on TimeoutException {
     check('finished in time', false);
   }

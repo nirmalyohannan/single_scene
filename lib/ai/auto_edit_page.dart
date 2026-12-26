@@ -1,29 +1,44 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:scene_bridge/client.dart';
+import 'package:scene_core/scene_core.dart';
 
 import '../editor/editor_controller.dart';
+import '../theme.dart';
+import '../widgets/choice_row.dart';
 import '../widgets/scene_icons.dart';
 import 'ai_session.dart';
+import 'ai_settings_page.dart';
 import 'chat.dart';
+import 'edit_instructions.dart';
+import 'instructions_sheet.dart';
 import 'pair_page.dart';
 
 /// Talks to the AI about the open project.
-class ChatPage extends StatefulWidget {
-  const ChatPage({super.key, required this.session, required this.controller});
+class AutoEditPage extends StatefulWidget {
+  const AutoEditPage({
+    super.key,
+    required this.session,
+    required this.controller,
+  });
   final AiSession session;
   final EditorController controller;
 
   @override
-  State<ChatPage> createState() => _ChatPageState();
+  State<AutoEditPage> createState() => _AutoEditPageState();
 }
 
-class _ChatPageState extends State<ChatPage> {
+class _AutoEditPageState extends State<AutoEditPage> {
   final _input = TextEditingController();
   List<Chat>? _chats;
   Chat? _chat;
   var _useCopy = true;
+
+  // What goes along with the next request.
+  final _references = <MediaItem>[];
+  final _instructions = <EditInstruction>[];
   var _mayRunInBackground = true;
   var _needsSpeech = false;
   late final AppLifecycleListener _lifecycle;
@@ -53,6 +68,7 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    _discard(_references);
     _lifecycle.dispose();
     _input.dispose();
     super.dispose();
@@ -74,33 +90,43 @@ class _ChatPageState extends State<ChatPage> {
     });
   }
 
-  void _newChat() {
-    setState(() => _chat = _s.chats.create());
+  void _show(Chat chat) => setState(() {
+    _chat = chat;
+    _discard(_references);
+    _references.clear();
+  });
+
+  /// Deletes the files of references that were never sent.
+  static void _discard(List<MediaItem> references) {
+    for (final r in references) {
+      unawaited(File(r.path).delete().then((_) {}, onError: (Object _) {}));
+    }
   }
 
   Future<void> _delete(Chat chat) async {
-    await _s.chats.delete(_projectId, chat.id);
+    if (chat.id == _chat?.id) _references.clear();
+    await _s.deleteChat(_projectId, chat);
     await _load();
   }
 
-  String? get _provider {
-    final wanted = _chat?.provider;
-    if (_s.providers.containsKey(wanted)) return wanted;
-    return _s.providers.keys.firstOrNull;
-  }
-
   void _send(String text) {
-    final provider = _provider;
-    if (text.isEmpty || provider == null) return;
+    final provider = _s.provider;
+    if (provider == null || (text.isEmpty && _instructions.isEmpty)) return;
     final chat = _chat!;
     _s.send(
       widget.controller,
       chat,
       text,
-      provider: provider,
+      provider: provider.id,
       useCopy: _useCopy,
+      instructions: [..._instructions],
+      references: [..._references],
     );
+    // For example if the copy could not be made.
+    if (_s.busyChatId != chat.id) return;
     _input.clear();
+    _instructions.clear();
+    _references.clear();
     if (!_chats!.contains(chat)) _chats!.insert(0, chat);
   }
 
@@ -111,19 +137,24 @@ class _ChatPageState extends State<ChatPage> {
       final chat = _chat;
       return Scaffold(
         appBar: AppBar(
-          title: const Text('AI chat'),
+          title: const Text('Auto Edit'),
           actions: [
             IconButton(
               tooltip: 'New chat',
-              onPressed: _newChat,
+              onPressed: () => _show(_s.chats.create()),
               icon: const Icon(SceneIcons.newChat),
             ),
             Builder(
               builder: (context) => IconButton(
-                tooltip: 'Chat history',
+                tooltip: 'Earlier chats',
                 onPressed: () => Scaffold.of(context).openEndDrawer(),
                 icon: const Icon(SceneIcons.history),
               ),
+            ),
+            IconButton(
+              tooltip: 'Settings',
+              onPressed: _openSettings,
+              icon: const Icon(SceneIcons.settings),
             ),
           ],
         ),
@@ -185,7 +216,8 @@ class _ChatPageState extends State<ChatPage> {
           padding: EdgeInsets.all(32),
           child: Text(
             'Ask for an edit, such as “split at the playhead and speed up the '
-            'second half”.',
+            'second half”. With the plus button you can add photos and videos '
+            'to show what you want, and ready-made instructions.',
             textAlign: TextAlign.center,
           ),
         ),
@@ -200,71 +232,150 @@ class _ChatPageState extends State<ChatPage> {
         running: _s.busyChatId == chat.id && i == 0,
         desktop: chat.provider == desktopProvider,
         controller: widget.controller,
+        references: chat.references,
       ),
     );
   }
 
+  Future<void> _addReferences() async {
+    final chat = _chat!;
+    final picked = await widget.controller.pickReferences(
+      (file, name) => _s.chats.keepReference(_projectId, chat.id, file, name),
+    );
+    if (mounted && _chat == chat) {
+      setState(() => _references.addAll(picked));
+    } else {
+      _discard(picked);
+    }
+  }
+
+  Future<void> _addInstructions() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => InstructionsSheet(chosen: _instructions),
+    );
+    if (mounted) setState(() {});
+  }
+
+  void _openSettings() => unawaited(
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => AiSettingsPage(session: _s)),
+    ),
+  );
+
+  String _aiName(AiTool tool) {
+    final (:model, :effort) = _s.choiceFor(tool);
+    return [
+      tool.label,
+      ?tool.models.where((m) => m.id == model).firstOrNull?.label,
+      if (effort != null) effortLabel(effort),
+    ].join(' · ');
+  }
+
   Widget _composer(BuildContext context, Chat chat) {
     final runningHere = _s.busyChatId == chat.id;
+    final tool = _s.provider;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
       child: Column(
         children: [
-          Row(
-            children: [
-              if (_s.providers.isNotEmpty)
-                DropdownButton<String>(
-                  value: _provider,
-                  underline: const SizedBox.shrink(),
-                  items: [
-                    for (final MapEntry(:key, :value) in _s.providers.entries)
-                      DropdownMenuItem(value: key, child: Text(value)),
-                  ],
-                  onChanged: _s.busy
-                      ? null
-                      : (id) => setState(() {
-                          if (chat.provider != id) chat.sessionId = null;
-                          chat.provider = id;
-                        }),
+          if (!_s.connected)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(SceneIcons.notConnected),
+              title: const Text('Your computer does not answer'),
+              subtitle: const Text('Is scene_bridge running on it?'),
+              onTap: _openSettings,
+              trailing: TextButton(
+                onPressed: _s.retryNow,
+                child: const Text('Try again'),
+              ),
+            )
+          else
+            ChoiceRow([
+              if (tool != null)
+                ActionChip(
+                  avatar: const Icon(SceneIcons.ai, size: 16),
+                  label: Text(_aiName(tool)),
+                  onPressed: _openSettings,
                 ),
-              const Spacer(),
-              if (!_s.connected)
-                TextButton.icon(
-                  onPressed: _s.retryNow,
-                  icon: const Icon(SceneIcons.notConnected),
-                  label: const Text('Computer not reached. Retry'),
-                ),
-            ],
-          ),
-          if (_s.connected)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: FilterChip(
+              FilterChip(
                 label: const Text('Work on a copy'),
                 selected: _useCopy,
                 onSelected: (v) => setState(() => _useCopy = v),
               ),
+            ]),
+          if (_references.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: SizedBox(
+                height: 64,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    for (final r in _references)
+                      _Reference(
+                        item: r,
+                        controller: widget.controller,
+                        onRemove: () {
+                          setState(() => _references.remove(r));
+                          _discard([r]);
+                        },
+                      ),
+                  ],
+                ),
+              ),
             ),
-          if (_provider == desktopProvider)
-            SizedBox(
-              width: double.infinity,
-              child: runningHere
-                  ? FilledButton.icon(
-                      onPressed: _s.stop,
-                      icon: const Icon(SceneIcons.stop),
-                      label: const Text('Stop desktop apps'),
-                    )
-                  : FilledButton.icon(
-                      onPressed: _s.busy || !_s.connected
-                          ? null
-                          : () => _send('Let desktop apps edit'),
-                      icon: const Icon(SceneIcons.computer),
-                      label: const Text('Let desktop apps edit'),
-                    ),
-            )
-          else
-            Row(
-              children: [
+          if (_instructions.isNotEmpty)
+            ChoiceRow([
+              for (final i in _instructions)
+                InputChip(
+                  label: Text(i.title),
+                  onDeleted: () => setState(() => _instructions.remove(i)),
+                  deleteIcon: const Icon(SceneIcons.close, size: 14),
+                ),
+            ]),
+          Row(
+            children: [
+              MenuAnchor(
+                builder: (_, menu, _) => IconButton(
+                  tooltip: 'Add to the request',
+                  onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+                  icon: const Icon(SceneIcons.add),
+                ),
+                menuChildren: [
+                  MenuItemButton(
+                    leadingIcon: const Icon(SceneIcons.media),
+                    onPressed: () => unawaited(_addReferences()),
+                    child: const Text('Photos or videos as reference'),
+                  ),
+                  MenuItemButton(
+                    leadingIcon: const Icon(SceneIcons.instructions),
+                    onPressed: () => unawaited(_addInstructions()),
+                    child: const Text('Instructions'),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 4),
+              if (tool?.id == desktopProvider)
+                Expanded(
+                  child: runningHere
+                      ? FilledButton.icon(
+                          onPressed: _s.stop,
+                          icon: const Icon(SceneIcons.stop),
+                          label: const Text('Stop desktop apps'),
+                        )
+                      : FilledButton.icon(
+                          onPressed: _s.busy || !_s.connected
+                              ? null
+                              : () => _send('Let desktop apps edit'),
+                          icon: const Icon(SceneIcons.computer),
+                          label: const Text('Let desktop apps edit'),
+                        ),
+                )
+              else ...[
                 Expanded(
                   child: TextField(
                     controller: _input,
@@ -279,12 +390,14 @@ class _ChatPageState extends State<ChatPage> {
                 const SizedBox(width: 8),
                 if (runningHere)
                   IconButton.filled(
+                    style: onWhiteButton,
                     tooltip: 'Stop',
                     onPressed: _s.stop,
                     icon: const Icon(SceneIcons.stop),
                   )
                 else
                   IconButton.filled(
+                    style: onWhiteButton,
                     tooltip: 'Send',
                     onPressed: _s.busy || !_s.connected
                         ? null
@@ -292,7 +405,8 @@ class _ChatPageState extends State<ChatPage> {
                     icon: const Icon(SceneIcons.send),
                   ),
               ],
-            ),
+            ],
+          ),
         ],
       ),
     );
@@ -315,7 +429,7 @@ class _ChatPageState extends State<ChatPage> {
               ),
               selected: chat.id == _chat?.id,
               onTap: () {
-                setState(() => _chat = chat);
+                _show(chat);
                 Navigator.pop(context);
               },
               trailing: IconButton(
@@ -326,17 +440,6 @@ class _ChatPageState extends State<ChatPage> {
                 icon: const Icon(SceneIcons.delete),
               ),
             ),
-          if (_s.paired) ...[
-            const Divider(),
-            ListTile(
-              leading: const Icon(SceneIcons.unlink),
-              title: const Text('Disconnect this computer'),
-              onTap: () {
-                Navigator.pop(context);
-                unawaited(_s.unpair());
-              },
-            ),
-          ],
         ],
       ),
     ),
@@ -349,11 +452,15 @@ class _Message extends StatelessWidget {
     required this.running,
     required this.desktop,
     required this.controller,
+    required this.references,
   });
 
   final ChatMessage message;
   final bool running;
   final bool desktop;
+
+  /// All those of the chat.
+  final List<MediaItem> references;
   final EditorController controller;
 
   @override
@@ -380,6 +487,23 @@ class _Message extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (m.references.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Wrap(
+                  runSpacing: 8,
+                  children: [
+                    for (final r in references)
+                      if (m.references.contains(r.id))
+                        _Reference(item: r, controller: controller),
+                  ],
+                ),
+              ),
+            if (m.instructions.isNotEmpty)
+              Text(
+                m.instructions.join(' · '),
+                style: const TextStyle(color: SceneColors.muted),
+              ),
             if (m.text.isNotEmpty) SelectableText(m.text.trim()),
             if (error != null)
               Text(error, style: TextStyle(color: colors.error)),
@@ -415,4 +539,82 @@ class _Message extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A small picture of a photo or video that shows the AI what is wanted.
+class _Reference extends StatelessWidget {
+  const _Reference({
+    required this.item,
+    required this.controller,
+    this.onRemove,
+  });
+  final MediaItem item;
+  final EditorController controller;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(right: 8),
+    child: SizedBox.square(
+      dimension: 64,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const ColoredBox(color: SceneColors.track),
+            if (item.kind == MediaKind.image)
+              Image.file(
+                File(item.path),
+                fit: BoxFit.cover,
+                cacheHeight: 192,
+                semanticLabel: item.name,
+                errorBuilder: (_, _, _) => const SizedBox(),
+              )
+            else
+              FutureBuilder(
+                future: controller.thumbnail(item, 0),
+                builder: (_, picture) => switch (picture.data) {
+                  null => const SizedBox(),
+                  final data => Image.memory(
+                    data,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    semanticLabel: item.name,
+                  ),
+                },
+              ),
+            if (item.kind == MediaKind.video)
+              const Align(
+                alignment: Alignment.bottomLeft,
+                child: Padding(
+                  padding: EdgeInsets.all(4),
+                  child: Icon(SceneIcons.play, size: 14),
+                ),
+              ),
+            if (onRemove case final onRemove?)
+              Align(
+                alignment: Alignment.topRight,
+                child: Semantics(
+                  label: 'Remove ${item.name}',
+                  button: true,
+                  child: GestureDetector(
+                    onTap: onRemove,
+                    child: Container(
+                      margin: const EdgeInsets.all(3),
+                      padding: const EdgeInsets.all(5),
+                      decoration: const BoxDecoration(
+                        color: Colors.black54,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(SceneIcons.close, size: 12),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

@@ -10,14 +10,17 @@ import 'package:scene_core/scene_core.dart';
 import 'package:single_scene/ai/ai_session.dart';
 import 'package:single_scene/ai/background.dart';
 import 'package:single_scene/ai/chat.dart';
+import 'package:single_scene/ai/edit_instructions.dart';
 import 'package:single_scene/data/project_store.dart';
 import 'package:single_scene/editor/editor_controller.dart';
+import 'package:single_scene/editor/sounds_sheet.dart' show soundEffects;
 import 'package:single_scene/engine/media_engine.dart';
 
 typedef Tool = Future<Map<String, Object?>> Function(String name, Map args);
 
 /// Stands in for Claude or Antigravity behind the real bridge.
 class FakeAi implements AgentProvider {
+  final forgotten = <String>[];
   late Future<String> Function(AgentRequest request, Tool tool) answer;
   final requests = <AgentRequest>[];
 
@@ -27,6 +30,13 @@ class FakeAi implements AgentProvider {
   String get label => 'Fake';
   @override
   Future<bool> isInstalled() async => true;
+  @override
+  Future<List<AiModel>> models() async => const [
+    AiModel('small', 'Small', efforts: ['low', 'high']),
+  ];
+  @override
+  Future<void> forget(String sessionId, Directory workDir) async =>
+      forgotten.add(sessionId);
   @override
   Stream<AgentEvent> run(AgentRequest request) async* {
     requests.add(request);
@@ -108,6 +118,7 @@ void main() {
       chats: ChatStore(projects),
       background: Background(),
       pairingFile: File('${dir.path}/pairing'),
+      choicesFile: File('${dir.path}/choices'),
     );
     await ai.pair(
       Pairing(
@@ -279,6 +290,145 @@ void main() {
     expect(asked['timesUs'], [1000000, 3000000, 5000000, 7000000, 9000000]);
     expect(asked['labels'], contains('9.00s f270'));
     expect('$silent', contains('no speech model'));
+  });
+
+  test('references and instructions reach the AI', () async {
+    final chat = ai.chats.create();
+    final picked = File('${dir.path}/look.MP4')..writeAsStringSync('film');
+    final path = await ai.chats.keepReference(
+      c.project.id,
+      chat.id,
+      picked,
+      'look.MP4',
+    );
+    expect(File(path).readAsStringSync(), 'film');
+    final video = MediaItem(
+      id: 'r1',
+      kind: MediaKind.video,
+      path: path,
+      name: 'look.MP4',
+      duration: 4 * ticksPerSecond,
+      width: 1920,
+      height: 1080,
+    );
+    late Map<String, Object?> seen;
+    late Map<String, Object?> unknown;
+    fake.answer = (_, tool) async {
+      seen = await tool('view_reference', {'referenceId': 'r1', 'count': 2});
+      unknown = await tool('view_reference', {'referenceId': 'r2'});
+      return 'Seen';
+    };
+    await until(() => ai.connected && ai.providers.isNotEmpty);
+    final before = c.project;
+    ai.send(
+      c,
+      chat,
+      '',
+      provider: 'fake',
+      useCopy: true,
+      instructions: [editInstructions['Colour grade']!.first],
+      references: [video],
+    );
+    await until(() => !ai.busy);
+    final prompt = fake.requests.last.prompt;
+    expect(prompt, contains('r1 (video, 4.0 s)'));
+    expect(prompt, contains('Natural and clean: First make all shots match'));
+    expect(((seen['content']! as List)[1] as Map)['data'], 'BAUG');
+    expect(asked['timesUs'], [1000000, 3000000]);
+    expect('${asked['scene']}', contains(path));
+    expect(unknown['isError'], isTrue);
+    expect(c.project, same(before), reason: 'it is not part of the project');
+
+    // It is still there after a restart, and gone with the chat.
+    await until(() => background.contains('end'));
+    final saved = (await ai.chats.list(c.project.id)).single;
+    expect(saved.title, 'Natural and clean');
+    expect(saved.references.single.path, path);
+    expect(saved.messages.first.references, ['r1']);
+    await ai.deleteChat(c.project.id, saved);
+    expect(File(path).existsSync(), isFalse);
+    await until(() => fake.forgotten.isNotEmpty);
+    expect(fake.forgotten, ['s1']);
+  });
+
+  test('the AI can place sound effects', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('single_scene/engine'),
+          (call) async => call.method == 'probe'
+              ? {
+                  'kind': 'audio',
+                  'durationUs': 500000,
+                  'width': 0,
+                  'height': 0,
+                  'hasAudio': true,
+                }
+              : null,
+        );
+    final original = c.timeline.id;
+    late Map<String, Object?> refused;
+    fake.answer = (r, tool) async {
+      final copy = RegExp(r'\(id (\w+)\)').firstMatch(r.prompt)![1]!;
+      Future<Map<String, Object?>> add(String to, int at, [num? volume]) =>
+          tool('sound_effect_add', {
+            'timelineId': to,
+            'name': 'pop',
+            'atFrame': at,
+            'volume': ?volume,
+          });
+      refused = await add(original, 0);
+      expect((await add(copy, 30, 0.5))['isError'], isNull);
+      // No room beside the first, so it gets a track of its own.
+      expect((await add(copy, 35))['isError'], isNull);
+      return 'Done';
+    };
+    final before = c.project;
+    final chat = await ask('Add pops');
+    expect(refused['isError'], isTrue);
+    expect(chat.messages.last.edits, 2);
+    expect(c.project.media.where((m) => m.name == 'Pop'), hasLength(1));
+    final sounds = [
+      for (final t in c.timeline.tracks)
+        if (t.kind == TrackKind.audio) ...t.clips,
+    ];
+    expect(sounds.map((s) => s.start / ticksPerSecond), [
+      1,
+      closeTo(1.17, .01),
+    ]);
+    c.undo();
+    expect(c.project, same(before));
+  });
+
+  test('the chosen model is used, and another computer starts anew', () async {
+    await until(() => ai.providers['fake']?.models.isNotEmpty ?? false);
+    final tool = ai.provider!;
+    await ai.choose('fake', (model: 'small', effort: 'max'));
+    expect(ai.choiceFor(tool), (model: 'small', effort: null));
+    await ai.choose('fake', (model: 'small', effort: 'low'));
+    fake.answer = (_, _) async => 'Hi';
+    final chat = await ask('One');
+    expect(fake.requests.last.model, 'small');
+    expect(fake.requests.last.effort, 'low');
+    expect(ai.computer, isNotEmpty);
+
+    chat.computer = 'another';
+    await ask('Two', chat: chat);
+    expect(fake.requests.last.sessionId, isNull);
+    expect(fake.requests.last.prompt, contains('User: One'));
+
+    final again = AiSession(
+      chats: ai.chats,
+      background: Background(),
+      pairingFile: File('${dir.path}/none'),
+      choicesFile: File('${dir.path}/choices'),
+    );
+    await again.load();
+    expect(again.choiceFor(tool), (model: 'small', effort: 'low'));
+    again.dispose();
+  });
+
+  test('the sound effects have the same names everywhere', () {
+    expect(soundEffects.keys, ToolHost.soundEffects);
   });
 
   test('desktop apps edit a copy until the user stops them', () async {

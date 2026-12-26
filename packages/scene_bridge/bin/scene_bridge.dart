@@ -57,7 +57,7 @@ Claude Code:
 Claude Desktop, Antigravity, Cursor and others, in their MCP settings file:
 $config
 
-Then, with scene_bridge running, open the project on the phone, open AI chat,
+Then, with scene_bridge running, open the project on the phone, open Auto Edit,
 choose "Desktop apps" and press "Let desktop apps edit".''';
 }
 

@@ -11,6 +11,7 @@ import '../engine/media_engine.dart';
 import '../widgets/name_dialog.dart';
 import '../widgets/scene_icons.dart';
 import '../widgets/wordmark.dart';
+import '../widgets/working_border.dart';
 
 class ProjectsPage extends StatefulWidget {
   const ProjectsPage({
@@ -121,9 +122,67 @@ class _ProjectsPageState extends State<ProjectsPage> {
       ),
     );
     if (sure != true) return;
+    // One by one, so that the computer forgets them too.
+    for (final chat in await widget.ai.chats.list(item.id)) {
+      await widget.ai.deleteChat(item.id, chat);
+    }
     await widget.store.delete(item.id);
     await _refresh();
   }
+
+  Widget _tile(ProjectSummary item) => ListenableBuilder(
+    listenable: widget.ai,
+    builder: (context, _) {
+      final working = widget.ai.busyProjectId == item.id;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: WorkingBorder(
+          working: working,
+          radius: 16,
+          child: ListTile(
+            leading: const Icon(SceneIcons.movie),
+            title: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    item.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (working) ...[
+                  const SizedBox(width: 8),
+                  const WorkingBadge(),
+                ],
+              ],
+            ),
+            subtitle: Text(
+              MaterialLocalizations.of(context).formatMediumDate(item.modified),
+            ),
+            onTap: () async => _open(await widget.store.load(item.id)),
+            trailing: PopupMenuButton<VoidCallback>(
+              icon: const Icon(SceneIcons.more),
+              onSelected: (action) => action(),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: () => _rename(item),
+                  child: const Text('Rename'),
+                ),
+                PopupMenuItem(
+                  value: () => _duplicate(item),
+                  child: const Text('Duplicate'),
+                ),
+                PopupMenuItem(
+                  value: () => _delete(item),
+                  child: const Text('Delete'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -141,36 +200,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
           ? const Center(child: Text('Create a project to start editing'))
           : ListView(
               padding: const EdgeInsets.only(bottom: 96),
-              children: [
-                for (final item in projects)
-                  ListTile(
-                    leading: const Icon(SceneIcons.movie),
-                    title: Text(item.name),
-                    subtitle: Text(
-                      MaterialLocalizations.of(context)
-                          .formatMediumDate(item.modified),
-                    ),
-                    onTap: () async => _open(await widget.store.load(item.id)),
-                    trailing: PopupMenuButton<VoidCallback>(
-                      icon: const Icon(SceneIcons.more),
-                      onSelected: (action) => action(),
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: () => _rename(item),
-                          child: const Text('Rename'),
-                        ),
-                        PopupMenuItem(
-                          value: () => _duplicate(item),
-                          child: const Text('Duplicate'),
-                        ),
-                        PopupMenuItem(
-                          value: () => _delete(item),
-                          child: const Text('Delete'),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
+              children: [for (final item in projects) _tile(item)],
             ),
     );
   }

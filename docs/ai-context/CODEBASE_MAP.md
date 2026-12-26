@@ -6,6 +6,8 @@
 |---|---|---|
 | App entry | `lib/main.dart` | `main()`, `SingleSceneApp` |
 | Colours and button shapes | `lib/theme.dart` | `sceneTheme()`, `SceneColors` |
+| Icons (Phosphor, `assets/icons/`) | `lib/widgets/scene_icons.dart` | `SceneIcons` |
+| Moving border while the AI works | `lib/widgets/working_border.dart` | `WorkingBorder`, `WorkingBadge` |
 | Logo and launcher icons | `tool/brand/generate_test.dart`, `lib/widgets/wordmark.dart` | `Wordmark` |
 | Editor layout, large picture | `lib/editor/editor_layout.dart` | `EditorLayout` |
 | Project list | `lib/projects/projects_page.dart` | `ProjectsPage` |
@@ -58,9 +60,13 @@
 | Flutter engine kept outside the screen | `android/app/src/main/kotlin/com/example/single_scene/AppEngine.kt` | `AppEngine` |
 | AI apps on the computer (MCP) | `packages/scene_bridge/lib/src/desktop.dart`, `packages/scene_bridge/bin/scene_bridge.dart` | `DesktopProvider`, `serveDesktopApp()` |
 | What every AI is told | `packages/scene_bridge/lib/src/instructions.dart` | `aiInstructions` |
+| Sound effects placed by the AI | `packages/scene_core/lib/src/tools.dart`, `lib/editor/editor_controller.dart` | `ToolHost.effectToAdd()`, `placeEffect()` |
 | What the AI sees and hears | `packages/scene_core/lib/src/tools.dart`, `lib/ai/ai_session.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Stills.kt` | `ToolHost.sheetToView()`, `contactSheetOf()`, `stillsOf()` |
 | AI requests, pairing, copies | `lib/ai/ai_session.dart` | `AiSession` |
-| Chat screen and history | `lib/ai/chat_page.dart`, `lib/ai/chat.dart` | `ChatPage`, `ChatStore` |
+| Auto Edit screen, references, history | `lib/ai/auto_edit_page.dart`, `lib/ai/chat.dart` | `AutoEditPage`, `ChatStore` |
+| Ready-made instructions | `lib/ai/edit_instructions.dart`, `lib/ai/instructions_sheet.dart` | `editInstructions`, `InstructionsSheet` |
+| Choosing computer, AI, model, effort | `lib/ai/ai_settings_page.dart`, `packages/scene_bridge/lib/src/ai_tool.dart` | `AiSettingsPage`, `AiTool`, `AiModel` |
+| Deleting old AI conversations on the Mac | `packages/scene_bridge/lib/src/sessions.dart`, `packages/scene_bridge/lib/src/bridge.dart` | `Sessions`, `sessionLife`, `AgentProvider.forget()` |
 | App kept alive for the AI | `android/app/src/main/kotlin/com/example/single_scene/AiService.kt`, `android/app/src/main/kotlin/com/example/single_scene/BackgroundChannel.kt` | `AiService`, `BackgroundChannel` |
 | Export in the background | `android/app/src/main/kotlin/com/example/single_scene/ExportService.kt` | `ExportService` |
 | Android permissions and services | `android/app/src/main/AndroidManifest.xml` | |

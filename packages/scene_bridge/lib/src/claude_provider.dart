@@ -1,16 +1,25 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'ai_tool.dart';
 import 'provider.dart';
 import 'security.dart';
 
 /// Runs the user's own Claude Code installation. This class never reads or
 /// handles their login.
 class ClaudeProvider implements AgentProvider {
-  ClaudeProvider({this.command = 'claude', this.model});
+  ClaudeProvider({this.command = 'claude', Directory? settings})
+    : _settings =
+          settings ??
+          Directory(
+            Platform.environment['CLAUDE_CONFIG_DIR'] ??
+                '${Platform.environment['HOME']}/.claude',
+          );
 
   final String command;
-  final String? model;
+  final Directory _settings;
+
+  static const _efforts = ['low', 'medium', 'high', 'xhigh', 'max'];
 
   @override
   String get id => 'claude';
@@ -18,6 +27,33 @@ class ClaudeProvider implements AgentProvider {
   String get label => 'Claude Code';
   @override
   Future<bool> isInstalled() => commandExists(command);
+
+  /// Claude Code cannot list its models. These names always mean the newest.
+  @override
+  Future<List<AiModel>> models() async => const [
+    AiModel('haiku', 'Haiku', efforts: _efforts),
+    AiModel('sonnet', 'Sonnet', efforts: _efforts),
+    AiModel('opus', 'Opus', efforts: _efforts),
+    AiModel('fable', 'Fable', efforts: _efforts),
+  ];
+
+  /// Claude Code has no command for this. It keeps a file and sometimes a
+  /// folder, named after the conversation, for each folder it runs in.
+  @override
+  Future<void> forget(String sessionId, Directory workDir) async {
+    if (!RegExp(r'^[\w-]+$').hasMatch(sessionId)) return;
+    final place = workDir.resolveSymbolicLinksSync().replaceAll(
+      RegExp('[^A-Za-z0-9]'),
+      '-',
+    );
+    final path = '${_settings.path}/projects/$place/$sessionId';
+    for (final FileSystemEntity item in [
+      File('$path.jsonl'),
+      Directory(path),
+    ]) {
+      if (item.existsSync()) await item.delete(recursive: true);
+    }
+  }
 
   @override
   Stream<AgentEvent> run(AgentRequest request) {
@@ -58,7 +94,8 @@ class ClaudeProvider implements AgentProvider {
           '--disable-slash-commands',
           '--system-prompt',
           request.instructions,
-          if (model != null) ...['--model', model!],
+          if (request.model case final model?) ...['--model', model],
+          if (request.effort case final effort?) ...['--effort', effort],
           if (request.sessionId != null) ...['--resume', request.sessionId!],
         ], workingDirectory: request.workDir.path);
       },

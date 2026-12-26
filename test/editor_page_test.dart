@@ -77,6 +77,7 @@ void main() {
             chats: ChatStore(folder),
             background: background,
             pairingFile: File('${folder.path}/pairing'),
+            choicesFile: File('${folder.path}/choices'),
           ),
         ),
       ),

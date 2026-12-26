@@ -18,6 +18,10 @@ class _Clockwork implements AgentProvider {
   String get label => 'Clockwork test';
   @override
   Future<bool> isInstalled() async => true;
+  @override
+  Future<List<AiModel>> models() async => const [];
+  @override
+  Future<void> forget(String sessionId, Directory workDir) async {}
 
   @override
   Stream<AgentEvent> run(AgentRequest r) async* {

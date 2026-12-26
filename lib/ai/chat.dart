@@ -11,6 +11,8 @@ class ChatMessage {
     this.edits = 0,
     this.done = false,
     this.error,
+    this.instructions = const [],
+    this.references = const [],
   });
 
   final bool fromUser;
@@ -19,6 +21,12 @@ class ChatMessage {
   final String turnId;
   String text;
   int edits;
+
+  /// Titles of the ready-made instructions sent with it.
+  final List<String> instructions;
+
+  /// Ids of the references sent with it.
+  final List<String> references;
   bool done;
   String? error;
 
@@ -29,6 +37,8 @@ class ChatMessage {
     'edits': edits,
     'done': done,
     if (error != null) 'error': error,
+    if (instructions.isNotEmpty) 'instructions': instructions,
+    if (references.isNotEmpty) 'references': references,
   };
 
   factory ChatMessage.fromJson(Map<String, Object?> j) => ChatMessage(
@@ -38,6 +48,8 @@ class ChatMessage {
     edits: j['edits'] as int,
     done: j['done'] as bool,
     error: j['error'] as String?,
+    instructions: (j['instructions'] as List? ?? const []).cast(),
+    references: (j['references'] as List? ?? const []).cast(),
   );
 }
 
@@ -48,9 +60,12 @@ class Chat {
     required this.updated,
     this.provider,
     this.sessionId,
+    this.computer,
     Set<String>? timelineIds,
     List<ChatMessage>? messages,
-  }) : timelineIds = timelineIds ?? {},
+    List<MediaItem>? references,
+  }) : references = references ?? [],
+       timelineIds = timelineIds ?? {},
        messages = messages ?? [];
 
   final String id;
@@ -60,17 +75,29 @@ class Chat {
   /// The AI tool's own id for this conversation. Null if it must start anew.
   String? sessionId;
 
+  /// The computer that keeps it, by its certificate.
+  String? computer;
+
+  /// Photos and videos that the user attached as examples.
+  final List<MediaItem> references;
+
   /// Copies made for this chat, which the AI may keep editing.
   final Set<String> timelineIds;
   final List<ChatMessage> messages;
 
-  String get title => messages.isEmpty ? 'New chat' : messages.first.text;
+  String get title => switch (messages.firstOrNull) {
+    null => 'New chat',
+    ChatMessage(text: '', :final instructions) => instructions.join(', '),
+    ChatMessage(:final text) => text,
+  };
 
   Map<String, Object?> toJson() => {
     'id': id,
     'updated': updated.toIso8601String(),
     'provider': provider,
     'sessionId': sessionId,
+    'computer': computer,
+    'references': [for (final r in references) r.toJson()],
     'timelineIds': [...timelineIds],
     'messages': [for (final m in messages) m.toJson()],
   };
@@ -80,6 +107,11 @@ class Chat {
     updated: DateTime.parse(j['updated'] as String),
     provider: j['provider'] as String?,
     sessionId: j['sessionId'] as String?,
+    computer: j['computer'] as String?,
+    references: [
+      for (final r in j['references'] as List? ?? const [])
+        MediaItem.fromJson((r as Map).cast<String, Object?>()),
+    ],
     timelineIds: {...(j['timelineIds'] as List).cast<String>()},
     messages: [
       for (final m in j['messages'] as List)
@@ -123,6 +155,29 @@ class ChatStore {
     await next.rename('${folder.path}/${chat.id}.json');
   }
 
-  Future<void> delete(String projectId, String chatId) =>
-      File('${_folder(projectId).path}/$chatId.json').delete();
+  Future<void> delete(String projectId, String chatId) async {
+    final path = '${_folder(projectId).path}/$chatId';
+    for (final FileSystemEntity item in [File('$path.json'), Directory(path)]) {
+      if (item.existsSync()) await item.delete(recursive: true);
+    }
+  }
+
+  /// Moves a picked file into the chat's folder. Returns its new path.
+  Future<String> keepReference(
+    String projectId,
+    String chatId,
+    File file,
+    String name,
+  ) async {
+    final folder = Directory('${_folder(projectId).path}/$chatId');
+    await folder.create(recursive: true);
+    final ending = RegExp(r'\.[A-Za-z0-9]+$').firstMatch(name)?[0] ?? '';
+    final target = '${folder.path}/${randomId()}$ending';
+    try {
+      await file.rename(target);
+    } on FileSystemException {
+      await file.copy(target); // On another storage volume.
+    }
+    return target;
+  }
 }

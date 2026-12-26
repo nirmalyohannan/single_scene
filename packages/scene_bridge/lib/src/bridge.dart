@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'ai_tool.dart';
 import 'instructions.dart';
 import 'mcp_server.dart';
+import 'phone_client.dart' show desktopProvider;
 import 'provider.dart';
 import 'security.dart';
+import 'sessions.dart';
 import 'youtube.dart';
 
 class _Turn {
@@ -13,6 +16,7 @@ class _Turn {
   final String id;
   StreamSubscription<AgentEvent>? work;
   void Function()? revoke;
+  String? session;
   var finished = false;
 }
 
@@ -29,6 +33,10 @@ class Bridge {
     this._youtube,
   ) {
     _server.listen(_onRequest);
+    unawaited(_loadModels());
+    _clearLeftovers();
+    unawaited(_forgetOld());
+    _daily = Timer.periodic(const Duration(days: 1), (_) => _forgetOld());
   }
 
   static const _maxEvents = 20000;
@@ -38,6 +46,10 @@ class Bridge {
   final McpServer _mcp;
   final Map<String, AgentProvider> _providers;
   final YouTubeOnComputer _youtube;
+  final _models = <String, List<AiModel>>{};
+  late final _sessions = Sessions(File('${_identity.dir.path}/sessions.json'));
+  late final _workDir = Directory('${_identity.dir.path}/work');
+  late final Timer _daily;
 
   /// Changes on restart, so the phone knows when old turns are gone.
   final String instance = newSecret();
@@ -77,7 +89,53 @@ class Bridge {
   int get port => _server.port;
   Iterable<AgentProvider> get providers => _providers.values;
 
+  Future<void> _loadModels() async {
+    await Future.wait([
+      for (final p in _providers.values)
+        p.models().then<void>((m) => _models[p.id] = m, onError: (Object _) {}),
+    ]);
+    final phone = _phone;
+    if (phone != null) _sendTo(phone, {'t': 'tools', 'tools': _aiTools()});
+  }
+
+  List<Object?> _aiTools() => [
+    for (final p in _providers.values)
+      AiTool(
+        id: p.id,
+        label: p.label,
+        models: _models[p.id] ?? const [],
+      ).toJson(),
+  ];
+
+  /// Deletes files left when the bridge was ended during its work.
+  void _clearLeftovers() {
+    _youtube.tidy();
+    if (!_workDir.existsSync()) return;
+    for (final file in _workDir.listSync()) {
+      if (file.uri.pathSegments.last.startsWith('.mcp-')) file.deleteSync();
+    }
+  }
+
+  /// Deletes conversations not used for a long time, which would pile up.
+  Future<void> _forgetOld() async {
+    for (final (provider, id) in _sessions.unusedFor(sessionLife)) {
+      await _forget(provider, id);
+    }
+  }
+
+  /// Only conversations that this bridge began.
+  Future<void> _forget(String provider, String id) async {
+    if (!_sessions.contains(provider, id) || _turn?.session == id) return;
+    try {
+      await _providers[provider]?.forget(id, _workDir);
+      _sessions.remove(provider, id);
+    } on IOException {
+      // Tried again on another day.
+    }
+  }
+
   Future<void> close() async {
+    _daily.cancel();
     await _turn?.work?.cancel();
     await _phone?.close();
     await _server.close(force: true);
@@ -168,6 +226,8 @@ class Bridge {
           turn.work?.cancel();
           _finish(turn, error: 'Stopped');
         }
+      case 'forget':
+        unawaited(_forget(m['provider'] as String, m['sessionId'] as String));
       case 'toolResult':
         _openCalls.remove(m['id']);
         _calls
@@ -184,9 +244,8 @@ class Bridge {
       't': 'ready',
       'instance': instance,
       'activeTurn': _turn?.id,
-      'providers': [
-        for (final p in _providers.values) {'id': p.id, 'label': p.label},
-      ],
+      'computer': Platform.localHostname.replaceFirst(RegExp(r'\.local$'), ''),
+      'providers': _aiTools(),
     });
     final last = m['instance'] == instance ? m['lastSeq'] as int : 0;
     for (final e in _events) {
@@ -214,8 +273,17 @@ class Bridge {
     final token = _mcp.grant(
       McpGrant(_tools, (name, args) => _callPhone(turn, name, args)),
     );
-    final workDir = Directory('${_identity.dir.path}/work')
-      ..createSync(recursive: true);
+    _workDir.createSync(recursive: true);
+    // These become words of a command, so they must not look like options.
+    String? choice(String name) => switch (m[name]) {
+      final String s when RegExp(r'^\w[\w.-]*$').hasMatch(s) => s,
+      _ => null,
+    };
+    void remember(String id) {
+      turn.session = id;
+      if (provider.id != desktopProvider) _sessions.use(provider.id, id);
+    }
+
     turn.work = provider
         .run(
           AgentRequest(
@@ -225,15 +293,20 @@ class Bridge {
                 'The phone shows your answer as plain text, so use no Markdown.',
             mcpUrl: _mcp.url,
             mcpToken: token,
-            workDir: workDir,
+            workDir: _workDir,
             sessionId: m['sessionId'] as String?,
+            model: choice('model'),
+            effort: choice('effort'),
           ),
         )
         .listen(
-          (event) => _emit(turn.id, switch (event) {
-            AgentText(:final text) => {'kind': 'text', 'text': text},
-            AgentSession(:final id) => {'kind': 'session', 'id': id},
-          }),
+          (event) {
+            if (event is AgentSession) remember(event.id);
+            _emit(turn.id, switch (event) {
+              AgentText(:final text) => {'kind': 'text', 'text': text},
+              AgentSession(:final id) => {'kind': 'session', 'id': id},
+            });
+          },
           onError: (Object e) => _finish(turn, error: '$e'),
           onDone: () => _finish(turn),
         );

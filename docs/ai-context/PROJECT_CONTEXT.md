@@ -2,7 +2,7 @@
 
 > **Last reviewed:** 2026-12-25 · **Baseline commit:** `no-git` · **Scope:** full
 
-Single Scene is planned as a mobile video editor and colour-grading app. The reference is Instagram Edits, limited to its editing features. Today a basic editor works on Android; colour, text, AI chat and YouTube audio are not in the app yet.
+Single Scene is planned as a mobile video editor and colour-grading app. The reference is Instagram Edits, limited to its editing features. Today a basic editor works on Android; see `docs/ai-context/IMPLEMENTATION_STATUS.md` for what exists.
 
 ## Requirements from the owner (2026-12-25)
 

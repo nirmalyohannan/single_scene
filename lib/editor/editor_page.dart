@@ -5,12 +5,13 @@ import 'package:scene_bridge/client.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../ai/ai_session.dart';
-import '../ai/chat_page.dart';
+import '../ai/auto_edit_page.dart';
 import '../data/project_store.dart';
 import '../engine/media_engine.dart';
 import '../widgets/name_dialog.dart';
 import '../grading/grade_panel.dart';
 import '../widgets/scene_icons.dart';
+import '../widgets/working_border.dart';
 import 'clip_panel.dart';
 import 'draw_panel.dart';
 import '../audio/audio_source.dart';
@@ -155,12 +156,19 @@ class _EditorPageState extends State<EditorPage>
             onAi: () => Navigator.push(
               context,
               MaterialPageRoute<void>(
-                builder: (_) => ChatPage(session: widget.ai, controller: _c),
+                builder: (_) =>
+                    AutoEditPage(session: widget.ai, controller: _c),
               ),
             ),
             onExport: _c.timeline.duration == 0 ? null : _export,
           ),
-          tabs: _TimelineTabs(controller: _c),
+          tabs: ListenableBuilder(
+            listenable: widget.ai,
+            builder: (_, _) => _TimelineTabs(
+              controller: _c,
+              workingOn: widget.ai.busyTimelineId,
+            ),
+          ),
           preview: PreviewView(
             controller: _c,
             large: _large.value > 0,
@@ -247,8 +255,11 @@ class _Header extends StatelessWidget {
 }
 
 class _TimelineTabs extends StatelessWidget {
-  const _TimelineTabs({required this.controller});
+  const _TimelineTabs({required this.controller, required this.workingOn});
   final EditorController controller;
+
+  /// The timeline that the AI is editing.
+  final String? workingOn;
 
   Future<void> _rename(BuildContext context, Timeline timeline) async {
     final name = await showNameDialog(
@@ -283,11 +294,28 @@ class _TimelineTabs extends StatelessWidget {
                     onLongPressStart: (_) => controller.compare(t.id),
                     onLongPressEnd: (_) => controller.compare(null),
                     onLongPressCancel: () => controller.compare(null),
-                    child: ChoiceChip(
-                      label: Text(t.name),
-                      showCheckmark: false,
-                      selected: t.id == controller.shown.id,
-                      onSelected: (_) => controller.openTimeline(t.id),
+                    child: Center(
+                      child: WorkingBorder(
+                        working: t.id == workingOn,
+                        child: ChoiceChip(
+                          avatar: t.id == workingOn
+                              ? Icon(
+                                  SceneIcons.ai,
+                                  size: 16,
+                                  semanticLabel: 'AI editing',
+                                  color: t.id == controller.shown.id
+                                      ? SceneColors.background
+                                      : Colors.white,
+                                )
+                              : null,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          label: Text(t.name),
+                          showCheckmark: false,
+                          selected: t.id == controller.shown.id,
+                          onSelected: (_) => controller.openTimeline(t.id),
+                        ),
+                      ),
                     ),
                   ),
                 ),

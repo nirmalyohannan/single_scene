@@ -15,6 +15,14 @@ abstract final class SceneColors {
   static const nested = Color(0xFF3F6B45);
 }
 
+/// For icon buttons with a white background, whose icons the theme would
+/// otherwise make white too.
+final onWhiteButton = ButtonStyle(
+  iconColor: WidgetStateProperty.resolveWith(
+    (s) => s.contains(WidgetState.disabled) ? null : SceneColors.background,
+  ),
+);
+
 ThemeData sceneTheme() {
   const black = SceneColors.background;
   const raised = Color(0xFF2C3238);

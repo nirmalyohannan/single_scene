@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:scene_core/scene_core.dart';
 
+import 'ai_tool.dart';
 import 'instructions.dart';
 import 'mcp_server.dart';
 import 'phone_client.dart';
@@ -25,6 +26,10 @@ class DesktopProvider implements AgentProvider {
   String get label => 'Desktop apps';
   @override
   Future<bool> isInstalled() async => true;
+  @override
+  Future<List<AiModel>> models() async => const [];
+  @override
+  Future<void> forget(String sessionId, Directory workDir) async {}
 
   @override
   Stream<AgentEvent> run(AgentRequest request) {
@@ -133,7 +138,7 @@ Future<Map<String, Object?>> _forward(
         'text':
             'No project is open for desktop apps. Ask the user to run '
             'scene_bridge on this computer, then on the phone open the project '
-            'in Single Scene, open AI chat, choose "Desktop apps" and press '
+            'in Single Scene, open Auto Edit, choose "Desktop apps" and press '
             '"Let desktop apps edit".',
       },
     ],

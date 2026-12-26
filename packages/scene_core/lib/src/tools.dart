@@ -109,6 +109,46 @@ class ToolHost {
         },
       },
     ),
+    _tool(
+      viewReference,
+      'Look at a photo or video that the user attached as an example of what '
+      'they want. It is not part of the project. A video comes as one picture '
+      'with many small frames, each with its time in seconds. Look closer by '
+      'giving a shorter part.',
+      {
+        'referenceId': {'type': 'string'},
+        'fromSeconds': {'type': 'number', 'minimum': 0},
+        'toSeconds': {'type': 'number', 'description': 'Default: the end'},
+        'count': {
+          'type': 'integer',
+          'minimum': 1,
+          'maximum': maxSheet,
+          'description': 'How many frames of a video. Default 16',
+        },
+      },
+      required: ['referenceId'],
+    ),
+    _tool(
+      addSoundEffect,
+      'Put one of the app\'s own short sound effects on an audio track with '
+      'room. Change it afterwards like any clip',
+      {
+        'timelineId': {'type': 'string'},
+        'name': {'type': 'string', 'enum': soundEffects},
+        'atFrame': {
+          'type': 'integer',
+          'minimum': 0,
+          'description': 'Where it starts',
+        },
+        'volume': {
+          'type': 'number',
+          'minimum': 0,
+          'maximum': 4,
+          'description': 'Default 1',
+        },
+      },
+      required: ['timelineId', 'name', 'atFrame'],
+    ),
     _tool('undo_my_edits', 'Undo the edits made since the last prompt', {}),
   ];
 
@@ -116,6 +156,12 @@ class ToolHost {
   static const contactSheet = 'contact_sheet';
   static const viewFrames = 'view_frames';
   static const transcript = 'get_transcript';
+  static const viewReference = 'view_reference';
+  static const addSoundEffect = 'sound_effect_add';
+  static const soundEffects = [
+    'whoosh', 'swish', 'pop', 'click', 'ding', 'success', //
+    'wrong', 'boom', 'riser', 'shutter', 'typing', 'heartbeat',
+  ];
   static const maxFrames = 12;
   static const maxSheet = 30;
 
@@ -140,6 +186,11 @@ class ToolHost {
       (m) => m.id == mediaId,
       orElse: () => throw EditException('No media "$mediaId"'),
     );
+    return timelineOf(media);
+  }
+
+  /// A timeline that shows only [media].
+  static Timeline timelineOf(MediaItem media) {
     final hasPicture = media.width > 0 && media.height > 0;
     final clip = Clip(
       id: 'view',
@@ -164,8 +215,14 @@ class ToolHost {
   }
 
   /// Reads the arguments of [contactSheet]: what to show, and when, in ticks.
-  (Timeline, List<int>) sheetToView(Map<String, Object?> args) {
-    final timeline = sourceToView(args);
+  (Timeline, List<int>) sheetToView(Map<String, Object?> args) =>
+      partToView(sourceToView(args), args);
+
+  /// The moments of [timeline] that [args] asks for.
+  static (Timeline, List<int>) partToView(
+    Timeline timeline,
+    Map<String, Object?> args,
+  ) {
     if (!timeline.tracks.any(
       (t) => t.kind == TrackKind.video && t.clips.isNotEmpty,
     )) {
@@ -201,6 +258,40 @@ class ToolHost {
             rate.floorFrame(from + (to - from) * (2 * i + 1) ~/ (2 * count)),
           ),
       }.toList(),
+    );
+  }
+
+  /// Reads the arguments of [addSoundEffect].
+  ({Timeline timeline, String name, int frame, double volume}) effectToAdd(
+    Map<String, Object?> args,
+  ) {
+    final timeline = _timeline(args['timelineId']);
+    _checkEditable(timeline.id);
+    final name = args['name'];
+    final frame = args['atFrame'];
+    final volume = args['volume'] ?? 1;
+    if (name is! String || !soundEffects.contains(name)) {
+      throw EditException('"name" must be one of ${soundEffects.join(', ')}');
+    }
+    if (frame is! int || frame < 0) {
+      throw const EditException('"atFrame" must be a whole number from 0');
+    }
+    if (volume is! num || volume < 0 || volume > 4) {
+      throw const EditException('"volume" must be 0 to 4');
+    }
+    return (
+      timeline: timeline,
+      name: name,
+      frame: frame,
+      volume: volume.toDouble(),
+    );
+  }
+
+  void _checkEditable(Object? timelineId) {
+    if (!readOnlyTimelines.contains(timelineId)) return;
+    throw EditException(
+      'Timeline "$timelineId" is read-only. Edit the copy made for you, or '
+      'clone it.',
     );
   }
 
@@ -257,12 +348,7 @@ class ToolHost {
         'clip_copy' => call.args['toTimelineId'] ?? call.args['timelineId'],
         _ => call.args['timelineId'],
       };
-      if (readOnlyTimelines.contains(changed)) {
-        throw EditException(
-          'Timeline "$changed" is read-only. Edit the copy made for you, or '
-          'clone it.',
-        );
-      }
+      _checkEditable(changed);
     }
     final expected = args['expectedRevision'];
     final result = editor.apply(
