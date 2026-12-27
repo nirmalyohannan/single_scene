@@ -268,12 +268,23 @@ void main() {
     expect(find.text('Studio'), findsOneWidget);
     await t.tap(find.text('Opus'));
     await t.pumpAndSettle();
-    await t.ensureVisible(find.text('Very high'));
+    // Reaching the computer from elsewhere is explained.
+    await t.tap(find.text('Use it away from home'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Install Tailscale'), findsOneWidget);
+    await t.tap(find.text('Use it away from home'));
+    await t.pumpAndSettle();
+    final page = find.byType(Scrollable).first;
+    await t.scrollUntilVisible(find.text('Very high'), 200, scrollable: page);
     await t.pumpAndSettle();
     await t.tap(find.text('Very high'));
     await t.pumpAndSettle();
     expect(ai.choice, (model: 'opus', effort: 'xhigh'));
-    await t.ensureVisible(find.text('Connect to another computer'));
+    await t.scrollUntilVisible(
+      find.text('Connect to another computer'),
+      -200,
+      scrollable: page,
+    );
     await t.pumpAndSettle();
     await t.tap(find.text('Connect to another computer'));
     await t.pumpAndSettle();

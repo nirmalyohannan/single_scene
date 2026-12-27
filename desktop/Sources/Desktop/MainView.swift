@@ -123,7 +123,7 @@ private struct PhonesPage: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Connect a phone").font(.headline)
                     Text("Scan this with your phone's camera and press “Allow and connect”. You need to do this only once for each phone.")
-                    Text("The phone must be on the same Wi-Fi, or both on Tailscale.").foregroundStyle(Look.muted)
+                    Text("The phone must be on the same Wi-Fi. To use it anywhere, install Tailscale on both, then scan this code again.").foregroundStyle(Look.muted)
                     Button(copied ? "Copied" : "Copy the code as text") {
                         Clipboard.copy(status.pairing, secret: true)
                         copied = true

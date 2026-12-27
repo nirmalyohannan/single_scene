@@ -7,6 +7,12 @@ import 'package:crypto/crypto.dart';
 
 import 'ai_tool.dart';
 
+/// Whether [host] is an address that Tailscale gives (100.64.0.0/10).
+bool isTailscale(String host) {
+  final parts = host.split('.').map(int.tryParse).toList();
+  return parts.length == 4 && parts[0] == 100 && (parts[1] ?? 0) & 0xc0 == 64;
+}
+
 /// What the QR code on the computer contains.
 class Pairing {
   const Pairing({

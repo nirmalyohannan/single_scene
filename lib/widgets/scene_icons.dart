@@ -126,6 +126,12 @@ abstract final class SceneIcons {
   /// clock-counter-clockwise
   static const history = IconData(0xe1a0, fontFamily: _lines);
 
+  /// globe
+  static const internet = IconData(0xe288, fontFamily: _lines);
+
+  /// eye
+  static const show = IconData(0xe220, fontFamily: _lines);
+
   /// info
   static const info = IconData(0xe2ce, fontFamily: _lines);
 

@@ -166,8 +166,7 @@ Future<List<String>> _addresses() async {
     for (final i in await NetworkInterface.list(type: InternetAddressType.IPv4))
       for (final a in i.addresses) a,
   ];
-  bool tailscale(InternetAddress a) =>
-      a.rawAddress[0] == 100 && (a.rawAddress[1] & 0xc0) == 64;
+  bool tailscale(InternetAddress a) => isTailscale(a.address);
   return [
     ...all.where((a) => !tailscale(a)).map((a) => a.address),
     ...all.where(tailscale).map((a) => a.address),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/scene_core.dart';
+import 'package:single_scene/grading/scopes.dart';
 import 'package:single_scene/ai/ai_session.dart';
 import 'package:single_scene/ai/background.dart';
 import 'package:single_scene/ai/chat.dart';
@@ -187,6 +188,11 @@ void main() {
       expect(find.text(way), findsOneWidget);
     }
     expect(find.text('Split'), findsNothing);
+    // Back stays where it is while the rest scrolls.
+    final back = t.getTopLeft(find.text('Back'));
+    await t.drag(find.text('Files'), const Offset(-200, 0));
+    await t.pumpAndSettle();
+    expect(t.getTopLeft(find.text('Back')), back);
     // The phone's Back button leaves them, not the project.
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
@@ -206,6 +212,17 @@ void main() {
     expect(find.widgetWithText(ListTile, 'Voice'), findsOneWidget);
   });
 
+  testWidgets('scopes need no selected clip', (t) async {
+    await open(t);
+    await t.tap(find.byTooltip('Timelines'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Scopes'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Waveform'));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(ScopeView), findsOneWidget);
+  });
+
   testWidgets('a selection is chosen, graded and deleted', (t) async {
     await open(t);
     await t.tap(find.bySemanticsLabel('Clip Photo'));
@@ -221,12 +238,17 @@ void main() {
     await t.tap(find.text('Selection'));
     await t.pumpAndSettle();
     expect(find.text('Effects'), findsNothing);
+    // The way back to the timeline never scrolls away.
+    final back = t.getTopLeft(find.text('Timeline'));
+    await t.drag(find.byKey(const ValueKey('tools')), const Offset(-300, 0));
+    await t.pumpAndSettle();
+    expect(t.getTopLeft(find.text('Timeline')), back);
     await t.tap(find.text('Circle'));
     await t.pumpAndSettle();
     expect(find.text('Show it in red'), findsOneWidget);
     await t.tap(find.text('Colour').first);
     await t.pumpAndSettle();
-    expect(find.text('Hold to compare'), findsOneWidget);
+    expect(find.text('Hold to see the original'), findsOneWidget);
     // Those are for a whole clip.
     expect(find.byTooltip('Use on all clips'), findsNothing);
     expect(find.text('Log'), findsNothing);

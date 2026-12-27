@@ -23,7 +23,7 @@ This needs Flutter and Xcode. It puts "Single Scene" into Applications and opens
 
 1. Open the app and choose "Phones".
 2. Scan the code with the phone's camera, or copy it as text and paste it on the phone, and press "Allow and connect". This is needed once. "Make a new code" shuts out every phone.
-3. The phone and the Mac must be on the same Wi-Fi, or both on Tailscale.
+3. The phone and the Mac must be on the same Wi-Fi. To use the Mac from anywhere, install [Tailscale](https://tailscale.com) on both, sign in with the same account, switch it on, and scan the code again. The phone shows these steps under the gear, in "Use it away from home".
 
 ## Way 1: Auto Edit on the phone
 

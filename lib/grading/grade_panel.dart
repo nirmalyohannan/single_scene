@@ -4,13 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../editor/editor_controller.dart';
+import '../editor/scopes_sheet.dart';
 import '../widgets/name_dialog.dart';
 import '../widgets/scene_icons.dart';
 import '../widgets/setting_slider.dart';
 import 'color_wheel.dart';
 import 'curve_editor.dart';
 import 'looks.dart';
-import 'scopes.dart';
 
 enum _Tab { looks, luts, log, light, color, hues, wheels, curves, range }
 
@@ -155,29 +155,38 @@ class _GradePanelState extends State<GradePanel> {
   Widget _actions(Grade grade) => Row(
     mainAxisAlignment: MainAxisAlignment.end,
     children: [
-      Listener(
-        onPointerDown: (_) => _c.showOriginal(true),
-        onPointerUp: (_) => _c.showOriginal(false),
-        onPointerCancel: (_) => _c.showOriginal(false),
-        child: const Padding(
-          padding: EdgeInsets.all(12),
-          child: Text('Hold to compare'),
+      Expanded(
+        child: Listener(
+          onPointerDown: (_) => _c.showOriginal(true),
+          onPointerUp: (_) => _c.showOriginal(false),
+          onPointerCancel: (_) => _c.showOriginal(false),
+          child: const Tooltip(
+            message:
+                'Shows the picture without colour changes while you hold it',
+            triggerMode: TooltipTriggerMode.manual,
+            child: Padding(
+              padding: EdgeInsets.all(12),
+              child: Row(
+                spacing: 6,
+                children: [
+                  Icon(SceneIcons.show, size: 18),
+                  Flexible(
+                    child: Text(
+                      'Hold to see the original',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
-      const Spacer(),
-      PopupMenuButton<int>(
+      IconButton(
         tooltip: 'Scopes',
+        onPressed: () => showScopes(context, _c),
         icon: const Icon(SceneIcons.scopes),
-        onSelected: (i) => _c.scope.value = i < 0 ? null : Scope.values[i],
-        itemBuilder: (_) => [
-          const PopupMenuItem(value: -1, child: Text('No scope')),
-          for (final s in Scope.values)
-            CheckedPopupMenuItem(
-              value: s.index,
-              checked: _c.scope.value == s,
-              child: Text(s.label),
-            ),
-        ],
       ),
       if (_c.area == null)
         IconButton(

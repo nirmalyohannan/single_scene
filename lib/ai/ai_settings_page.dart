@@ -33,6 +33,7 @@ class AiSettingsPage extends StatelessWidget {
         children: [
           _title(context, 'Computer'),
           ..._computer(context),
+          _awayFromHome(),
           _title(context, 'API key'),
           ..._key(context),
           if (session.providers.isNotEmpty) ...[
@@ -74,6 +75,46 @@ class AiSettingsPage extends StatelessWidget {
     child: Text(text, style: const TextStyle(color: SceneColors.muted)),
   );
 
+  /// The computer can be reached from anywhere, which nobody would guess.
+  Widget _awayFromHome() {
+    final linked = session.pairing?.hosts.any(isTailscale) ?? false;
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(bottom: 8),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      shape: const Border(),
+      leading: const Icon(SceneIcons.internet),
+      title: const Text('Use it away from home'),
+      subtitle: Text(
+        linked
+            ? 'Ready: your computer also has a Tailscale address'
+            : 'On mobile data or another Wi-Fi, with Tailscale',
+      ),
+      children: [
+        if (linked)
+          _note(
+            'Keep Tailscale switched on on this phone and on your Mac. The app '
+            'then finds your Mac on any network. The Mac must be awake, with '
+            'Single Scene open.',
+          )
+        else ...[
+          _note(
+            'Tailscale is a separate app that joins your own devices in a '
+            'private network. It is free for personal use.',
+          ),
+          for (final (i, step) in const [
+            'Install Tailscale on your Mac and on this phone, from '
+                'tailscale.com and the Play Store.',
+            'Sign in with the same account on both, and switch it on.',
+            'Open Single Scene on your Mac, choose "Phones", and scan the code '
+                'again. It now has the address that works everywhere.',
+          ].indexed)
+            _note('${i + 1}. $step'),
+        ],
+      ],
+    );
+  }
+
   List<Widget> _computer(BuildContext context) {
     final pairing = session.pairing;
     if (pairing == null) {
@@ -106,8 +147,9 @@ class AiSettingsPage extends StatelessWidget {
       if (!session.connected)
         _note(
           'Check that Single Scene is open on your Mac, that the '
-          'Mac is awake, and that both are on the same Wi-Fi or '
-          'Tailscale. The app also keeps trying by itself.',
+          'Mac is awake, and that both are on the same Wi-Fi. On another '
+          'network, see "Use it away from home". The app also keeps trying '
+          'by itself.',
         ),
       Wrap(
         spacing: 8,

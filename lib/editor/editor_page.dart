@@ -25,6 +25,7 @@ import 'editor_layout.dart';
 import 'export_sheet.dart';
 import 'format_sheet.dart';
 import 'preview_view.dart';
+import 'scopes_sheet.dart';
 import 'silence_sheet.dart';
 import 'sounds_sheet.dart';
 import 'speech_sheet.dart';
@@ -386,6 +387,10 @@ class _TimelineTabs extends StatelessWidget {
               checked: controller.guides,
               child: const Text('Guide lines'),
             ),
+            PopupMenuItem(
+              value: () => showScopes(context, controller),
+              child: const Text('Scopes'),
+            ),
             CheckedPopupMenuItem(
               value: controller.toggleFrames,
               checked: controller.showsFrames,
@@ -724,8 +729,6 @@ class _Tools extends StatelessWidget {
     final usual = [
       ToolItem(SceneIcons.split, 'Split', hasClips ? c.split : null),
       if (selected case (final track, final clip)) ...[
-        if (panel != null)
-          ToolItem(SceneIcons.timeline, 'Timeline', () => onPanel(null)),
         if (panel != _Panel.text && clip.text != null)
           ToolItem(
             SceneIcons.editText,
@@ -835,71 +838,129 @@ class _Tools extends StatelessWidget {
           id: 'Select',
         ),
         ToolItem(SceneIcons.markerAdd, 'Marker', c.addMarker),
+        ToolItem(SceneIcons.scopes, 'Scopes', () => showScopes(context, c)),
       ],
     ];
     if (adding) {
-      return SizedBox(
-        height: 68,
-        child: LayoutBuilder(
-          builder: (_, box) {
-            // All of them at once, if they fit.
-            final width = (box.maxWidth / (ways.length + 1)).clamp(50.0, 76.0);
-            return ListView(
-              key: const ValueKey('ways'),
-              scrollDirection: Axis.horizontal,
-              children: [
-                _Tool(
-                  SceneIcons.back,
-                  'Back',
-                  () => onAdding(false),
-                  width: width,
-                ),
-                for (final way in ways)
-                  _Tool(way.icon, way.label, switch (way.onTap) {
-                    null => null,
-                    // Recording goes on here, with its button to stop.
-                    final use when way.id == 'Voice' => use,
-                    final use => () {
-                      onAdding(false);
-                      use();
-                    },
-                  }, width: width),
-              ],
-            );
-          },
-        ),
+      return _ToolRow(
+        name: 'ways',
+        pinned: _Tool(SceneIcons.back, 'Back', () => onAdding(false)),
+        tools: [
+          for (final way in ways)
+            _Tool(way.icon, way.label, switch (way.onTap) {
+              null => null,
+              // Recording goes on here, with its button to stop.
+              final use when way.id == 'Voice' => use,
+              final use => () {
+                onAdding(false);
+                use();
+              },
+            }),
+        ],
       );
     }
     final tools = arranged(usual, c.toolOrder, (t) => t.id);
+    return _ToolRow(
+      name: 'tools',
+      pinned: selected != null && panel != null
+          ? _Tool(SceneIcons.timeline, 'Timeline', () => onPanel(null))
+          : null,
+      tools: [
+        if (c.recording)
+          _Tool(SceneIcons.stopRecording, 'Stop recording', c.stopVoice),
+        for (final tool in tools)
+          _Tool(
+            tool.icon,
+            tool.label,
+            tool.onTap,
+            more: tool.inside.isNotEmpty,
+          ),
+        _Tool(
+          SceneIcons.search,
+          'Find tool',
+          () => showModalBottomSheet<void>(
+            context: context,
+            isScrollControlled: true,
+            builder: (_) => ToolSearch(
+              tools: tools,
+              // Tools that are not shown now keep their places.
+              onOrder: (ids) => c.saveToolOrder([
+                ...arranged(c.toolOrder, ids, (id) => id),
+                for (final id in ids)
+                  if (!c.toolOrder.contains(id)) id,
+              ]),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// One row of tools. Another row takes its place with a movement: [pinned]
+/// stays at the left while the rest scrolls.
+class _ToolRow extends StatelessWidget {
+  const _ToolRow({required this.name, this.pinned, required this.tools});
+  final String name;
+  final Widget? pinned;
+  final List<Widget> tools;
+
+  @override
+  Widget build(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    final time = still ? Duration.zero : const Duration(milliseconds: 260);
+    // The ways to add media come out of their tool, and go back into it.
+    final inner = name == 'ways';
     return SizedBox(
       height: 68,
-      child: ListView(
-        key: const ValueKey('tools'),
-        scrollDirection: Axis.horizontal,
+      child: Row(
         children: [
-          if (c.recording)
-            _Tool(SceneIcons.stopRecording, 'Stop recording', c.stopVoice),
-          for (final tool in tools)
-            _Tool(
-              tool.icon,
-              tool.label,
-              tool.onTap,
-              more: tool.inside.isNotEmpty,
-            ),
-          _Tool(
-            SceneIcons.search,
-            'Find tool',
-            () => showModalBottomSheet<void>(
-              context: context,
-              isScrollControlled: true,
-              builder: (_) => ToolSearch(
-                tools: tools,
-                // Tools that are not shown now keep their places.
-                onOrder: (ids) => c.saveToolOrder([
-                  ...arranged(c.toolOrder, ids, (id) => id),
-                  for (final id in ids)
-                    if (!c.toolOrder.contains(id)) id,
-                ]),
+          AnimatedSize(
+            duration: time,
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.centerLeft,
+            child: pinned == null
+                ? const SizedBox(height: 68)
+                : DecoratedBox(
+                    decoration: const BoxDecoration(
+                      border: Border(
+                        right: BorderSide(color: SceneColors.track),
+                      ),
+                    ),
+                    child: SizedBox(height: 68, child: pinned),
+                  ),
+          ),
+          Expanded(
+            child: ClipRect(
+              child: AnimatedSwitcher(
+                duration: time,
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) {
+                  final ways = child.key == const ValueKey('ways');
+                  return FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween(
+                        begin: Offset(ways ? 0.35 : -0.35, 0),
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  );
+                },
+                child: LayoutBuilder(
+                  key: ValueKey(name),
+                  builder: (_, box) => ListView(
+                    key: PageStorageKey('$name row'),
+                    scrollDirection: Axis.horizontal,
+                    // All of the ways at once, if they fit.
+                    itemExtent: inner
+                        ? (box.maxWidth / tools.length).clamp(54.0, 76.0)
+                        : 76,
+                    children: tools,
+                  ),
+                ),
               ),
             ),
           ),
@@ -910,14 +971,7 @@ class _Tools extends StatelessWidget {
 }
 
 class _Tool extends StatelessWidget {
-  const _Tool(
-    this.icon,
-    this.label,
-    this.onTap, {
-    this.more = false,
-    this.width = 76,
-  });
-  final double width;
+  const _Tool(this.icon, this.label, this.onTap, {this.more = false});
 
   /// Whether it opens more tools.
   final bool more;
@@ -927,7 +981,7 @@ class _Tool extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: width,
+    width: 76,
     child: TextButton(
       onPressed: onTap,
       style: TextButton.styleFrom(padding: EdgeInsets.zero),
