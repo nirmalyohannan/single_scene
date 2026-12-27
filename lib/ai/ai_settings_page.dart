@@ -7,9 +7,11 @@ import '../theme.dart';
 import '../widgets/choice_row.dart';
 import '../widgets/scene_icons.dart';
 import 'ai_session.dart';
+import 'api_key_page.dart';
+import 'claude_api.dart';
 import 'pair_page.dart';
 
-/// Which computer and which AI do the work.
+/// Which computer or key and which AI do the work.
 class AiSettingsPage extends StatelessWidget {
   const AiSettingsPage({super.key, required this.session});
   final AiSession session;
@@ -31,6 +33,8 @@ class AiSettingsPage extends StatelessWidget {
         children: [
           _title(context, 'Computer'),
           ..._computer(context),
+          _title(context, 'API key'),
+          ..._key(context),
           if (session.providers.isNotEmpty) ...[
             _title(context, 'AI'),
             ChoiceRow([
@@ -121,6 +125,45 @@ class AiSettingsPage extends StatelessWidget {
     ];
   }
 
+  List<Widget> _key(BuildContext context) {
+    void enter() => unawaited(
+      Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => ApiKeyPage(session: session)),
+      ),
+    );
+    if (!session.hasKey) {
+      return [
+        _note(
+          'Claude can also work without your computer, with an API key from '
+          'Anthropic. Each request is billed to that account.',
+        ),
+        OutlinedButton(onPressed: enter, child: const Text('Use an API key')),
+      ];
+    }
+    return [
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(SceneIcons.key),
+        title: const Text('Anthropic'),
+        subtitle: Text('Key ending in ${session.keyEnd}'),
+      ),
+      Wrap(
+        spacing: 8,
+        children: [
+          OutlinedButton(
+            onPressed: session.busy ? null : enter,
+            child: const Text('Use another key'),
+          ),
+          TextButton(
+            onPressed: session.busy ? null : session.removeKey,
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    ];
+  }
+
   List<Widget> _choices(BuildContext context, AiTool tool) {
     if (tool.id == desktopProvider) {
       return [
@@ -130,7 +173,17 @@ class AiSettingsPage extends StatelessWidget {
         ),
       ];
     }
-    if (!tool.ready) return [_note('Asking for its models…')];
+    final isKey = tool.id == apiProvider;
+    if (!tool.ready) {
+      return [
+        _note('Asking for its models…'),
+        if (isKey)
+          TextButton(
+            onPressed: session.retryNow,
+            child: const Text('Try again'),
+          ),
+      ];
+    }
     if (tool.models.isEmpty) return const [];
     final (:model, :effort) = session.choiceFor(tool);
     final efforts =
@@ -152,7 +205,12 @@ class AiSettingsPage extends StatelessWidget {
             chip(m.label, (model: m.id, effort: effort)),
         ],
       ),
-      _note('Automatic is what ${tool.label} uses on the computer.'),
+      _note(
+        isKey
+            ? 'Automatic is ${session.standardModelLabel}. Larger models cost '
+                  'more.'
+            : 'Automatic is what ${tool.label} uses on the computer.',
+      ),
       if (efforts.isNotEmpty) ...[
         _title(context, 'Effort'),
         Wrap(
@@ -164,8 +222,8 @@ class AiSettingsPage extends StatelessWidget {
           ],
         ),
         _note(
-          'More effort can give better edits. It takes longer and uses more of '
-          'your plan.',
+          'More effort can give better edits. It takes longer and '
+          '${isKey ? 'costs more. Automatic is medium.' : 'uses more of your plan.'}',
         ),
       ],
     ];

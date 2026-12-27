@@ -27,6 +27,7 @@ class _Ai extends AiSession {
         background: Background(),
         pairingFile: File('/nowhere/a'),
         choicesFile: File('/nowhere/b'),
+        memories: Directory('/nowhere/c'),
       );
 
   final sent = <(String, List<EditInstruction>)>[];
@@ -238,6 +239,12 @@ void main() {
     expect(find.text('Claude Code · Opus'), findsOneWidget);
     expect(find.text('Connect to your computer'), findsOneWidget);
     expect(find.byTooltip('Send'), findsNothing);
+    await t.tap(find.text('Or use an API key'));
+    await t.pumpAndSettle();
+    expect(find.text('Use an API key'), findsOneWidget);
+    expect(t.widget<TextField>(find.byType(TextField)).obscureText, isTrue);
+    await t.pageBack();
+    await t.pumpAndSettle();
 
     // Deleting another chat stays in this one.
     await t.tap(find.byTooltip('Earlier chats'));
@@ -261,9 +268,13 @@ void main() {
     expect(find.text('Studio'), findsOneWidget);
     await t.tap(find.text('Opus'));
     await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Very high'));
+    await t.pumpAndSettle();
     await t.tap(find.text('Very high'));
     await t.pumpAndSettle();
     expect(ai.choice, (model: 'opus', effort: 'xhigh'));
+    await t.ensureVisible(find.text('Connect to another computer'));
+    await t.pumpAndSettle();
     await t.tap(find.text('Connect to another computer'));
     await t.pumpAndSettle();
     expect(find.text('Pairing code'), findsOneWidget);

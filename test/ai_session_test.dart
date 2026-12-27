@@ -146,6 +146,7 @@ void main() {
       background: Background(),
       pairingFile: File('${dir.path}/pairing'),
       choicesFile: File('${dir.path}/choices'),
+      memories: Directory('${dir.path}/memories'),
     );
     await ai.pair(
       Pairing(
@@ -491,6 +492,7 @@ void main() {
       background: Background(),
       pairingFile: File('${dir.path}/none'),
       choicesFile: File('${dir.path}/choices'),
+      memories: Directory('${dir.path}/memories'),
     );
     await again.load();
     expect(again.choiceFor(tool), (model: 'small', effort: 'low'));

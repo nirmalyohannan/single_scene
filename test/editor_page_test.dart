@@ -78,6 +78,7 @@ void main() {
             background: background,
             pairingFile: File('${folder.path}/pairing'),
             choicesFile: File('${folder.path}/choices'),
+            memories: Directory('${folder.path}/memories'),
           ),
         ),
       ),

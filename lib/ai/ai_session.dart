@@ -13,7 +13,9 @@ import '../editor/sounds_sheet.dart' show soundEffects;
 import 'attachment.dart';
 import 'background.dart';
 import 'chat.dart';
+import 'claude_api.dart';
 import 'edit_instructions.dart';
+import 'secrets.dart';
 
 /// A model and an effort, or null for the AI tool's own choice.
 typedef AiChoice = ({String? model, String? effort});
@@ -101,6 +103,9 @@ class AiSession extends ChangeNotifier {
     required this._background,
     required this._pairingFile,
     required this._choicesFile,
+    required this._memories,
+    this._secrets = const Secrets(),
+    this._apiServer,
   }) {
     _background.onStop = stop;
   }
@@ -109,6 +114,15 @@ class AiSession extends ChangeNotifier {
   final Background _background;
   final File _pairingFile;
   final File _choicesFile;
+
+  /// Where conversations with the user's own API key are kept.
+  final Directory _memories;
+  final Secrets _secrets;
+  final Uri? _apiServer;
+  ClaudeApi? _api;
+  List<AiModel>? _apiModels;
+  String? _apiProblem;
+  static const _keyName = 'claude-api-key';
 
   PhoneClient? _client;
   Pairing? _pairing;
@@ -127,24 +141,56 @@ class AiSession extends ChangeNotifier {
   final _released = <EditorController>{};
 
   bool get paired => _pairing != null;
+  bool get hasKey => _api != null;
+
+  /// The end of the key, to tell it from others.
+  String get keyEnd {
+    final key = _api?.key ?? '';
+    return key.length < 20 ? '' : key.substring(key.length - 4);
+  }
+
   Pairing? get pairing => _pairing;
   bool get connected => _client?.connected ?? false;
 
   /// The computer's name, once it was reached.
   String get computer => _computer;
 
-  /// The AI tools on the computer, by id.
-  Map<String, AiTool> get providers => _tools;
+  /// The AI tools on the computer, and the user's own API key, by id.
+  Map<String, AiTool> get providers => {
+    ..._tools,
+    if (hasKey)
+      apiProvider: AiTool(
+        id: apiProvider,
+        label: 'Claude with your key',
+        models: _apiModels ?? const [],
+        ready: _apiModels != null,
+        problem: _apiProblem,
+      ),
+  };
+
+  /// Whether requests go straight to the service instead of the computer.
+  bool get usesKey => provider?.id == apiProvider;
+
+  /// Whether the AI in use can get a request now.
+  bool get reachable => connected || usesKey;
+
+  /// Whether there is any AI to ask.
+  bool get isSetUp => paired || hasKey;
 
   /// The AI tool to use: the chosen one, even if it has a problem now, so that
-  /// another never answers unexpectedly.
+  /// another never answers unexpectedly. The key, which costs money, is only
+  /// used if it was chosen or if there is no computer.
   AiTool? get provider =>
-      _tools[_provider] ??
-      _tools.values.where((t) => t.problem == null).firstOrNull;
+      providers[_provider] ??
+      _tools.values.where((t) => t.problem == null).firstOrNull ??
+      (paired ? null : providers[apiProvider]);
 
   /// Whether a request can be sent now.
   bool get canSend =>
-      connected && !busy && provider != null && provider!.problem == null;
+      reachable &&
+      !busy &&
+      provider != null &&
+      provider!.problem == null;
 
   /// The AI tool with the chosen model and effort, for the user.
   String describe(AiTool tool) {
@@ -245,6 +291,13 @@ class AiSession extends ChangeNotifier {
       // Only Android has this.
     }
     try {
+      if (await _secrets.load(_keyName) case final key?) _openApi(key);
+    } on PlatformException {
+      // As if there was none.
+    } on MissingPluginException {
+      // Only Android has this.
+    }
+    try {
       _pairing = Pairing.decode(await _pairingFile.readAsString());
     } on Object {
       return; // Not paired yet.
@@ -252,12 +305,85 @@ class AiSession extends ChangeNotifier {
     _connect();
   }
 
+  // The user's own key
+
+  /// Keeps [key] if the service accepts it, and uses it from now on. Throws an
+  /// [ApiProblem] if not.
+  Future<void> useKey(String key) async {
+    final trimmed = key.trim();
+    // Anything else would also not be allowed in a request.
+    if (!RegExp(r'^[\x21-\x7e]{8,}$').hasMatch(trimmed)) {
+      throw const ApiProblem('This is not an API key');
+    }
+    final api = _newApi(trimmed);
+    final List<AiModel> models;
+    try {
+      models = await api.models();
+    } finally {
+      api.close();
+    }
+    try {
+      await _secrets.save(_keyName, trimmed);
+    } on PlatformException catch (e) {
+      throw ApiProblem(e.message ?? 'The key could not be saved');
+    }
+    if (usesKey) stop();
+    _openApi(trimmed, models: models);
+    await chooseProvider(apiProvider);
+  }
+
+  Future<void> removeKey() async {
+    if (_turn?.provider == apiProvider) stop();
+    await _secrets.delete(_keyName);
+    _api?.close();
+    _api = null;
+    if (_provider == apiProvider) _provider = null;
+    await _saveChoices();
+  }
+
+  ClaudeApi _newApi(String key) => ClaudeApi(
+    key: key,
+    tools: ToolHost.tools,
+    runTool: _runTool,
+    folder: _memories,
+    server: _apiServer,
+  );
+
+  void _openApi(String key, {List<AiModel>? models}) {
+    _api?.close();
+    final api = _api = _newApi(key)..events.listen(_onEvent);
+    _apiModels = models;
+    _apiProblem = null;
+    unawaited(api.tidy().onError<FileSystemException>((_, _) {}));
+    if (models == null) unawaited(_askForModels());
+  }
+
+  /// Without a network, the names are asked for again later.
+  Future<void> _askForModels() async {
+    final api = _api;
+    if (api == null || _apiModels != null && _apiProblem == null) return;
+    try {
+      final models = await api.models();
+      if (api != _api) return;
+      _apiModels = models;
+      _apiProblem = null;
+    } on ApiProblem catch (e) {
+      if (api != _api) return;
+      // Others may be over by the time of a request.
+      if (e.status == 401 || e.status == 403) {
+        _apiModels = const [];
+        _apiProblem = e.message;
+      }
+    }
+    notifyListeners();
+  }
+
   bool isPairedWith(String code) => _pairing?.encode() == code;
 
   /// Throws [FormatException] if [code] is not a pairing code.
   Future<void> pair(String code) async {
     final pairing = Pairing.decode(code.trim());
-    if (pairing.fingerprint != _pairing?.fingerprint) stop();
+    if (pairing.fingerprint != _pairing?.fingerprint) _stopComputer();
     await _pairingFile.writeAsString(pairing.encode(), flush: true);
     await _disconnect();
     _pairing = pairing;
@@ -265,8 +391,12 @@ class AiSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _stopComputer() {
+    if (_turn != null && _turn?.provider != apiProvider) stop();
+  }
+
   Future<void> unpair() async {
-    stop();
+    _stopComputer();
     await _disconnect();
     _pairing = null;
     if (_pairingFile.existsSync()) await _pairingFile.delete();
@@ -292,7 +422,10 @@ class AiSession extends ChangeNotifier {
     await client?.close();
   }
 
-  void retryNow() => _client?.retryNow();
+  void retryNow() {
+    _client?.retryNow();
+    unawaited(_askForModels());
+  }
 
   /// Deletes a chat, also what the AI tool on the computer keeps of it.
   Future<void> deleteChat(String projectId, Chat chat) async {
@@ -306,6 +439,10 @@ class AiSession extends ChangeNotifier {
   void _forget(Chat chat, (String, String) key) {
     final memory = chat.memories.remove(key);
     final (computer, provider) = key;
+    if (provider == apiProvider) {
+      if (memory != null) _api?.forget(memory.sessionId);
+      return;
+    }
     if (memory != null && computer == _pairing?.fingerprint) {
       _client?.forget(provider, memory.sessionId);
     }
@@ -368,7 +505,7 @@ class AiSession extends ChangeNotifier {
       id,
       controller,
       chat,
-      computer: _pairing!.fingerprint,
+      computer: tool.id == apiProvider ? 'phone' : _pairing!.fingerprint,
       provider: tool.id,
       choice: choiceFor(tool),
       request: request,
@@ -415,21 +552,47 @@ class AiSession extends ChangeNotifier {
       for (final m in [...missed, turn.request]) ...m.attachments,
     };
     turn.resumes = memory != null;
+    final text = [
+      ?_earlier(missed, chat, isNew: memory == null),
+      turn.context,
+      ?_attached(chat, files),
+      turn.words,
+    ].join('\n\n');
+    if (turn.provider == apiProvider) {
+      _api?.prompt(
+        turnId: turn.requestId,
+        text: text,
+        sessionId: memory?.sessionId,
+        model: turn.choice.model ?? _standardModel,
+        effort: turn.choice.effort,
+      );
+      return;
+    }
     _client?.prompt(
       turnId: turn.requestId,
       provider: turn.provider,
-      text: [
-        ?_earlier(missed, chat, isNew: memory == null),
-        turn.context,
-        ?_attached(chat, files),
-        turn.words,
-      ].join('\n\n'),
+      text: text,
       sessionId: memory?.sessionId,
       model: turn.choice.model,
       effort: turn.choice.effort,
       project: turn.controller.project.name,
     );
   }
+
+  /// The key may not have access to the usual one.
+  String get _standardModel {
+    final models = _apiModels ?? const [];
+    return models.isEmpty || models.any((m) => m.id == ClaudeApi.standardModel)
+        ? ClaudeApi.standardModel
+        : models.first.id;
+  }
+
+  String get standardModelLabel =>
+      (_apiModels ?? const [])
+          .where((m) => m.id == _standardModel)
+          .firstOrNull
+          ?.label ??
+      'Opus';
 
   static String _context(
     EditorController c,
@@ -507,7 +670,11 @@ class AiSession extends ChangeNotifier {
   void stop() {
     final turn = _turn;
     if (turn == null) return;
-    _client?.stop(turn.requestId);
+    if (turn.provider == apiProvider) {
+      _api?.stop(turn.requestId);
+    } else {
+      _client?.stop(turn.requestId);
+    }
     // For desktop apps this is the normal end.
     _finish(turn, turn.isDesktop ? null : _stopped);
   }
@@ -819,6 +986,10 @@ class AiSession extends ChangeNotifier {
       case TurnText(:final turnId, :final text) when turnId == turn?.requestId:
         turn!.reply.text += text;
         _save();
+      case TurnCost(:final turnId, :final dollars)
+          when turnId == turn?.requestId:
+        turn!.reply.dollars = dollars;
+        _save();
       case TurnSession(:final turnId, :final sessionId)
           when turnId == turn?.requestId:
         // It knows the whole chat now, up to its own answer.
@@ -898,6 +1069,7 @@ class AiSession extends ChangeNotifier {
   void dispose() {
     _saveTimer?.cancel();
     unawaited(_disconnect());
+    _api?.close();
     super.dispose();
   }
 }

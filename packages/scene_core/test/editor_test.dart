@@ -1501,4 +1501,23 @@ void main() {
       throwsA(isA<EditException>()),
     );
   });
+
+  test('only a video can have smooth slow motion', () {
+    final clip = add();
+    run('clip_set', {'timelineId': timeline, 'clipId': clip, 'smooth': true});
+    expect(clips().single.smooth, isTrue);
+    expect(Clip.fromJson(clips().single.toJson()).smooth, isTrue);
+    // Its sound alone has nothing to make smooth.
+    run('clip_extract_audio', {'timelineId': timeline, 'clipId': clip});
+    expect(clips().single.smooth, isTrue);
+    expect(clips(1).single.smooth, isFalse);
+    expect(
+      () => run('clip_set', {
+        'timelineId': timeline,
+        'clipId': clips(1).single.id,
+        'smooth': true,
+      }),
+      fails('smooth'),
+    );
+  });
 }

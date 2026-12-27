@@ -147,6 +147,9 @@ abstract final class SceneIcons {
   /// bookmark-simple
   static const markerAdd = IconData(0xe0ea, fontFamily: _lines);
 
+  /// key
+  static const key = IconData(0xe2d6, fontFamily: _lines);
+
   /// lasso
   static const mask = IconData(0xedc6, fontFamily: _lines);
 

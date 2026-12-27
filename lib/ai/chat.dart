@@ -17,6 +17,7 @@ class ChatMessage {
     this.instructions = const [],
     this.attachments = const [],
     this.ai,
+    this.dollars,
   });
 
   final bool fromUser;
@@ -34,6 +35,9 @@ class ChatMessage {
 
   /// Which AI gave this answer, for the user.
   final String? ai;
+
+  /// About what it cost, if the user pays for each request.
+  double? dollars;
   bool done;
   String? error;
 
@@ -47,6 +51,7 @@ class ChatMessage {
     if (instructions.isNotEmpty) 'instructions': instructions,
     if (attachments.isNotEmpty) 'attachments': attachments,
     'ai': ?ai,
+    'dollars': ?dollars,
   };
 
   factory ChatMessage.fromJson(Map<String, Object?> j) => ChatMessage(
@@ -60,6 +65,7 @@ class ChatMessage {
     attachments: ((j['attachments'] ?? j['references']) as List? ?? const [])
         .cast(),
     ai: j['ai'] as String?,
+    dollars: (j['dollars'] as num?)?.toDouble(),
   );
 }
 

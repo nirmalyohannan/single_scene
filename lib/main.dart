@@ -50,6 +50,7 @@ Future<void> main() async {
     background: background,
     pairingFile: File('${documents.path}/pairing'),
     choicesFile: File('${documents.path}/ai_choices'),
+    memories: Directory('${documents.path}/ai_memories'),
   );
   await ai.load();
 

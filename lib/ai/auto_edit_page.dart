@@ -10,6 +10,7 @@ import '../widgets/choice_row.dart';
 import '../widgets/scene_icons.dart';
 import 'ai_session.dart';
 import 'ai_settings_page.dart';
+import 'api_key_page.dart';
 import 'attachment.dart';
 import 'chat.dart';
 import 'edit_instructions.dart';
@@ -186,13 +187,13 @@ class _AutoEditPageState extends State<AutoEditPage> {
             ? const Center(child: CircularProgressIndicator())
             : Column(
                 children: [
-                  if (_s.paired && !_mayRunInBackground)
+                  if (_s.isSetUp && !_mayRunInBackground)
                     _notice(
                       SceneIcons.battery,
                       'Your phone may pause the AI when the screen is off',
                       _s.askToRunInBackground,
                     ),
-                  if (_s.paired && _needsSpeech)
+                  if (_s.isSetUp && _needsSpeech)
                     _notice(
                       SceneIcons.hearing,
                       'To know what is said in your videos, the AI needs the '
@@ -202,7 +203,7 @@ class _AutoEditPageState extends State<AutoEditPage> {
                   Expanded(child: _messages(chat)),
                   SafeArea(
                     top: false,
-                    child: _s.paired
+                    child: _s.isSetUp
                         ? _composer(context, chat)
                         : _connect(context),
                   ),
@@ -225,15 +226,21 @@ class _AutoEditPageState extends State<AutoEditPage> {
         ),
       );
 
-  /// Without a computer, chats can still be read.
+  /// Without an AI, chats can still be read.
   Widget _connect(BuildContext context) => Padding(
     padding: const EdgeInsets.all(16),
-    child: FilledButton(
-      onPressed: () => Navigator.push(
-        context,
-        MaterialPageRoute<void>(builder: (_) => PairPage(session: _s)),
-      ),
-      child: const Text('Connect to your computer'),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        FilledButton(
+          onPressed: () => _goTo(PairPage(session: _s)),
+          child: const Text('Connect to your computer'),
+        ),
+        TextButton(
+          onPressed: () => _goTo(ApiKeyPage(session: _s)),
+          child: const Text('Or use an API key'),
+        ),
+      ],
     ),
   );
 
@@ -291,12 +298,11 @@ class _AutoEditPageState extends State<AutoEditPage> {
     if (mounted) setState(() {});
   }
 
-  void _openSettings() => unawaited(
-    Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => AiSettingsPage(session: _s)),
-    ),
+  void _goTo(Widget page) => unawaited(
+    Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page)),
   );
+
+  void _openSettings() => _goTo(AiSettingsPage(session: _s));
 
   Widget _composer(BuildContext context, Chat chat) {
     final runningHere = _s.busyChatId == chat.id;
@@ -307,7 +313,7 @@ class _AutoEditPageState extends State<AutoEditPage> {
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
       child: Column(
         children: [
-          if (!_s.connected)
+          if (!_s.reachable)
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(SceneIcons.notConnected),
@@ -333,7 +339,7 @@ class _AutoEditPageState extends State<AutoEditPage> {
                 onSelected: (v) => setState(() => _useCopy = v),
               ),
             ]),
-          if (_s.connected)
+          if (_s.reachable)
             if (tool == null || tool.problem != null)
               ListTile(
                 contentPadding: EdgeInsets.zero,
@@ -497,6 +503,10 @@ class _AutoEditPageState extends State<AutoEditPage> {
   );
 }
 
+String _cost(double dollars) => dollars < 0.01
+    ? 'under \$0.01'
+    : 'about \$${dollars.toStringAsFixed(2)}';
+
 class _Message extends StatelessWidget {
   const _Message({
     required this.message,
@@ -559,7 +569,7 @@ class _Message extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Text(
-                  ai,
+                  [ai, if (m.dollars case final d?) _cost(d)].join(' · '),
                   style: Theme.of(context).textTheme.labelSmall
                       ?.copyWith(color: SceneColors.muted),
                 ),
