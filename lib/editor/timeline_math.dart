@@ -27,6 +27,48 @@ int dropIndex(List<Clip> clips, Clip clip, int offset) {
       .length;
 }
 
+/// The start closest to [wanted] at which [length] fits between [clips], which
+/// are in order. There is always room after the last one.
+int nearestFree(List<Clip> clips, int wanted, int length) {
+  int? best;
+  var from = 0;
+  void gap(int? to) {
+    if (to != null && to - from < length) return;
+    final last = to == null ? max(from, wanted) : to - length;
+    final start = wanted.clamp(from, last);
+    if (best == null || (start - wanted).abs() < (best! - wanted).abs()) {
+      best = start;
+    }
+  }
+
+  for (final c in clips) {
+    gap(c.start);
+    from = max(from, c.end);
+  }
+  gap(null);
+  return best!;
+}
+
+/// The first start from [wanted] on at which [length] fits between [clips].
+int nextFree(List<Clip> clips, int wanted, int length) {
+  var start = wanted;
+  for (final c in clips) {
+    if (c.end > start && c.start < start + length) start = c.end;
+  }
+  return start;
+}
+
+/// Which of the rows with these [heights] is at [y]. Above and below them, the
+/// first and the last.
+int rowAt(List<double> heights, double y) {
+  var bottom = 0.0;
+  for (final (i, height) in heights.indexed) {
+    bottom += height;
+    if (y < bottom) return i;
+  }
+  return heights.length - 1;
+}
+
 /// How far the edges of [clip] can be trimmed, as (earliest start, latest end).
 ///
 /// With [ripple], neighbours move out of the way, so only the length of the

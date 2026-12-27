@@ -43,10 +43,211 @@ class _TimelineViewState extends State<TimelineView>
   double get _zoom => _c.zoom.value;
   double get _ticksPerPixel => ticksPerSecond / _zoom;
 
+  final _scroll = ScrollController();
+  final _rows = GlobalKey();
+
+  /// The clip that is being dragged with a long press, if any.
+  _Drag? _drag;
+  Timer? _dragTimer;
+
   @override
   void dispose() {
+    _dragTimer?.cancel();
+    _scroll.dispose();
     _fling.dispose();
     super.dispose();
+  }
+
+  /// What is listed, from the top: a button for a new layer, the layers as in
+  /// the picture, the sounds, and a button for a new audio track.
+  List<(Track?, TrackKind)> get _listed => [
+    (null, TrackKind.video),
+    for (final kind in TrackKind.values)
+      for (final t
+          in kind == TrackKind.video
+              ? _c.timeline.tracks.reversed
+              : _c.timeline.tracks)
+        if (t.kind == kind) (t, kind),
+    (null, TrackKind.audio),
+  ];
+
+  RenderBox get _box => context.findRenderObject()! as RenderBox;
+
+  void _dragStart(Track track, Clip clip, Offset at) {
+    _fling.stop();
+    if (_c.playing) _c.togglePlay();
+    setState(
+      () => _drag = _Drag(
+        track,
+        clip,
+        at,
+        _c.position.value,
+        _box.globalToLocal(at),
+      ),
+    );
+    _dragTimer = Timer.periodic(const Duration(milliseconds: 16), (_) {
+      _scrollAtEdges();
+    });
+  }
+
+  void _dragMove(Offset at) {
+    final drag = _drag;
+    if (drag == null) return;
+    final before = drag.landing;
+    final now = _landing(drag..at = at);
+    setState(() {
+      drag
+        ..landing = now
+        ..here = _box.globalToLocal(at);
+    });
+    if (before.track?.id != now.track?.id || before.index != now.index) {
+      unawaited(HapticFeedback.selectionClick());
+    }
+  }
+
+  void _dragEnd({bool drop = true}) {
+    final drag = _drag;
+    if (drag == null) return;
+    _dragTimer?.cancel();
+    final (:track, :start, :index) = drag.landing;
+    setState(() => _drag = null);
+    if (!drop) return;
+    final rate = _c.timeline.frameRate;
+    if (track?.id != drag.track.id) {
+      _c.moveClip(drag.clip, drag.track, track, start);
+    } else if (index != null) {
+      if (index != drag.track.clips.indexOf(drag.clip)) {
+        _c.edit('clip_reorder', {'clipId': drag.clip.id, 'index': index});
+      }
+    } else if (rate.nearestFrame(start) != rate.nearestFrame(drag.clip.start)) {
+      _c.edit('clip_move', {
+        'clipId': drag.clip.id,
+        'startFrame': rate.nearestFrame(start),
+      });
+    }
+  }
+
+  /// Goes on through the timeline while a clip is held at its edge.
+  void _scrollAtEdges() {
+    final drag = _drag;
+    final rows = _rows.currentContext?.findRenderObject() as RenderBox?;
+    if (drag == null || rows == null) return;
+    // The AI or an undo can have taken the clip away.
+    if (!_c.timeline.tracks.any((t) => t.clips.contains(drag.clip))) {
+      return _dragEnd(drop: false);
+    }
+    // From 0 to 1 towards the edge.
+    double push(double at, double length, double zone) =>
+        at > length - zone && at > length / 2
+        ? min(1.0, (at - length + zone) / zone)
+        : at < zone
+        ? -min(1.0, (zone - at) / zone)
+        : 0;
+    final across = push(drag.here.dx, _box.size.width, 44);
+    final down = push(rows.globalToLocal(drag.at).dy, rows.size.height, 28);
+    final held = (drag.at - drag.from).distance > 12;
+    if (across != 0 && held) {
+      final to = _c.position.value + (across * 9 * _ticksPerPixel).round();
+      if (to.clamp(0, _c.timeline.duration) != _c.position.value) {
+        _c.seek(to);
+        _dragMove(drag.at);
+      }
+    }
+    if (down != 0 && held && _scroll.hasClients) {
+      final to = (_scroll.offset + down * 5).clamp(
+        0.0,
+        _scroll.position.maxScrollExtent,
+      );
+      if (to != _scroll.offset) {
+        _scroll.jumpTo(to);
+        _dragMove(drag.at);
+      }
+    }
+  }
+
+  /// How far the dragged clip is from its place, in ticks.
+  int _shift(_Drag drag) =>
+      ((drag.at.dx - drag.from.dx) * _ticksPerPixel).round() +
+      _c.position.value -
+      drag.position;
+
+  /// Where a dragged clip would go now.
+  _Landing _landing(_Drag drag) {
+    final _Drag(:clip, track: own) = drag;
+    var target = own as Track?;
+    final box = _rows.currentContext?.findRenderObject() as RenderBox?;
+    // A finger that moves along its track is never quite steady.
+    if (box != null && (drag.left || (drag.at.dy - drag.from.dy).abs() > 16)) {
+      drag.left = true;
+      final rows = _listed;
+      final (track, kind) =
+          rows[rowAt([
+            for (final (track, kind) in rows) _TrackRow.heightOf(track, kind),
+          ], box.globalToLocal(drag.at).dy + _scroll.offset)];
+      if (kind == own.kind && !(track?.locked ?? false)) target = track;
+    }
+    final shift = _shift(drag);
+    if (target != null && _c.ripples(target)) {
+      if (target.id == own.id) {
+        final index = dropIndex(own.clips, clip, shift);
+        return (track: target, start: clip.start, index: index);
+      }
+      // Between two clips, on the side where the finger is.
+      final fromMiddle = _box.globalToLocal(drag.at).dx - _box.size.width / 2;
+      final finger = _c.position.value + (fromMiddle * _ticksPerPixel).round();
+      final index = target.clips
+          .where((c) => c.start + c.duration ~/ 2 < finger)
+          .length;
+      return (
+        track: target,
+        start: index == 0 ? 0 : target.clips[index - 1].end,
+        index: index,
+      );
+    }
+    final reach = (10 * _ticksPerPixel).round();
+    final raw = clip.start + shift;
+    final byStart = _c.snap(raw, clip.id, reach);
+    final snapped = byStart != raw
+        ? byStart
+        : _c.snap(raw + clip.duration, clip.id, reach) - clip.duration;
+    return (
+      track: target,
+      start: nearestFree(
+        [
+          for (final c in target?.clips ?? const <Clip>[])
+            if (c.id != clip.id) c,
+        ],
+        max(0, snapped),
+        clip.duration,
+      ),
+      index: null,
+    );
+  }
+
+  /// The dragged clip under the finger.
+  Widget _dragged(_Drag drag, double left, double viewWidth) {
+    final height = _TrackRow.heightOf(drag.track, drag.track.kind) - 4;
+    return Positioned(
+      left: left + _shift(drag) / _ticksPerPixel,
+      top: drag.here.dy - height * 0.7,
+      width: max(2, drag.clip.duration / _ticksPerPixel),
+      height: height,
+      child: IgnorePointer(
+        child: Opacity(
+          opacity: 0.8,
+          child: _ClipPicture(
+            controller: _c,
+            kind: drag.track.kind,
+            clip: drag.clip,
+            start: drag.clip.start,
+            left: left + _shift(drag) / _ticksPerPixel,
+            width: max(2, drag.clip.duration / _ticksPerPixel),
+            viewWidth: viewWidth,
+            ticksPerPixel: _ticksPerPixel,
+          ),
+        ),
+      ),
+    );
   }
 
   void _onScale(ScaleUpdateDetails d) {
@@ -95,6 +296,8 @@ class _TimelineViewState extends State<TimelineView>
           listenable: Listenable.merge([_c, _c.position, _c.zoom]),
           builder: (context, _) {
             final timeline = _c.timeline;
+            final drag = _drag;
+            final landing = drag?.landing;
             double x(int ticks) =>
                 middle + (ticks - _c.position.value) / _ticksPerPixel;
             final playhead = Positioned(
@@ -115,7 +318,6 @@ class _TimelineViewState extends State<TimelineView>
                       x: x,
                       ticksPerPixel: _ticksPerPixel,
                       width: constraints.maxWidth,
-                      plain: true,
                     ),
                   ),
                   playhead,
@@ -139,24 +341,34 @@ class _TimelineViewState extends State<TimelineView>
                     ),
                     Expanded(
                       child: SingleChildScrollView(
+                        key: _rows,
+                        controller: _scroll,
                         child: Column(
                           children: [
-                            // Upper layers are listed first, as in the picture.
-                            for (final track in [
-                              ...timeline.tracks.reversed.where(
-                                (t) => t.kind == TrackKind.video,
-                              ),
-                              ...timeline.tracks.where(
-                                (t) => t.kind == TrackKind.audio,
-                              ),
-                            ])
-                              _TrackRow(
-                                controller: _c,
-                                track: track,
-                                x: x,
-                                ticksPerPixel: _ticksPerPixel,
-                                width: constraints.maxWidth,
-                              ),
+                            for (final (track, kind) in _listed)
+                              if (track == null)
+                                _NewTrack(
+                                  kind: kind,
+                                  onTap: () => _c.addTrack(kind),
+                                  landing:
+                                      drag?.track.kind == kind &&
+                                          landing!.track == null
+                                      ? (
+                                          x(landing.start),
+                                          drag!.clip.duration / _ticksPerPixel,
+                                        )
+                                      : null,
+                                )
+                              else
+                                _TrackRow(
+                                  key: ValueKey(track.id),
+                                  controller: _c,
+                                  track: track,
+                                  x: x,
+                                  ticksPerPixel: _ticksPerPixel,
+                                  width: constraints.maxWidth,
+                                  drag: this,
+                                ),
                           ],
                         ),
                       ),
@@ -184,6 +396,8 @@ class _TimelineViewState extends State<TimelineView>
                       ),
                     ),
                 playhead,
+                if (drag != null)
+                  _dragged(drag, x(drag.clip.start), constraints.maxWidth),
               ],
             );
           },
@@ -193,18 +407,118 @@ class _TimelineViewState extends State<TimelineView>
   );
 }
 
+/// Where a dragged clip would go: no track means a new one. On the main track
+/// it goes to the place [index].
+typedef _Landing = ({Track? track, int start, int? index});
+
+class _Drag {
+  _Drag(this.track, this.clip, this.from, this.position, this.here)
+    : at = from,
+      landing = (track: track, start: clip.start, index: null);
+  final Track track;
+  final Clip clip;
+
+  /// Where the finger was at first, and where it is now, on the screen.
+  final Offset from;
+  Offset at;
+
+  /// Of the playhead at first.
+  final int position;
+
+  /// Whether the finger has left the clip's track once.
+  var left = false;
+
+  /// The finger inside the timeline.
+  Offset here;
+  _Landing landing;
+}
+
+/// Adds an empty track. A clip can also be dropped here.
+class _NewTrack extends StatelessWidget {
+  const _NewTrack({required this.kind, required this.onTap, this.landing});
+  final TrackKind kind;
+  final VoidCallback onTap;
+
+  /// The left edge and the width of a clip that would be dropped here.
+  final (double, double)? landing;
+
+  static const height = 32.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = kind == TrackKind.video ? 'Video track' : 'Audio track';
+    return SizedBox(
+      height: height,
+      width: double.infinity,
+      child: Stack(
+        children: [
+          Center(
+            child: TextButton.icon(
+              onPressed: onTap,
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                foregroundColor: landing == null
+                    ? SceneColors.muted
+                    : Colors.white,
+                textStyle: Theme.of(context).textTheme.labelMedium,
+              ),
+              icon: const Icon(SceneIcons.add, size: 16),
+              label: Text(landing == null ? name : 'New ${name.toLowerCase()}'),
+            ),
+          ),
+          if (landing case (final left, final width)?)
+            _LandingBox(left: left, width: width),
+        ],
+      ),
+    );
+  }
+}
+
+class _LandingBox extends StatelessWidget {
+  const _LandingBox({required this.left, required this.width});
+  final double left;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+    left: left,
+    width: max(4, width),
+    top: 0,
+    bottom: 0,
+    child: IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.white24,
+          border: Border.all(color: Colors.white, width: 2),
+          borderRadius: BorderRadius.circular(6),
+        ),
+      ),
+    ),
+  );
+}
+
 class _TrackRow extends StatelessWidget {
   const _TrackRow({
+    super.key,
     required this.controller,
     required this.track,
     required this.x,
     required this.ticksPerPixel,
     required this.width,
-    this.plain = false,
+    this.drag,
   });
 
-  /// Without buttons.
-  final bool plain;
+  /// Without it, there is nothing to change here.
+  final _TimelineViewState? drag;
+  bool get plain => drag == null;
+
+  /// With the space around it. No [track] is the button for a new one.
+  static double heightOf(Track? track, TrackKind kind) => track == null
+      ? _NewTrack.height
+      : kind == TrackKind.video
+      ? 60
+      : 40;
   final EditorController controller;
   final Track track;
   final double Function(int ticks) x;
@@ -213,47 +527,125 @@ class _TrackRow extends StatelessWidget {
 
   bool _isSelected(Clip clip) => controller.selected?.$2.id == clip.id;
 
+  /// The line where a clip would come in between, or null if it stays.
+  int? _cut(_Drag drag, int index) {
+    if (drag.track.id == track.id && index == track.clips.indexOf(drag.clip)) {
+      return null;
+    }
+    final others = [
+      for (final c in track.clips)
+        if (c.id != drag.clip.id) c,
+    ];
+    return index < others.length
+        ? others[index].start
+        : others.lastOrNull?.end ?? 0;
+  }
+
   @override
-  Widget build(BuildContext context) => Container(
-    height: track.kind == TrackKind.video ? 56 : 36,
-    margin: const EdgeInsets.symmetric(vertical: 2),
-    color: Theme.of(context).colorScheme.surfaceContainerLow,
-    child: Stack(
-      children: [
-        for (final clip in track.clips)
-          if (x(clip.end) > -40 && x(clip.start) < width + 40)
-            _ClipBox(
-              key: ValueKey(clip.id),
-              controller: controller,
-              track: track,
-              clip: clip,
-              left: x(clip.start),
-              ticksPerPixel: ticksPerPixel,
-              viewWidth: width,
-            ),
-        if (track.kind == TrackKind.video && !track.locked && !plain)
-          for (var i = 1; i < track.clips.length; i++)
-            if (track.clips[i - 1].end == track.clips[i].start &&
-                // It would cover the handles for trimming.
-                !_isSelected(track.clips[i - 1]) &&
-                !_isSelected(track.clips[i]) &&
-                x(track.clips[i].start) > 0 &&
-                x(track.clips[i].start) < width)
-              Positioned(
-                left: x(track.clips[i].start) - 14,
-                top: 14,
-                child: _CutButton(controller: controller, clip: track.clips[i]),
+  Widget build(BuildContext context) {
+    final dragged = drag?._drag;
+    final landing = dragged?.landing;
+    final here = landing != null && landing.track?.id == track.id;
+    final chosen = !plain && controller.chosenTrack?.id == track.id;
+    // Not where the dragged clip can go.
+    final closed =
+        dragged != null &&
+        dragged.track.id != track.id &&
+        (dragged.track.kind != track.kind || track.locked);
+    return Container(
+      height: heightOf(track, track.kind) - 4,
+      margin: const EdgeInsets.symmetric(vertical: 2),
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      foregroundDecoration: BoxDecoration(
+        color: closed ? Colors.black54 : null,
+        border: chosen || here && dragged!.track.id != track.id
+            ? Border.all(color: Colors.white70)
+            : null,
+      ),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: plain ? null : () => controller.chooseTrack(track),
+        child: Stack(
+          children: [
+            if (!plain && track.clips.isEmpty && !here)
+              Positioned.fill(
+                left: 40,
+                right: 8,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    controller.ripples(track)
+                        ? 'Main track: new media goes here'
+                        : chosen
+                        ? 'New clips go here, at the playhead'
+                        : 'Empty: drag a clip here, or tap to add to it',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelMedium
+                        ?.copyWith(color: SceneColors.muted),
+                  ),
+                ),
               ),
-        if (!plain)
-          Positioned(
-            left: 0,
-            top: 0,
-            bottom: 0,
-            child: _TrackMenu(controller: controller, track: track),
-          ),
-      ],
-    ),
-  );
+            for (final clip in track.clips)
+              if (clip.id == dragged?.clip.id ||
+                  x(clip.end) > -40 && x(clip.start) < width + 40)
+                _ClipBox(
+                  key: ValueKey(clip.id),
+                  controller: controller,
+                  track: track,
+                  clip: clip,
+                  left: x(clip.start),
+                  ticksPerPixel: ticksPerPixel,
+                  viewWidth: width,
+                  drag: drag,
+                ),
+            if (track.kind == TrackKind.video && !track.locked && !plain)
+              for (var i = 1; i < track.clips.length; i++)
+                if (track.clips[i - 1].end == track.clips[i].start &&
+                    // It would cover the handles for trimming.
+                    !_isSelected(track.clips[i - 1]) &&
+                    !_isSelected(track.clips[i]) &&
+                    x(track.clips[i].start) > 0 &&
+                    x(track.clips[i].start) < width)
+                  Positioned(
+                    left: x(track.clips[i].start) - 14,
+                    top: 14,
+                    child: _CutButton(
+                      controller: controller,
+                      clip: track.clips[i],
+                    ),
+                  ),
+            if (here)
+              if (landing.index case final index?)
+                if (_cut(dragged!, index) case final at?)
+                  Positioned(
+                    left: x(at) - 2,
+                    width: 4,
+                    top: 0,
+                    bottom: 0,
+                    child: const IgnorePointer(
+                      child: ColoredBox(color: Colors.white),
+                    ),
+                  )
+                else
+                  const SizedBox.shrink()
+              else
+                _LandingBox(
+                  left: x(landing.start),
+                  width: dragged!.clip.duration / ticksPerPixel,
+                ),
+            if (!plain)
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                child: _TrackMenu(controller: controller, track: track),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Shows and changes the transition at a cut.
@@ -298,6 +690,7 @@ class _TrackMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final video = track.kind == TrackKind.video;
+    final (place, last) = controller.placeOf(track);
     void set(String key, bool value) =>
         controller.edit('track_set', {'trackId': track.id, key: value});
     return PopupMenuButton<VoidCallback>(
@@ -320,6 +713,16 @@ class _TrackMenu extends StatelessWidget {
           checked: track.locked,
           child: const Text('Lock'),
         ),
+        for (final (label, by) in [
+          ('Move up', video ? 1 : -1),
+          ('Move down', video ? -1 : 1),
+        ])
+          if (place + by >= (video ? 1 : 0) && place + by <= last)
+            if (!video || place > 0)
+              PopupMenuItem(
+                value: () => controller.moveTrack(track, by),
+                child: Text(label),
+              ),
         if (!controller.ripples(track) && !track.locked)
           PopupMenuItem(
             value: () => controller.edit('track_delete', {'trackId': track.id}),
@@ -356,8 +759,10 @@ class _ClipBox extends StatefulWidget {
     required this.left,
     required this.ticksPerPixel,
     required this.viewWidth,
+    required this.drag,
   });
 
+  final _TimelineViewState? drag;
   final EditorController controller;
   final Track track;
   final Clip clip;
@@ -373,7 +778,8 @@ class _ClipBoxState extends State<_ClipBox> {
   /// How far each edge, or the whole clip, has been dragged, in pixels.
   double _start = 0;
   double _end = 0;
-  double _move = 0;
+
+  /// Together with the other marked clips.
   var _moving = false;
 
   EditorController get _c => widget.controller;
@@ -406,17 +812,10 @@ class _ClipBoxState extends State<_ClipBox> {
       : _snap(_clip.end + _ticks(_end))
             .clamp(_clip.start + _frameLength, _limits.$2);
 
-  /// Where the clip is while it is being moved.
-  int get _movedStart {
-    if (_c.marked?.contains(_clip.id) ?? false) {
-      return _clip.start + _c.markedShift;
-    }
-    final raw = _clip.start + _ticks(_move);
-    if (!_moving || _c.ripples(widget.track)) return raw;
-    final byStart = _snap(raw);
-    if (byStart != raw) return max(0, byStart);
-    return max(0, _snap(raw + _clip.duration) - _clip.duration);
-  }
+  /// Where the clip is while the marked ones are being moved.
+  int get _movedStart =>
+      _clip.start +
+      (_c.marked?.contains(_clip.id) ?? false ? _c.markedShift : 0);
 
   void _finishTrim() {
     final start = _toFrame(_newStart);
@@ -445,25 +844,8 @@ class _ClipBoxState extends State<_ClipBox> {
   }
 
   void _finishMove() {
-    if (_c.marked != null) {
-      _c.dropMarked();
-      return setState(() => _moving = false);
-    }
-    if (_c.ripples(widget.track)) {
-      final index = dropIndex(widget.track.clips, _clip, _ticks(_move));
-      if (index != widget.track.clips.indexOf(_clip)) {
-        _c.edit('clip_reorder', {'clipId': _clip.id, 'index': index});
-      }
-    } else if (_toFrame(_movedStart) != _toFrame(_clip.start)) {
-      _c.edit('clip_move', {
-        'clipId': _clip.id,
-        'startFrame': _toFrame(_movedStart),
-      });
-    }
-    setState(() {
-      _move = 0;
-      _moving = false;
-    });
+    _c.dropMarked();
+    setState(() => _moving = false);
   }
 
   @override
@@ -479,7 +861,11 @@ class _ClipBoxState extends State<_ClipBox> {
       bottom: 0,
       width: width,
       child: Opacity(
-        opacity: _moving ? 0.7 : 1,
+        opacity: _moving
+            ? 0.7
+            : widget.drag?._drag?.clip.id == _clip.id
+            ? 0.3
+            : 1,
         child: Semantics(
           label: 'Clip ${media.name}',
           selected: selected,
@@ -487,8 +873,8 @@ class _ClipBoxState extends State<_ClipBox> {
             onTap: () => _c.marked == null
                 ? _c.select(_clip.id)
                 : _c.toggleMarked(_clip.id),
-            onLongPressStart: (_) {
-              if (widget.track.locked) return;
+            onLongPressStart: (d) {
+              if (widget.track.locked) return _c.report('The track is locked');
               if (_c.marked case final marked?) {
                 if (!marked.contains(_clip.id)) return;
                 if (!_c.canMoveMarked) {
@@ -499,58 +885,30 @@ class _ClipBoxState extends State<_ClipBox> {
                 }
               }
               unawaited(HapticFeedback.mediumImpact());
-              if (_c.marked == null) _c.select(_clip.id);
-              setState(() => _moving = true);
+              if (_c.marked == null) {
+                _c.select(_clip.id);
+                widget.drag?._dragStart(widget.track, _clip, d.globalPosition);
+              } else {
+                setState(() => _moving = true);
+              }
             },
-            onLongPressMoveUpdate: (d) {
-              if (!_moving) return;
-              if (_c.marked != null) return _dragMarked(d.offsetFromOrigin.dx);
-              setState(() => _move = d.offsetFromOrigin.dx);
-            },
-            onLongPressEnd: (_) {
-              if (_moving) _finishMove();
-            },
+            onLongPressMoveUpdate: (d) => _moving
+                ? _dragMarked(d.offsetFromOrigin.dx)
+                : widget.drag?._dragMove(d.globalPosition),
+            onLongPressEnd: (_) =>
+                _moving ? _finishMove() : widget.drag?._dragEnd(),
             child: Stack(
               fit: StackFit.expand,
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: ColoredBox(
-                    color: widget.track.kind == TrackKind.audio
-                        ? SceneColors.sound
-                        : colors.surfaceContainerHighest,
-                    child: widget.track.kind == TrackKind.audio
-                        ? CustomPaint(
-                            painter: WaveformPainter(
-                              peaks: _c.waveform(media),
-                              clip: _clip,
-                              media: media,
-                              start: _newStart,
-                              ticksPerPixel: widget.ticksPerPixel,
-                              from: max(0, -widget.left),
-                              to: widget.viewWidth - widget.left,
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.all(4),
-                              child: Text(
-                                media.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.labelSmall,
-                              ),
-                            ),
-                          )
-                        : _Filmstrip(
-                            controller: _c,
-                            clip: _clip,
-                            start: _newStart,
-                            media: media,
-                            width: width,
-                            hidden: max(0, -widget.left),
-                            viewWidth: widget.viewWidth,
-                            ticksPerPixel: widget.ticksPerPixel,
-                          ),
-                  ),
+                _ClipPicture(
+                  controller: _c,
+                  kind: widget.track.kind,
+                  clip: _clip,
+                  start: _newStart,
+                  left: widget.left,
+                  width: width,
+                  viewWidth: widget.viewWidth,
+                  ticksPerPixel: widget.ticksPerPixel,
                 ),
                 if (_clip.beats(media) case final beats when beats.isNotEmpty)
                   IgnorePointer(
@@ -644,6 +1002,76 @@ class _ClipBoxState extends State<_ClipBox> {
           ),
         ),
       );
+}
+
+/// The pictures or the sound of a clip.
+class _ClipPicture extends StatelessWidget {
+  const _ClipPicture({
+    required this.controller,
+    required this.kind,
+    required this.clip,
+    required this.start,
+    required this.left,
+    required this.width,
+    required this.viewWidth,
+    required this.ticksPerPixel,
+  });
+  final EditorController controller;
+  final TrackKind kind;
+  final Clip clip;
+
+  /// Where the clip starts on the timeline, also during a trim.
+  final int start;
+
+  /// Of the clip on the screen.
+  final double left;
+  final double width;
+  final double viewWidth;
+  final double ticksPerPixel;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = controller.project.mediaById(clip.mediaId);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: ColoredBox(
+        color: kind == TrackKind.audio
+            ? SceneColors.sound
+            : Theme.of(context).colorScheme.surfaceContainerHighest,
+        child: kind == TrackKind.audio
+            ? CustomPaint(
+                painter: WaveformPainter(
+                  peaks: controller.waveform(media),
+                  clip: clip,
+                  media: media,
+                  start: start,
+                  ticksPerPixel: ticksPerPixel,
+                  from: max(0, -left),
+                  to: viewWidth - left,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Text(
+                    media.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ),
+              )
+            : _Filmstrip(
+                controller: controller,
+                clip: clip,
+                start: start,
+                media: media,
+                width: width,
+                hidden: max(0, -left),
+                viewWidth: viewWidth,
+                ticksPerPixel: ticksPerPixel,
+              ),
+      ),
+    );
+  }
 }
 
 class _Beats extends CustomPainter {

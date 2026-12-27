@@ -443,6 +443,21 @@ final _specs = <CommandSpec>[
   ),
 
   CommandSpec._(
+    'track_move',
+    'Put a track above or below others of its kind. The main track stays',
+    {
+      'timelineId': _timelineId,
+      'trackId': _trackId,
+      'index': const Param(
+        ParamType.integer,
+        'New place among the tracks of its kind, from 0. Video tracks count '
+        'from the main track, which is 0, up to the top layer',
+      ),
+    },
+    _trackMove,
+  ),
+
+  CommandSpec._(
     'track_set',
     'Mute, lock or hide a track',
     {
@@ -759,6 +774,19 @@ final _specs = <CommandSpec>[
     'clipId': _clipId,
     'startFrame': const Param(ParamType.integer, 'New position'),
     'trackId': _optional(ParamType.string, 'Destination track'),
+    'newTrack': _optional(
+      ParamType.boolean,
+      'Put it on a new track of the same kind instead, on top of the others',
+    ),
+    'insert': _optional(
+      ParamType.boolean,
+      'Shift clips from that position on to make room, as on the main track',
+    ),
+    'ripple': _optional(
+      ParamType.boolean,
+      'Close the gap that it leaves on its old track',
+    ),
+    'linked': _linked,
   }, _clipMove),
 
   CommandSpec._(
@@ -1225,23 +1253,83 @@ Project _clipTrim(Project p, _Args a, String Function() _) =>
       ];
     });
 
-Project _clipMove(Project p, _Args a, String Function() _) => _onTimeline(
+Project _clipMove(Project p, _Args a, String Function() newId) => _onTimeline(
   p,
   a,
   (t) {
     final (from, clip) = _findClip(t, a.str('clipId'));
     _unlocked(from);
-    final moved = clip.copyWith(
-      start: t.frameRate.toTicks(a.integer('startFrame')),
-    );
     final without = _replaceTrack(
       t,
-      from.copyWith(clips: [...from.clips]..remove(clip)),
+      from.copyWith(
+        clips: [
+          for (final c in from.clips)
+            if (c != clip)
+              a.flag('ripple') && c.start >= clip.end
+                  ? c.copyWith(start: c.start - clip.duration)
+                  : c,
+        ],
+      ),
     );
+    final start = t.frameRate.toTicks(a.integer('startFrame'));
+    if (a.flag('newTrack')) {
+      if (a.opt<String>('trackId') != null) {
+        throw const EditException('Give a track or ask for a new one');
+      }
+      return without.copyWith(
+        tracks: [
+          ...without.tracks,
+          Track(
+            id: newId(),
+            kind: from.kind,
+            clips: [clip.copyWith(start: start, transition: () => null)],
+          ),
+        ],
+      );
+    }
     final to = _unlocked(_track(without, a.opt<String>('trackId') ?? from.id));
-    return _replaceTrack(without, to.copyWith(clips: [...to.clips, moved]));
+    final shift = a.flag('insert') ? clip.duration : 0;
+    return _replaceTrack(
+      without,
+      to.copyWith(
+        clips: [
+          for (final c in to.clips)
+            c.start >= start ? c.copyWith(start: c.start + shift) : c,
+          clip.copyWith(
+            start: start,
+            // It belonged to the clip before it on the old track.
+            transition: to.id == from.id ? null : () => null,
+          ),
+        ],
+      ),
+    );
   },
 );
+
+Project _trackMove(Project p, _Args a, String Function() _) =>
+    _onTimeline(p, a, (t) {
+      final track = _track(t, a.str('trackId'));
+      final same = [
+        for (final x in t.tracks)
+          if (x.kind == track.kind) x,
+      ];
+      final index = a.integer('index').clamp(0, same.length - 1);
+      final layers = track.kind == TrackKind.video;
+      if (layers && (index == 0) != (track == same.first)) {
+        throw const EditException('The main track is always the lowest layer');
+      }
+      if (layers && index == 0) return t;
+      same
+        ..remove(track)
+        ..insert(index, track);
+      final order = same.iterator;
+      return t.copyWith(
+        tracks: [
+          for (final x in t.tracks)
+            x.kind == track.kind ? (order..moveNext()).current : x,
+        ],
+      );
+    });
 
 Project _clipReorder(Project p, _Args a, String Function() _) =>
     _onTimeline(p, a, (t) {
@@ -2230,6 +2318,8 @@ Timeline _followMain(Timeline before, Timeline after) {
   final old = main(before);
   final now = main(after);
   if (old == null || now == null || old.id != now.id) return after;
+  // Without a main track there is nothing to follow.
+  if (now.clips.isEmpty || identical(old.clips, now.clips)) return after;
   final rate = after.frameRate;
   final oldIds = {for (final c in old.clips) c.id};
 

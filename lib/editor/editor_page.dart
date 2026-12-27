@@ -68,6 +68,9 @@ class _EditorPageState extends State<EditorPage>
         setState(() {});
       });
   _Panel? _panel;
+
+  /// Whether the toolbar shows the ways to add media.
+  var _adding = false;
   late final StreamSubscription<String> _messages;
 
   @override
@@ -145,10 +148,11 @@ class _EditorPageState extends State<EditorPage>
     listenable: _c,
     builder: (context, _) => PopScope(
       // Back first closes what is open.
-      canPop: _large.value == 0 && _c.selected == null,
+      canPop: _large.value == 0 && _c.selected == null && !_adding,
       onPopInvokedWithResult: (popped, _) {
         if (popped) return;
         if (_large.value > 0) return _setLarge(false);
+        if (_adding) return setState(() => _adding = false);
         if (_panel == null) return _c.select(null);
         setState(() => _panel = null);
       },
@@ -215,6 +219,8 @@ class _EditorPageState extends State<EditorPage>
                     controller: _c,
                     panel: _panel,
                     onPanel: (panel) => setState(() => _panel = panel),
+                    adding: _adding,
+                    onAdding: (on) => setState(() => _adding = on),
                     pairing: () => widget.ai.pairing,
                   ),
                 ),
@@ -567,8 +573,14 @@ class _Tools extends StatelessWidget {
     required this.controller,
     required this.panel,
     required this.onPanel,
+    required this.adding,
+    required this.onAdding,
     required this.pairing,
   });
+
+  /// Whether the ways to add media are shown instead of the other tools.
+  final bool adding;
+  final ValueChanged<bool> onAdding;
 
   /// The computer that is paired now, if any.
   final Pairing? Function() pairing;
@@ -615,6 +627,98 @@ class _Tools extends StatelessWidget {
       );
     }
     final hasClips = c.timeline.duration > 0;
+    final ways = [
+      ToolItem(
+        SceneIcons.gallery,
+        c.importing ? 'Adding…' : 'Gallery',
+        c.importing ? null : c.importMedia,
+        id: 'Gallery',
+      ),
+      ToolItem(
+        SceneIcons.camera,
+        'Camera',
+        c.importing
+            ? null
+            : () => showModalBottomSheet<void>(
+                context: context,
+                builder: (sheet) => SafeArea(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final (icon, label, video) in const [
+                        (SceneIcons.video, 'Record a video', true),
+                        (SceneIcons.camera, 'Take a photo', false),
+                      ])
+                        ListTile(
+                          leading: Icon(icon),
+                          title: Text(label),
+                          onTap: () {
+                            Navigator.pop(sheet);
+                            c.openCamera(video: video);
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+      ),
+      ToolItem(SceneIcons.files, 'Files', c.importing ? null : c.importFiles),
+      c.recording
+          ? ToolItem(SceneIcons.stopRecording, 'Stop', c.stopVoice, id: 'Voice')
+          : ToolItem(SceneIcons.microphone, 'Voice', c.startVoice),
+      ToolItem(
+        SceneIcons.sounds,
+        'Sounds',
+        () => showModalBottomSheet<void>(
+          context: context,
+          builder: (_) => SoundsSheet(controller: c),
+        ),
+      ),
+      ToolItem(
+        SceneIcons.youtube,
+        'YouTube',
+        () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => FindSoundPage(
+              controller: c,
+              source: YouTube(YouTubeOnPhone(), switch (pairing()) {
+                null => null,
+                final p => YouTubeOnComputer(p),
+              }),
+            ),
+          ),
+        ),
+      ),
+      if (c.nestable.isNotEmpty)
+        ToolItem(
+          SceneIcons.nested,
+          'Timeline',
+          () => showModalBottomSheet<void>(
+            context: context,
+            builder: (sheet) => SafeArea(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  const ListTile(
+                    title: Text('Show another timeline in this one'),
+                    subtitle: Text('Later changes to it appear here too'),
+                  ),
+                  for (final t in c.nestable)
+                    ListTile(
+                      leading: const Icon(SceneIcons.timeline),
+                      title: Text(t.name),
+                      onTap: () {
+                        Navigator.pop(sheet);
+                        c.nest(t);
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+    ];
     final usual = [
       ToolItem(SceneIcons.split, 'Split', hasClips ? c.split : null),
       if (selected case (final track, final clip)) ...[
@@ -682,93 +786,10 @@ class _Tools extends StatelessWidget {
       ToolItem(
         SceneIcons.media,
         c.importing ? 'Adding…' : 'Media',
-        c.importing ? null : c.importMedia,
+        () => onAdding(true),
         id: 'Media',
+        inside: ways,
       ),
-      ToolItem(
-        SceneIcons.camera,
-        'Camera',
-        c.importing
-            ? null
-            : () => showModalBottomSheet<void>(
-                context: context,
-                builder: (sheet) => SafeArea(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final (icon, label, video) in const [
-                        (SceneIcons.video, 'Record a video', true),
-                        (SceneIcons.camera, 'Take a photo', false),
-                      ])
-                        ListTile(
-                          leading: Icon(icon),
-                          title: Text(label),
-                          onTap: () {
-                            Navigator.pop(sheet);
-                            c.openCamera(video: video);
-                          },
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-      ),
-      ToolItem(SceneIcons.files, 'Files', c.importing ? null : c.importFiles),
-      c.recording
-          ? ToolItem(SceneIcons.stopRecording, 'Stop', c.stopVoice, id: 'Voice')
-          : ToolItem(SceneIcons.microphone, 'Voice', c.startVoice),
-      ToolItem(
-        SceneIcons.sounds,
-        'Sounds',
-        () => showModalBottomSheet<void>(
-          context: context,
-          builder: (_) => SoundsSheet(controller: c),
-        ),
-      ),
-      ToolItem(
-        SceneIcons.youtube,
-        'YouTube',
-        () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => FindSoundPage(
-              controller: c,
-              source: YouTube(YouTubeOnPhone(), switch (pairing()) {
-                null => null,
-                final p => YouTubeOnComputer(p),
-              }),
-            ),
-          ),
-        ),
-      ),
-      if (c.nestable.isNotEmpty)
-        ToolItem(
-          SceneIcons.nested,
-          'Add timeline',
-          () => showModalBottomSheet<void>(
-            context: context,
-            builder: (sheet) => SafeArea(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  const ListTile(
-                    title: Text('Show another timeline in this one'),
-                    subtitle: Text('Later changes to it appear here too'),
-                  ),
-                  for (final t in c.nestable)
-                    ListTile(
-                      leading: const Icon(SceneIcons.timeline),
-                      title: Text(t.name),
-                      onTap: () {
-                        Navigator.pop(sheet);
-                        c.nest(t);
-                      },
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
       ToolItem(
         SceneIcons.text,
         'Text',
@@ -801,13 +822,55 @@ class _Tools extends StatelessWidget {
         ToolItem(SceneIcons.markerAdd, 'Marker', c.addMarker),
       ],
     ];
+    if (adding) {
+      return SizedBox(
+        height: 68,
+        child: LayoutBuilder(
+          builder: (_, box) {
+            // All of them at once, if they fit.
+            final width = (box.maxWidth / (ways.length + 1)).clamp(50.0, 76.0);
+            return ListView(
+              key: const ValueKey('ways'),
+              scrollDirection: Axis.horizontal,
+              children: [
+                _Tool(
+                  SceneIcons.back,
+                  'Back',
+                  () => onAdding(false),
+                  width: width,
+                ),
+                for (final way in ways)
+                  _Tool(way.icon, way.label, switch (way.onTap) {
+                    null => null,
+                    // Recording goes on here, with its button to stop.
+                    final use when way.id == 'Voice' => use,
+                    final use => () {
+                      onAdding(false);
+                      use();
+                    },
+                  }, width: width),
+              ],
+            );
+          },
+        ),
+      );
+    }
     final tools = arranged(usual, c.toolOrder, (t) => t.id);
     return SizedBox(
       height: 68,
       child: ListView(
+        key: const ValueKey('tools'),
         scrollDirection: Axis.horizontal,
         children: [
-          for (final tool in tools) _Tool(tool.icon, tool.label, tool.onTap),
+          if (c.recording)
+            _Tool(SceneIcons.stopRecording, 'Stop recording', c.stopVoice),
+          for (final tool in tools)
+            _Tool(
+              tool.icon,
+              tool.label,
+              tool.onTap,
+              more: tool.inside.isNotEmpty,
+            ),
           _Tool(
             SceneIcons.search,
             'Find tool',
@@ -832,24 +895,45 @@ class _Tools extends StatelessWidget {
 }
 
 class _Tool extends StatelessWidget {
-  const _Tool(this.icon, this.label, this.onTap);
+  const _Tool(
+    this.icon,
+    this.label,
+    this.onTap, {
+    this.more = false,
+    this.width = 76,
+  });
+  final double width;
+
+  /// Whether it opens more tools.
+  final bool more;
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    width: 76,
+    width: width,
     child: TextButton(
       onPressed: onTap,
       style: TextButton.styleFrom(padding: EdgeInsets.zero),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon),
+          if (more)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const SizedBox(width: 12),
+                Icon(icon),
+                const Icon(SceneIcons.moreInside, size: 12),
+              ],
+            )
+          else
+            Icon(icon),
           const SizedBox(height: 4),
           Text(
             label,
+            maxLines: 1,
             style: TextStyle(
               fontSize: 11,
               color: onTap == null ? null : SceneColors.muted,

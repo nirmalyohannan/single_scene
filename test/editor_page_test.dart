@@ -112,6 +112,100 @@ void main() {
     expect(t.getTopLeft(clips.last).dx, closeTo(cut, 1), reason: 'it follows');
   });
 
+  /// Holds [clip] and drags it, without letting go.
+  Future<TestGesture> hold(WidgetTester t, Finder clip, Offset by) async {
+    final finger = await t.startGesture(
+      t.getTopLeft(clip) + const Offset(60, 20),
+    );
+    await t.pump(const Duration(milliseconds: 600));
+    for (var i = 0; i < 10; i++) {
+      await finger.moveBy(by / 10);
+      await t.pump(const Duration(milliseconds: 16));
+    }
+    return finger;
+  }
+
+  testWidgets('a clip can be dragged to a new track and back', (t) async {
+    await open(t);
+    await t.dragFrom(const Offset(300, 600), const Offset(-60, 0));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Split'));
+    await t.pumpAndSettle();
+    final clips = find.bySemanticsLabel('Clip Photo');
+    final main = t.getCenter(clips.first).dy;
+    var finger = await hold(t, clips.last, const Offset(0, -40));
+    expect(find.text('New video track'), findsOneWidget);
+    await finger.up();
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Video track'), findsNWidgets(2));
+    // Layers are listed from the top.
+    expect(t.getCenter(clips.first).dy, closeTo(main, 1));
+    expect(t.getCenter(clips.last).dy, closeTo(main + 60, 1));
+
+    // Over the start of the other clip, it goes in front of it.
+    finger = await hold(t, clips.first, const Offset(-90, 60));
+    await finger.up();
+    await t.pumpAndSettle();
+    expect(clips, findsNWidgets(2));
+    expect(t.getCenter(clips.first).dy, closeTo(main + 60, 1));
+    expect(t.getCenter(clips.last).dy, closeTo(main + 60, 1));
+    expect(
+      find.text('Empty: drag a clip here, or tap to add to it'),
+      findsOneWidget,
+    );
+    await t.tap(find.byTooltip('Undo'));
+    await t.pumpAndSettle();
+    expect(t.getCenter(clips.first).dy, closeTo(main, 1));
+  });
+
+  testWidgets('empty tracks can be added and chosen', (t) async {
+    await open(t);
+    await t.tap(find.text('Audio track'));
+    await t.tap(find.text('Video track'));
+    await t.pumpAndSettle();
+    expect(find.text('New clips go here, at the playhead'), findsOneWidget);
+    // Sound cannot take a picture: the clip stays.
+    final clip = find.bySemanticsLabel('Clip Photo');
+    final before = t.getCenter(clip);
+    final finger = await hold(t, clip, const Offset(0, 70));
+    await finger.up();
+    await t.pumpAndSettle();
+    expect(t.getCenter(clip), before);
+    await t.tap(find.byTooltip('Audio track'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Delete track'));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Audio track'), findsNothing);
+  });
+
+  testWidgets('the ways to add media open from one tool', (t) async {
+    await open(t);
+    expect(find.text('YouTube'), findsNothing);
+    await t.tap(find.text('Media'));
+    await t.pumpAndSettle();
+    for (final way in ['Gallery', 'Camera', 'Files', 'Voice', 'Sounds']) {
+      expect(find.text(way), findsOneWidget);
+    }
+    expect(find.text('Split'), findsNothing);
+    // The phone's Back button leaves them, not the project.
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.text('Split'), findsOneWidget);
+    await t.scrollUntilVisible(
+      find.text('Find tool'),
+      100,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('tools')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await t.tap(find.text('Find tool'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'voi');
+    await t.pumpAndSettle();
+    expect(find.widgetWithText(ListTile, 'Voice'), findsOneWidget);
+  });
+
   testWidgets('every timeline keeps its zoom', (t) async {
     await open(t);
     double zoom() => t.getSize(find.bySemanticsLabel('Clip Photo').first).width;

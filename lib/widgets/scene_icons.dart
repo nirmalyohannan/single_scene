@@ -114,6 +114,9 @@ abstract final class SceneIcons {
   /// snowflake
   static const freeze = IconData(0xe5aa, fontFamily: _lines);
 
+  /// images
+  static const gallery = IconData(0xe836, fontFamily: _lines);
+
   /// ear
   static const hearing = IconData(0xe70c, fontFamily: _lines);
 
@@ -158,6 +161,9 @@ abstract final class SceneIcons {
 
   /// microphone
   static const microphone = IconData(0xe326, fontFamily: _lines);
+
+  /// caret-right
+  static const moreInside = IconData(0xe13a, fontFamily: _lines);
 
   /// dots-three-vertical
   static const more = IconData(0xe208, fontFamily: _lines);

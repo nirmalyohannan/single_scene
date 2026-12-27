@@ -188,6 +188,60 @@ void main() {
       expect(clips(1).single.start, fps.toTicks(10));
     });
 
+    test('move can make room, close the gap and take a new track', () {
+      final first = add(length: 10);
+      final second = add(length: 20);
+      add(length: 30);
+      void move(String clip, Map<String, Object?> args) =>
+          run('clip_move', {'timelineId': timeline, 'clipId': clip, ...args});
+      run('transition_set', {
+        'timelineId': timeline,
+        'clipId': second,
+        'kind': 'dissolve',
+      });
+      move(second, {'startFrame': 5, 'newTrack': true, 'ripple': true});
+      expect(spans(), [(0, 10), (10, 40)]);
+      expect(clips(2).single.id, second);
+      expect(clips(2).single.start, fps.toTicks(5));
+      expect(clips(2).single.transition, isNull);
+      final main = editor.project.timelineById(timeline).tracks.first.id;
+      final back = {'startFrame': 10, 'trackId': main};
+      expect(() => move(second, back), fails('overlaps'));
+      move(second, {...back, 'insert': true});
+      expect(spans(), [(0, 10), (10, 30), (30, 60)]);
+      expect(clips(2), isEmpty);
+      expect(
+        () => move(first, {...back, 'newTrack': true}),
+        fails('track or ask'),
+      );
+    });
+
+    test('tracks change places above the main track', () {
+      List<String> ids() => [
+        for (final t in editor.project.timelineById(timeline).tracks) t.id,
+      ];
+      String track(String kind) => run('track_add', {
+        'timelineId': timeline,
+        'kind': kind,
+      }).createdIds.single;
+      final [main, sound] = ids();
+      final low = track('video');
+      final other = track('audio');
+      final high = track('video');
+      void move(String id, int index) => run('track_move', {
+        'timelineId': timeline,
+        'trackId': id,
+        'index': index,
+      });
+      move(high, 1);
+      expect(ids(), [main, sound, high, other, low]);
+      move(high, 9);
+      move(other, 0);
+      expect(ids(), [main, other, low, sound, high]);
+      expect(() => move(high, 0), fails('main track'));
+      expect(() => move(main, 1), fails('main track'));
+    });
+
     test('reorder closes gaps and keeps lengths', () {
       add(length: 10);
       add(length: 20);
@@ -281,6 +335,34 @@ void main() {
         edit('clip_reorder', {'clipId': main[2], 'index': 0});
         expect(sounds(), [(10, 15), (100, 105)]);
         expect(spans(), [(0, 90), (90, 120), (120, 180)]);
+      });
+
+      test('follow a clip that leaves or joins the main track', () {
+        edit('clip_move', {
+          'clipId': main[0],
+          'startFrame': 0,
+          'newTrack': true,
+          'ripple': true,
+        });
+        expect(spans(), [(0, 60), (60, 150)]);
+        expect(sounds(), [(0, 5), (70, 75)]);
+        editor.undo();
+        edit('clip_move', {
+          'clipId': main[0],
+          'startFrame': 200,
+          'newTrack': true,
+          'ripple': true,
+        });
+        // It was over the end, and still is.
+        expect(clips(2).single.start, fps.toTicks(170));
+      });
+
+      test('stay when the main track becomes empty', () {
+        for (final id in main) {
+          edit('clip_delete', {'clipId': id, 'ripple': true});
+        }
+        expect(spans(), isEmpty);
+        expect(sounds(), hasLength(2));
       });
 
       test('follow a speed change', () {

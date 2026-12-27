@@ -187,10 +187,7 @@ class AiSession extends ChangeNotifier {
 
   /// Whether a request can be sent now.
   bool get canSend =>
-      reachable &&
-      !busy &&
-      provider != null &&
-      provider!.problem == null;
+      reachable && !busy && provider != null && provider!.problem == null;
 
   /// The AI tool with the chosen model and effort, for the user.
   String describe(AiTool tool) {

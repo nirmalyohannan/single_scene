@@ -96,6 +96,44 @@ void main() {
     expect(spans(c.mainTrack), main);
   });
 
+  test('new clips go to the chosen track', () {
+    c.addTrack(TrackKind.video);
+    final layer = c.chosenTrack!;
+    c.addTrack(TrackKind.video);
+    c.chooseTrack(layer);
+    c.position.value = second;
+    c.addText('Hi');
+    expect(c.selected!.$1.id, layer.id, reason: 'not the top one');
+    // Another clip is chosen now, so the usual places are used again.
+    expect(c.chosenTrack, isNull);
+    c.copy();
+    c.chooseTrack(c.selected!.$1);
+    c.paste();
+    expect(c.selected!.$1.id, layer.id);
+    expect(spans(c.selected!.$1), [(1, 4), (4, 7)]);
+    c.chooseTrack(c.mainTrack);
+    expect(c.chosenTrack, isNull);
+    final placed = c.timeline.tracks.firstWhere((t) => t.id == layer.id);
+    expect(c.placeOf(placed), (1, 2));
+    c.moveTrack(placed, 1);
+    expect(c.placeOf(placed), (2, 2));
+  });
+
+  test('the only clip of the main track can go above it', () {
+    for (final clip in c.mainTrack.clips.skip(1)) {
+      c.edit('clip_delete', {'clipId': clip.id, 'ripple': true});
+    }
+    final clip = c.mainTrack.clips.single;
+    c.select(clip.id);
+    c.moveToOverlay();
+    expect(c.mainTrack.clips, isEmpty);
+    expect(c.selected!.$2.id, clip.id);
+    c.moveClip(c.selected!.$2, c.selected!.$1, c.mainTrack, 0);
+    expect(c.mainTrack.clips.single.id, clip.id);
+    c.undo();
+    expect(c.mainTrack.clips, isEmpty);
+  });
+
   test('drawing makes one clip, and can be left without one', () {
     final before = c.project;
     c.startDrawing();

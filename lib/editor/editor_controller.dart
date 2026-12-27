@@ -491,7 +491,68 @@ class EditorController extends ChangeNotifier {
 
   void select(String? clipId) {
     _selectedClipId = clipId;
+    _chosenTrackId = null;
     notifyListeners();
+  }
+
+  // Tracks
+
+  /// The track that new clips go to, instead of the usual one.
+  Track? get chosenTrack => timeline.tracks
+      .where((t) => t.id == _chosenTrackId && !t.locked)
+      .firstOrNull;
+  String? _chosenTrackId;
+
+  /// Chooses where new clips go. The same track again, or the main one, goes
+  /// back to the usual place.
+  void chooseTrack(Track track) {
+    final chosen = track.id == _chosenTrackId || ripples(track) || track.locked;
+    select(null);
+    _chosenTrackId = chosen ? null : track.id;
+    notifyListeners();
+  }
+
+  /// Adds an empty track, and new clips go there.
+  void addTrack(TrackKind kind) {
+    final id = edit('track_add', {'kind': kind.name})?.createdIds.single;
+    if (id == null) return;
+    select(null);
+    _chosenTrackId = id;
+    notifyListeners();
+  }
+
+  /// The places of [track] and of the last track of its kind. Video tracks
+  /// count from the main track upwards.
+  (int, int) placeOf(Track track) {
+    final same = [
+      for (final t in timeline.tracks)
+        if (t.kind == track.kind) t.id,
+    ];
+    return (same.indexOf(track.id), same.length - 1);
+  }
+
+  void moveTrack(Track track, int by) => edit('track_move', {
+    'trackId': track.id,
+    'index': placeOf(track).$1 + by,
+  });
+
+  /// Moves a clip to another track, or with no [to] to a new one. On the main
+  /// track it goes to the cut at [start].
+  void moveClip(Clip clip, Track from, Track? to, int start) =>
+      edit('clip_move', {
+        'clipId': clip.id,
+        'startFrame': timeline.frameRate.nearestFrame(start),
+        if (to == null) 'newTrack': true else 'trackId': to.id,
+        if (to != null && ripples(to)) 'insert': true,
+        if (ripples(from)) 'ripple': true,
+      });
+
+  /// The chosen layer above the main track, if there is one.
+  Track? get _chosenLayer {
+    final track = chosenTrack;
+    return track == null || track.kind != TrackKind.video || ripples(track)
+        ? null
+        : track;
   }
 
   // Text
@@ -557,7 +618,16 @@ class EditorController extends ChangeNotifier {
   void addColorLayer() => _addAbove('adjustment_add', {'startFrame': _frame});
 
   void _addAbove(String command, Map<String, Object?> args) {
-    if (edit(command, args)?.createdIds.first case final id?) select(id);
+    final start = timeline.frameRate.toTicks(_frame);
+    final layer = _chosenLayer;
+    final result = edit(command, {
+      if (layer != null &&
+          layer.isFree(start, start + 3 * ticksPerSecond) &&
+          commandSpecs[command]!.params.containsKey('trackId'))
+        'trackId': layer.id,
+      ...args,
+    });
+    if (result?.createdIds.first case final id?) select(id);
   }
 
   /// Gives every text on the timeline the style of [text], as one undo step.
@@ -1256,6 +1326,7 @@ class EditorController extends ChangeNotifier {
     _zooms[_timelineId] = zoom.value;
     _timelineId = id;
     _selectedClipId = null;
+    _chosenTrackId = null;
     this.position.value = (_positions[id] ?? 0).clamp(0, timeline.duration);
     zoom.value = _zooms[id] ?? zoom.value;
     unawaited(_engine.pause());
@@ -1506,19 +1577,22 @@ class EditorController extends ChangeNotifier {
     final group = randomId();
     final track = from.kind == TrackKind.audio
         ? _audioTrackFor(position.value, source.duration, group: group)
-        : source.isBuiltIn
-        ? topTrackWithRoom(
-            timeline,
-            position.value,
-            position.value + source.duration,
-          )
-        : mainTrack;
+        : _chosenLayer ??
+              (source.isBuiltIn
+                  ? topTrackWithRoom(
+                      timeline,
+                      position.value,
+                      position.value + source.duration,
+                    )
+                  : mainTrack);
     // At the closest cut on the main track, so no clip is split by surprise.
     final at = track == mainTrack
         ? snapTo(position.value, [
             0,
             for (final c in mainTrack.clips) c.end,
           ], timeline.duration + 1)
+        : track != null && track == _chosenLayer
+        ? nextFree(track.clips, position.value, source.duration)
         : position.value;
     final result = run([
       CommandCall('clip_copy', {
@@ -1541,36 +1615,11 @@ class EditorController extends ChangeNotifier {
   /// Moves the selected clip from the main track to a layer above it.
   void moveToOverlay() {
     final (track, clip) = selected!;
-    if (track.clips.length < 2) {
-      return _report('The main track needs at least one clip');
-    }
-    final group = randomId();
-    bool free(Track t) =>
-        !t.locked &&
-        t.clips.every((c) => c.end <= clip.start || c.start >= clip.end);
-    var target = timeline.tracks
-        .where((t) => t.kind == TrackKind.video && t.id != track.id)
-        .where(free)
-        .firstOrNull
-        ?.id;
-    target ??= _newLayer(group);
-    if (target == null) return;
-    final first = track.clips.firstWhere((c) => c.id != clip.id);
-    run([
-      CommandCall('clip_move', {
-        'timelineId': _timelineId,
-        'clipId': clip.id,
-        'startFrame': timeline.frameRate.nearestFrame(clip.start),
-        'trackId': target,
-      }),
-      // Closes the gap that the clip left.
-      CommandCall('clip_reorder', {
-        'timelineId': _timelineId,
-        'clipId': first.id,
-        'index': 0,
-        'linked': _linked,
-      }),
-    ], group: group);
+    final layer = timeline.tracks
+        .where((t) => t.kind == TrackKind.video && !ripples(t) && !t.locked)
+        .where((t) => t.isFree(clip.start, clip.end))
+        .firstOrNull;
+    moveClip(clip, track, layer, clip.start);
   }
 
   void moveTimeline(int by) => edit('timeline_reorder', {
@@ -1677,9 +1726,13 @@ class EditorController extends ChangeNotifier {
     return _addMedia(facts, path, file.name, position.value);
   }
 
-  /// A free audio track, made if there is none.
+  /// The chosen audio track or another free one, made if there is none.
   Track _audioTrackFor(int start, int length, {String? group}) {
-    final free = freeAudioTrack(timeline, start, start + length);
+    final chosen = chosenTrack;
+    final free =
+        chosen?.kind == TrackKind.audio && chosen!.isFree(start, start + length)
+        ? chosen
+        : freeAudioTrack(timeline, start, start + length);
     if (free != null) return free;
     final id = run([
       CommandCall('track_add', {'timelineId': _timelineId, 'kind': 'audio'}),
@@ -1687,7 +1740,8 @@ class EditorController extends ChangeNotifier {
     return timeline.tracks.firstWhere((t) => t.id == id);
   }
 
-  /// Sound goes to [at], pictures to the end of the main track.
+  /// Sound goes to [at], pictures to the end of the main track, or to [at] if
+  /// another layer is chosen.
   /// [part] is the wanted start and length of a sound, in ticks.
   bool _addMedia(
     MediaFacts facts,
@@ -1719,11 +1773,18 @@ class EditorController extends ChangeNotifier {
     // The file can be a little shorter than its web page says.
     final from = min(part?.$1 ?? 0, facts.duration - rate.toTicks(1));
     final length = min(part?.$2 ?? facts.duration, facts.duration - from);
-    final track = sound ? _audioTrackFor(at, length, group: group) : mainTrack;
+    final layer = _chosenLayer;
+    final track = sound
+        ? _audioTrackFor(at, length, group: group)
+        : layer ?? mainTrack;
+    final shown = facts.kind == MediaKind.image ? 3 * ticksPerSecond : length;
     return edit('clip_add', {
           'trackId': track.id,
           'mediaId': added.createdIds.single,
-          if (sound) 'startFrame': rate.floorFrame(at),
+          if (sound)
+            'startFrame': rate.floorFrame(at)
+          else if (layer != null)
+            'startFrame': rate.floorFrame(nextFree(layer.clips, at, shown)),
           if (part != null) ...{
             'sourceInFrame': rate.floorFrame(from),
             'durationFrames': max(1, rate.floorFrame(length)),

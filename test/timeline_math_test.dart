@@ -21,6 +21,30 @@ void main() {
     expect(dropIndex(clips, clips[2], 0), 2);
   });
 
+  test('a clip goes to the closest gap that is long enough', () {
+    Clip clip(int start, int length) =>
+        Clip(id: '$start', mediaId: 'm', start: start, duration: length);
+    final clips = [clip(10, 10), clip(25, 10), clip(60, 10)];
+    expect(nearestFree(clips, 40, 20), 40);
+    expect(nearestFree(clips, 45, 20), 40);
+    expect(nearestFree(clips, 58, 20), 70);
+    expect(nearestFree(clips, 21, 5), 20);
+    expect(nearestFree(clips, 12, 10), 0);
+    expect(nearestFree([], 7, 5), 7);
+    expect(nextFree(clips, 5, 10), 35);
+    expect(nextFree(clips, 41, 20), 70);
+    expect(nextFree(clips, 0, 10), 0);
+  });
+
+  test('finds the row at a height', () {
+    expect(
+      [
+        for (final y in [-5.0, 29.0, 31.0, 999.0]) rowAt([30, 60], y),
+      ],
+      [0, 0, 1, 1],
+    );
+  });
+
   test('trims stop at the media and at neighbours', () {
     const rate = FrameRate(30);
     final f = rate.ticksPerFrame;

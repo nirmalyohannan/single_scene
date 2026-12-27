@@ -503,9 +503,8 @@ class _AutoEditPageState extends State<AutoEditPage> {
   );
 }
 
-String _cost(double dollars) => dollars < 0.01
-    ? 'under \$0.01'
-    : 'about \$${dollars.toStringAsFixed(2)}';
+String _cost(double dollars) =>
+    dollars < 0.01 ? 'under \$0.01' : 'about \$${dollars.toStringAsFixed(2)}';
 
 class _Message extends StatelessWidget {
   const _Message({
