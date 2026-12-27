@@ -50,7 +50,7 @@ class Bridge {
   final String instance = newSecret();
 
   /// How long an AI tool call waits for a disconnected phone.
-  Duration phoneTimeout = const Duration(minutes: 2);
+  Duration phoneTimeout = const Duration(minutes: 10);
 
   /// By the phone's id.
   final _links = <String, _PhoneLink>{};

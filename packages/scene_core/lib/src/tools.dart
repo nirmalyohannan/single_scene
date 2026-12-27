@@ -19,6 +19,8 @@ class ToolHost {
     'lut_add',
     'font_add',
     'media_set_beats',
+    'finding_add',
+    'clip_use_media',
   };
 
   static final List<Map<String, Object?>> tools = [
@@ -170,6 +172,48 @@ class ToolHost {
       },
       required: ['timelineId', 'name', 'atFrame'],
     ),
+    _tool(
+      findObject,
+      'Find one thing in the picture of a clip and follow it through the whole '
+      'clip. Look at the frame with view_frames first, and give a point on the '
+      'thing. Returns an objectId for area_set and mask_set. Check a few '
+      'frames afterwards. Can take a while. Needs a model that the user '
+      'downloads once.',
+      {
+        'timelineId': {'type': 'string'},
+        'clipId': {'type': 'string'},
+        'atFrame': {
+          'type': 'integer',
+          'minimum': 0,
+          'description': 'Timeline frame where the thing is seen well',
+        },
+        'x': {
+          'type': 'number',
+          'minimum': 0,
+          'maximum': 1,
+          'description': 'From the left edge of that frame, 0 to 1',
+        },
+        'y': {
+          'type': 'number',
+          'minimum': 0,
+          'maximum': 1,
+          'description': 'From the top edge of that frame, 0 to 1',
+        },
+        'name': {'type': 'string', 'description': 'Such as Red car'},
+      },
+      required: ['timelineId', 'clipId', 'atFrame', 'x', 'y', 'name'],
+    ),
+    _tool(
+      findDepth,
+      'Find how near everything in a clip is, and blur what is not in focus. '
+      'Afterwards change focusBlur and focusAt with clip_set or keyframe_set. '
+      'Can take a while. Needs a model that the user downloads once.',
+      {
+        'timelineId': {'type': 'string'},
+        'clipId': {'type': 'string'},
+      },
+      required: ['timelineId', 'clipId'],
+    ),
     _tool('undo_my_edits', 'Undo the edits made since the last prompt', {}),
   ];
 
@@ -180,6 +224,8 @@ class ToolHost {
   static const openAttachment = 'open_attachment';
   static const attachmentToProject = 'attachment_to_project';
   static const addSoundEffect = 'sound_effect_add';
+  static const findObject = 'object_find';
+  static const findDepth = 'find_depth';
   static const soundEffects = [
     'whoosh', 'swish', 'pop', 'click', 'ding', 'success', //
     'wrong', 'boom', 'riser', 'shutter', 'typing', 'heartbeat',
@@ -309,6 +355,22 @@ class ToolHost {
     );
   }
 
+  /// Reads which clip [findObject] and [findDepth] should look at.
+  (Timeline, Track, Clip) clipToSearch(Map<String, Object?> args) {
+    final timeline = _timeline(args['timelineId']);
+    _checkEditable(timeline.id);
+    for (final track in timeline.tracks) {
+      for (final clip in track.clips) {
+        if (clip.id != args['clipId']) continue;
+        if (track.kind != TrackKind.video || clip.isBuiltIn) {
+          throw const EditException('Only videos and photos can be searched');
+        }
+        return (timeline, track, clip);
+      }
+    }
+    throw EditException('No clip "${args['clipId']}" in this timeline');
+  }
+
   void _checkEditable(Object? timelineId) {
     if (!readOnlyTimelines.contains(timelineId)) return;
     throw EditException(
@@ -420,6 +482,18 @@ class ToolHost {
             if (m.log != null) 'log': m.log!.name,
           },
       ],
+      if (p.findings.isNotEmpty)
+        'findings': [
+          for (final f in p.findings)
+            {
+              'id': f.id,
+              'kind': f.kind.name,
+              'mediaId': f.mediaId,
+              'name': f.name,
+              'fromSeconds': f.from / ticksPerSecond,
+              'toSeconds': f.to / ticksPerSecond,
+            },
+        ],
       'timelines': [for (final t in p.timelines) _describeTimeline(p, t)],
     };
   }
@@ -510,17 +584,20 @@ class ToolHost {
                   if (c.mask case final mask?)
                     'mask': {
                       'shape': mask.shape.name,
+                      'objectId': ?mask.objectId,
                       'inverted': mask.inverted,
                     },
                   if (c.key != null) 'key': c.key!.toJson(),
                   if (c.onlyPeople) 'onlyPeople': true,
                   if (c.smooth) 'smooth': true,
+                  'depthId': ?c.depthId,
                   if (c.areas.isNotEmpty)
                     'areas': [
                       for (final x in c.areas)
                         {
                           'id': x.id,
                           'shape': x.mask.shape.name,
+                          'objectId': ?x.mask.objectId,
                           if (x.mask.inverted) 'inverted': true,
                           ...values(c, x.props),
                           'grade': x.grade.toJson(),

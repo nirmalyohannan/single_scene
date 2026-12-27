@@ -191,6 +191,9 @@ class VideoReader(private val path: String) : Picture, AutoCloseable {
         return timeUs
     }
 
+    /** The time of the current frame. */
+    val shownUs get() = current?.timeUs ?: 0
+
     /** Whether it has more levels than 8 bits can hold. */
     val isHdr get() = footage != Footage.SDR
 

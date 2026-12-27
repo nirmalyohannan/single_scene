@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'animation.dart';
 import 'area.dart';
 import 'drawing.dart';
@@ -166,6 +168,7 @@ class Clip {
     this.key,
     this.onlyPeople = false,
     this.smooth = false,
+    this.depthId,
     this.areas = const [],
   });
 
@@ -221,6 +224,9 @@ class Clip {
 
   /// Whether slow motion makes pictures between those of the footage.
   final bool smooth;
+
+  /// The Finding that tells how near everything is, for a blurred background.
+  final String? depthId;
 
   /// Parts with colours and effects of their own. Later ones are on top.
   final List<Area> areas;
@@ -306,6 +312,7 @@ class Clip {
 
   Clip copyWith({
     String? id,
+    String? mediaId,
     int? start,
     int? duration,
     int? sourceIn,
@@ -329,10 +336,11 @@ class Clip {
     ChromaKey? Function()? key,
     bool? onlyPeople,
     bool? smooth,
+    String? Function()? depthId,
     List<Area>? areas,
   }) => Clip(
     id: id ?? this.id,
-    mediaId: mediaId,
+    mediaId: mediaId ?? this.mediaId,
     start: start ?? this.start,
     duration: duration ?? this.duration,
     sourceIn: sourceIn ?? this.sourceIn,
@@ -356,6 +364,7 @@ class Clip {
     key: key == null ? this.key : key(),
     onlyPeople: onlyPeople ?? this.onlyPeople,
     smooth: smooth ?? this.smooth,
+    depthId: depthId == null ? this.depthId : depthId(),
     areas: areas ?? this.areas,
   );
 
@@ -393,6 +402,7 @@ class Clip {
     if (key != null) 'key': key!.toJson(),
     if (onlyPeople) 'onlyPeople': true,
     if (smooth) 'smooth': true,
+    'depthId': ?depthId,
     if (areas.isNotEmpty) 'areas': [for (final a in areas) a.toJson()],
   };
 
@@ -440,6 +450,7 @@ class Clip {
       mask: j['mask'] == null ? null : Mask.fromJson(j['mask'] as List),
       onlyPeople: j['onlyPeople'] as bool? ?? false,
       smooth: j['smooth'] as bool? ?? false,
+      depthId: j['depthId'] as String?,
       areas: _list(j['areas'] ?? const [], Area.fromJson),
       key: j['key'] == null
           ? null
@@ -671,6 +682,75 @@ class ResourceItem {
   );
 }
 
+enum FindingKind {
+  /// Where a thing is in each frame.
+  object,
+
+  /// How near everything is in each frame.
+  depth,
+}
+
+/// What a model on the phone found in the pictures of a file. Only the part of
+/// the file from [from] to [to] was looked at.
+class Finding {
+  const Finding({
+    required this.id,
+    required this.kind,
+    required this.mediaId,
+    required this.name,
+    required this.path,
+    required this.from,
+    required this.to,
+    this.offset = 0,
+  });
+  final String id;
+  final FindingKind kind;
+  final String mediaId;
+  final String name;
+  final String path;
+
+  /// Times of the media, in ticks.
+  final int from;
+  final int to;
+
+  /// Added to a time of the media to get the time in the file at [path], which
+  /// may have been made for another version of the footage.
+  final int offset;
+
+  /// Whether it covers all that [clip] shows of [media], but for a frame.
+  bool covers(Clip clip, MediaItem media) {
+    if (media.kind == MediaKind.image) return true;
+    const near = ticksPerSecond ~/ 10;
+    final (a, b) = (
+      clip.mediaAt(clip.start, media),
+      clip.mediaAt(clip.end, media),
+    );
+    return min(a, b) >= from - near && max(a, b) <= to + near;
+  }
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'kind': kind.name,
+    'mediaId': mediaId,
+    'name': name,
+    'path': path,
+    'from': from,
+    'to': to,
+    if (offset != 0) 'offset': offset,
+  };
+
+  factory Finding.fromJson(Map<String, Object?> j) => Finding(
+    id: j['id'] as String,
+    kind: FindingKind.values.byName(j['kind'] as String),
+    mediaId: j['mediaId'] as String,
+    name: j['name'] as String,
+    path: j['path'] as String,
+    from: j['from'] as int,
+    to: j['to'] as int,
+    offset: j['offset'] as int? ?? 0,
+  );
+}
+
 class Project {
   Project({
     required this.id,
@@ -678,10 +758,12 @@ class Project {
     List<MediaItem> media = const [],
     List<ResourceItem> luts = const [],
     List<ResourceItem> fonts = const [],
+    List<Finding> findings = const [],
     required List<Timeline> timelines,
   }) : media = List.unmodifiable(media),
        luts = List.unmodifiable(luts),
        fonts = List.unmodifiable(fonts),
+       findings = List.unmodifiable(findings),
        timelines = List.unmodifiable(timelines);
 
   static const schemaVersion = 1;
@@ -691,6 +773,7 @@ class Project {
   final List<MediaItem> media;
   final List<ResourceItem> luts;
   final List<ResourceItem> fonts;
+  final List<Finding> findings;
   final List<Timeline> timelines;
 
   MediaItem mediaById(String id) =>
@@ -723,6 +806,7 @@ class Project {
     List<MediaItem>? media,
     List<ResourceItem>? luts,
     List<ResourceItem>? fonts,
+    List<Finding>? findings,
     List<Timeline>? timelines,
   }) => Project(
     id: id,
@@ -730,6 +814,7 @@ class Project {
     media: media ?? this.media,
     luts: luts ?? this.luts,
     fonts: fonts ?? this.fonts,
+    findings: findings ?? this.findings,
     timelines: timelines ?? this.timelines,
   );
 
@@ -740,6 +825,7 @@ class Project {
     'media': [for (final m in media) m.toJson()],
     if (luts.isNotEmpty) 'luts': [for (final l in luts) l.toJson()],
     if (fonts.isNotEmpty) 'fonts': [for (final f in fonts) f.toJson()],
+    if (findings.isNotEmpty) 'findings': [for (final f in findings) f.toJson()],
     'timelines': [for (final t in timelines) t.toJson()],
   };
 
@@ -755,6 +841,7 @@ class Project {
       media: _list(j['media'], MediaItem.fromJson),
       luts: _list(j['luts'] ?? const [], ResourceItem.fromJson),
       fonts: _list(j['fonts'] ?? const [], ResourceItem.fromJson),
+      findings: _list(j['findings'] ?? const [], Finding.fromJson),
       timelines: _list(j['timelines'], Timeline.fromJson),
     )..validate();
   }
@@ -776,6 +863,12 @@ class Project {
     }
     for (final l in [...luts, ...fonts]) {
       unique(l.id);
+    }
+    for (final f in findings) {
+      unique(f.id);
+      if (!media.any((m) => m.id == f.mediaId)) {
+        throw EditException('No media with id "${f.mediaId}"');
+      }
     }
     for (final timeline in timelines) {
       unique(timeline.id);
@@ -806,6 +899,22 @@ class Project {
             final lut = grade.lut?.lutId;
             if (lut != null && !luts.any((l) => l.id == lut)) {
               throw EditException('No LUT with id "$lut"');
+            }
+          }
+          for (final (kind, id) in [
+            (FindingKind.depth, clip.depthId),
+            (FindingKind.object, clip.mask?.objectId),
+            for (final a in clip.areas) (FindingKind.object, a.mask.objectId),
+          ]) {
+            if (id == null) continue;
+            final found = findings.where((f) => f.id == id).firstOrNull;
+            if (found == null || found.kind != kind) {
+              throw EditException('No ${kind.name} with id "$id"');
+            }
+            if (found.mediaId != clip.mediaId) {
+              throw EditException(
+                'The ${kind.name} "${found.name}" is in other footage',
+              );
             }
           }
           final font = clip.text?.fontId;
@@ -905,6 +1014,13 @@ class Project {
     if (clip.mask?.problem case final problem?) fail(problem);
     if (clip.mask?.shape == MaskShape.people) {
       fail('shows only its people in another way');
+    }
+    if (clip.onlyPeople && clip.mask?.shape == MaskShape.object) {
+      fail('can show only its people or only an object, not both');
+    }
+    if (track.kind != TrackKind.video &&
+        (clip.depthId != null || clip.mask?.shape == MaskShape.object)) {
+      fail('has no picture');
     }
     if (clip.areas.isNotEmpty) {
       if (media.kind == MediaKind.adjustment) {

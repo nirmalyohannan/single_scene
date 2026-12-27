@@ -8,6 +8,7 @@ import '../grading/scopes.dart';
 import '../widgets/choice_row.dart';
 import '../widgets/scene_icons.dart';
 import 'editor_controller.dart';
+import 'object_picker.dart';
 import 'placement.dart';
 import 'proxies.dart';
 
@@ -100,7 +101,12 @@ class _PreviewViewState extends State<PreviewView> {
     final clip = _target;
     if (clip == null) return;
     final point = _placement(clip)?.inside(d.localPosition, view);
-    if (point != null) _c.pickKeyColor(point);
+    if (point == null) return;
+    unawaited(switch (_c.touch.value) {
+      PreviewTouch.object => _c.objects.touch(point),
+      PreviewTouch.focus => _c.focusOn(point),
+      _ => _c.pickKeyColor(point),
+    });
   }
 
   void _start(ScaleStartDetails d) {
@@ -120,7 +126,13 @@ class _PreviewViewState extends State<PreviewView> {
     final clip = _target;
     if (clip == null) return;
     final moved = d.localFocalPoint - _fromPoint;
-    if (_c.touch.value == PreviewTouch.maskDraw) return;
+    if (const {
+      PreviewTouch.maskDraw,
+      PreviewTouch.object,
+      PreviewTouch.focus,
+    }.contains(_c.touch.value)) {
+      return;
+    }
     if (_movesMask(clip)) return _updateMask(clip, d, moved, view, group);
     final degrees = _from[ClipProp.rotation]! + d.rotation * 180 / pi;
     final quarter = (degrees / 90).round() * 90.0;
@@ -147,7 +159,7 @@ class _PreviewViewState extends State<PreviewView> {
     final picture = _placement(clip);
     final area = _c.area;
     if (picture == null || _c.choosingArea && area == null) return;
-    if (area?.mask.shape == MaskShape.people) return;
+    if (_c.edited?.mask?.shape.isFound ?? false) return;
     final by = picture.turnBack(moved);
     double at(ClipProp p, double value) => value.clamp(p.min, p.max);
     final degrees = _from[ClipProp.maskRotation]! + d.rotation * 180 / pi;
@@ -224,7 +236,11 @@ class _PreviewViewState extends State<PreviewView> {
               : LayoutBuilder(
                   builder: (context, box) => GestureDetector(
                     onTapUp: (d) {
-                      if (_c.touch.value == PreviewTouch.keyColor) {
+                      if (const {
+                        PreviewTouch.keyColor,
+                        PreviewTouch.object,
+                        PreviewTouch.focus,
+                      }.contains(_c.touch.value)) {
                         _pick(d, box.biggest);
                       } else if (_c.touch.value == PreviewTouch.rangeColor) {
                         unawaited(
@@ -308,6 +324,16 @@ class _PreviewViewState extends State<PreviewView> {
                             if (placed == null) return const SizedBox.shrink();
                             if (_c.touch.value == PreviewTouch.maskDraw) {
                               return _maskPad(clip, placed, box.biggest);
+                            }
+                            if (_c.touch.value == PreviewTouch.object) {
+                              return CustomPaint(
+                                painter: ObjectPainter(
+                                  _c.objects,
+                                  clip,
+                                  _c.position.value,
+                                  placed,
+                                ),
+                              );
                             }
                             if (_c.choosingArea &&
                                 (_c.area == null ||

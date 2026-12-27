@@ -16,6 +16,7 @@ import 'package:single_scene/data/project_store.dart';
 import 'package:single_scene/editor/editor_controller.dart';
 import 'package:single_scene/editor/sounds_sheet.dart' show soundEffects;
 import 'package:single_scene/engine/media_engine.dart';
+import 'package:single_scene/smart/smart_models.dart';
 
 typedef Tool = Future<Map<String, Object?>> Function(String name, Map args);
 
@@ -415,6 +416,79 @@ void main() {
     expect(File(path).existsSync(), isFalse);
     await until(() => fake.forgotten.isNotEmpty);
     expect(fake.forgotten, ['fake1']);
+  });
+
+  test('the AI can select an object and blur behind it', () async {
+    SmartModels.forget();
+    addTearDown(SmartModels.forget);
+    final engine = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('single_scene/engine'), (
+          call,
+        ) async {
+          engine.add(call);
+          return call.method == 'canRunModels' ? true : null;
+        });
+    await c.models.check();
+    final media = c
+        .run([
+          const CommandCall('media_add', {
+            'kind': 'video',
+            'path': '/v',
+            'name': 'v',
+            'durationTicks': 4 * ticksPerSecond,
+            'width': 1920,
+            'height': 1080,
+          }),
+        ])!
+        .createdIds
+        .single;
+    c.edit('clip_add', {'trackId': c.mainTrack.id, 'mediaId': media});
+    final results = <Map<String, Object?>>[];
+    fake.answer = (_, tool) async {
+      // It edits a copy, whose clips have other ids.
+      final clip = c.mainTrack.clips.last.id;
+      Future<void> run(String name, [Map<String, Object?> more = const {}]) =>
+          tool(name, {
+            'timelineId': c.timeline.id,
+            'clipId': clip,
+            ...more,
+          }).then(results.add);
+      final at = {
+        'atFrame':
+            c.timeline.frameRate.floorFrame(c.mainTrack.clips.last.start) + 30,
+        'x': 0.5,
+        'y': 0.5,
+        'name': 'Red car',
+      };
+      await run('object_find', at);
+      for (final m in SmartModel.values) {
+        Directory(c.models.path(m)).createSync(recursive: true);
+      }
+      await run('object_find', {...at, 'atFrame': 100000});
+      await run('object_find', at);
+      await run('find_depth');
+      return 'Done';
+    };
+    addTearDown(() => c.models.folder.deleteSync(recursive: true));
+    await ask('Select the car');
+    expect(results.map((r) => r['isError'] ?? false), reason: '$results', [
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect('${results.first}', contains('Smart tools'));
+    final followed =
+        engine.singleWhere((c) => c.method == 'followObject').arguments as Map;
+    expect(followed['touches'], [0.5, 0.5, 1]);
+    expect(followed['atUs'], 1000000);
+    final [object, depth] = c.project.findings;
+    expect(object.name, 'Red car');
+    expect('${results[2]}', contains(object.id));
+    final edited = c.mainTrack.clips.last;
+    expect(edited.depthId, depth.id);
+    expect(edited.valueAt(ClipProp.focusBlur, edited.start), 0.5);
   });
 
   test('the AI can place sound effects', () async {

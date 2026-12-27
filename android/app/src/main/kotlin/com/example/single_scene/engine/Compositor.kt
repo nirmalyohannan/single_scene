@@ -25,20 +25,24 @@ data class LayerLook(
     val grade: Grade? = null,
     val mask: Mask? = null,
     val key: ChromaKey? = null,
-    /** Only the people that it found are drawn. */
+    /** Only the people or the object that it found are drawn. */
     val people: PersonMask? = null,
     /** Replaces what the picture says about its colours. */
     val footage: Footage? = null,
     val effects: Effects? = null,
     val areas: List<AreaLook> = emptyList(),
+    val focus: Focus? = null,
 )
+
+/** What a lens leaves sharp. [near] tells how near everything is, and 1 [at] the nearest. */
+class Focus(val near: PersonMask, val at: Float, val blur: Float)
 
 /** What changes in one part of a layer, on top of the changes of the whole layer. */
 data class AreaLook(
     val mask: Mask,
     val grade: Grade? = null,
     val effects: Effects? = null,
-    /** Set if the part is where people are, whatever the place of [mask]. */
+    /** Set if the part is where people or an object are, whatever the place of [mask]. */
     val people: PersonMask? = null,
 )
 
@@ -63,6 +67,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
 
     /** One layer alone, before it goes on the frame. */
     private val alone = lazy { Surface(width, height) }
+    private val lens = lazy { Lens(width, height, vertices[0]) }
     private val effectPass = lazy { EffectPass(width, height, vertices[0]) }
     private val luts = LinkedHashMap<String, LoadedLut>()
 
@@ -126,11 +131,25 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         val effects = look.effects
         val moved = effects?.move(look, width.toFloat() / height) ?: look
         val changes = effects?.changesPicture == true
-        if (!changes && look.areas.isEmpty()) return paint(picture, moved)
-        val layer = alone.value
+        if (!changes && look.areas.isEmpty() && look.focus == null) return paint(picture, moved)
+        var layer = alone.value
         layer.clear()
         GLES30.glDisable(GLES30.GL_BLEND)
         paint(picture, moved.copy(opacity = 1f, blend = "normal", from = 0f))
+        look.focus?.let { focus ->
+            val glass = lens.value
+            glass.near.clear()
+            GLES30.glDisable(GLES30.GL_BLEND)
+            paint(
+                picture,
+                moved.copy(
+                    opacity = 1f, blend = "normal", from = 0f, gain = 1f, key = null, grade = null, mask = null,
+                    people = focus.near,
+                ),
+                isDepth = true,
+            )
+            layer = glass.run(layer, focus)
+        }
         for (area in look.areas) paintArea(layer, picture, moved, area)
         val result = if (changes) effectPass.value.run(layer, effects!!) else layer
         useFrame()
@@ -191,7 +210,9 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
      * Draws a picture. With [over], what was there before and the same with other effects,
      * it only tells which part of the first changes to the graded second.
      */
-    private fun paint(picture: Picture, look: LayerLook, over: Pair<Surface, Surface>? = null) {
+    private fun paint(
+        picture: Picture, look: LayerLook, over: Pair<Surface, Surface>? = null, isDepth: Boolean = false,
+    ) {
         // The colours are already multiplied by opacity. The frame stays solid.
         val (from, to) = when (look.blend) {
             "normal" -> GLES30.GL_ONE to GLES30.GL_ONE_MINUS_SRC_ALPHA
@@ -242,8 +263,9 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glActiveTexture(GLES30.GL_TEXTURE7)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, look.people?.texture?.get(0) ?: 0)
         GLES30.glUniform1i(at("uPeople"), 7)
-        GLES30.glUniform1i(at("uOnlyPeople"), if (look.people == null) 0 else 1)
-        val inverted = look.people != null && look.mask?.shape?.let { it.name == MaskShape.PEOPLE && it.inverted } == true
+        GLES30.glUniform1i(at("uOnlyPeople"), if (look.people == null || isDepth) 0 else 1)
+        GLES30.glUniform1i(at("uShowNear"), if (isDepth) 1 else 0)
+        val inverted = look.people != null && look.mask?.shape?.let { it.isFound && it.inverted } == true
         GLES30.glUniform1i(at("uNoPeople"), if (inverted) 1 else 0)
         GLES30.glUniform1i(at("uIsArea"), if (over == null) 0 else 1)
         GLES30.glUniform2f(at("uFrame"), 1f / width, 1f / height)
@@ -280,7 +302,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
 
     /** Lengths are parts of the frame's height, so turning does not skew them. */
     private fun setMask(look: LayerLook, at: (String) -> Int) {
-        val mask = look.mask?.takeIf { it.shape.name != MaskShape.PEOPLE }
+        val mask = look.mask?.takeIf { !it.shape.isFound }
         GLES30.glUniform1i(
             at("uMask"), if (mask == null) 0 else 1 + MASKS.indexOf(mask.shape.name).also { check(it >= 0) },
         )
@@ -494,6 +516,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         if (alone.isInitialized()) alone.value.close()
         converter.close()
         if (effectPass.isInitialized()) effectPass.value.close()
+        if (lens.isInitialized()) lens.value.close()
         for (field in fields.values) GLES30.glDeleteTextures(1, intArrayOf(field.first), 0)
         for (lut in luts.values) GLES30.glDeleteTextures(1, intArrayOf(lut.texture), 0)
         GLES30.glDeleteBuffers(1, quad, 0)
@@ -590,6 +613,7 @@ uniform float uMaskGrown;
 uniform bool uOnlyPeople;
 uniform sampler2D uPeople;
 uniform bool uNoPeople;
+uniform bool uShowNear;
 uniform bool uIsArea;
 uniform sampler2D uBefore;
 uniform sampler2D uAfter;
@@ -795,9 +819,9 @@ float masked() {
   return uMaskEdge.z > 0.5 ? 1.0 - part : part;
 }
 
-// How likely a pixel belongs to a person. The answer is much smaller than the
+// How likely a pixel belongs to a person, or how near it is. The answer is much smaller than the
 // picture, so of the answers nearby those for a similar colour count most.
-float person(vec3 c) {
+float found(vec3 c) {
   vec2 at = vUpright * vec2(textureSize(uPeople, 0)) - 0.5;
   ivec2 last = textureSize(uPeople, 0) - 1;
   ivec2 first = ivec2(floor(at));
@@ -814,7 +838,7 @@ float person(vec3 c) {
       total += w;
     }
   }
-  return smoothstep(0.2, 0.8, sum / total);
+  return sum / total;
 }
 
 // A colour without its brightness: blue and red differences.
@@ -864,8 +888,12 @@ void main() {
   vec2 inside = min(vCorner, 1.0 - vCorner) / fwidth(vCorner) + 0.5;
   float cover = clamp(min(inside.x, inside.y), 0.0, 1.0) * uOpacity;
   if (uMask > 0) cover *= masked();
+  if (uShowNear) {
+    color = sum.a > 0.0 ? vec4(found(sum.rgb / sum.a)) : vec4(0.0);
+    return;
+  }
   if (uOnlyPeople && sum.a > 0.0) {
-    float part = person(sum.rgb / sum.a);
+    float part = smoothstep(0.2, 0.8, found(sum.rgb / sum.a));
     cover *= uNoPeople ? 1.0 - part : part;
   }
   if (uIsArea) {

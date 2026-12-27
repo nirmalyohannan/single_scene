@@ -36,7 +36,14 @@ class ExportService : Service() {
         } else {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         }
-        startForeground(ID, notification(this, 0), type)
+        try {
+            startForeground(ID, notification(this, 0), type)
+        } catch (_: IllegalStateException) {
+            // Not with the app in the background. Then the AI's own service,
+            // which asked for the work, keeps the app running.
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (wakeLock == null) {
             wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SingleScene:export")

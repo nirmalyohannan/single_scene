@@ -117,6 +117,7 @@ class BackupStore {
       for (final m in project.media) m.path,
       for (final l in project.luts) l.path,
       for (final f in project.fonts) f.path,
+      for (final f in project.findings) f.path,
     ]);
     for (final m in project.media) {
       final name = m.path.split('/').last;

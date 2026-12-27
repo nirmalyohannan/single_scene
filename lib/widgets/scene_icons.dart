@@ -231,6 +231,18 @@ abstract final class SceneIcons {
   /// magnifying-glass
   static const search = IconData(0xe30c, fontFamily: _lines);
 
+  /// download-simple
+  static const download = IconData(0xe20c, fontFamily: _lines);
+
+  /// aperture
+  static const focus = IconData(0xe00a, fontFamily: _lines);
+
+  /// hand-tap
+  static const touch = IconData(0xec90, fontFamily: _lines);
+
+  /// eraser
+  static const erase = IconData(0xe21e, fontFamily: _lines);
+
   /// selection
   static const selection = IconData(0xe69a, fontFamily: _lines);
 

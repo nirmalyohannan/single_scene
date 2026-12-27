@@ -7,6 +7,7 @@ import '../widgets/choice_row.dart';
 import '../widgets/scene_icons.dart';
 import '../widgets/setting_slider.dart';
 import 'editor_controller.dart';
+import 'depth_tools.dart';
 import 'mask_controls.dart';
 import 'speed_sheet.dart';
 import 'timeline_math.dart';
@@ -19,6 +20,7 @@ class ClipPanel extends StatefulWidget {
   /// What to show first.
   final String tab;
   static const maskTab = 'Mask';
+  static const blurTab = 'Background blur';
 
   @override
   State<ClipPanel> createState() => _ClipPanelState();
@@ -50,6 +52,7 @@ class _ClipPanelState extends State<ClipPanel> {
     _c.useTouch(this, switch (tab) {
       _maskTab => PreviewTouch.mask,
       _keyTab => PreviewTouch.keyColor,
+      ClipPanel.blurTab => PreviewTouch.focus,
       _ => PreviewTouch.clip,
     });
   }
@@ -303,6 +306,8 @@ class _ClipPanelState extends State<ClipPanel> {
           ],
         if (picture) 'Effects': _effects(clip),
         if (picture) _maskTab: _mask(clip),
+        if (canBlurBehind(_c, track, clip))
+          ClipPanel.blurTab: [DepthTools(controller: _c)],
         if (picture && media.kind.isFile) _keyTab: _key(clip),
       };
       final tab = tabs.containsKey(_tab) ? _tab : tabs.keys.first;

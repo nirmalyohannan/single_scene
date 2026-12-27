@@ -109,6 +109,11 @@
 | Live preview | `android/app/src/main/kotlin/com/example/single_scene/engine/PreviewPlayer.kt` | `PreviewPlayer` |
 | Sound | `android/app/src/main/kotlin/com/example/single_scene/engine/AudioMixer.kt` | `AudioMixer` |
 | Export | `android/app/src/main/kotlin/com/example/single_scene/engine/Exporter.kt` | `Exporter` |
+| Models on the graphics chip | `android/app/src/main/kotlin/com/example/single_scene/engine/GpuModel.kt` | `GpuModel` |
+| Selecting and following an object | `android/app/src/main/kotlin/com/example/single_scene/engine/ObjectFinder.kt`, `lib/editor/object_picker.dart` | `ObjectFinder`, `ObjectPicker` |
+| Depth, and files of what was found | `android/app/src/main/kotlin/com/example/single_scene/engine/Finding.kt` | `DepthFinder`, `FindingReader` |
+| Blur by depth | `android/app/src/main/kotlin/com/example/single_scene/engine/Lens.kt`, `lib/editor/depth_tools.dart` | `Lens`, `DepthTools` |
+| Downloading models | `lib/smart/smart_models.dart` | `SmartModels` |
 | Media facts | `android/app/src/main/kotlin/com/example/single_scene/engine/MediaProbe.kt` | `probeMedia()` |
 | Dependencies | `pubspec.yaml` | |
 | Lint rules | `analysis_options.yaml` | |

@@ -104,6 +104,8 @@ class ProjectStore {
       for (final path in [
         for (final item in source.media) item.path,
         for (final item in [...source.luts, ...source.fonts]) item.path,
+        // Copies of a clip's footage share what was found in it.
+        ...{for (final item in source.findings) item.path},
       ]) {
         final target = '${media.path}/${path.split('/').last}';
         await File(path).copy(target);
@@ -116,6 +118,7 @@ class ProjectStore {
         ...json['media']! as List,
         ...(json['luts'] ?? const []) as List,
         ...(json['fonts'] ?? const []) as List,
+        ...(json['findings'] ?? const []) as List,
       ].cast<Map<String, Object?>>()) {
         item['path'] = paths[item['path']];
       }
@@ -125,6 +128,9 @@ class ProjectStore {
       rethrow;
     }
   }
+
+  /// Downloaded models belong to all projects, and are not part of backups.
+  Directory get modelsFolder => Directory('${root.parent.path}/models');
 
   // Projects are folders, so a file next to them is never taken for one.
   File get looksFile => File('${root.path}/looks.json');
@@ -184,6 +190,13 @@ class ProjectStore {
   }
 
   Future<void> delete(String id) => folder(id).delete(recursive: true);
+
+  /// A path for a new file of the project, where nothing is yet.
+  Future<String> newFile(String projectId, String ending) async {
+    final media = Directory('${folder(projectId).path}/media');
+    await media.create(recursive: true);
+    return '${media.path}/${randomId()}$ending';
+  }
 
   /// Copies picked media into the project without changing it, because the
   /// picker's own file is temporary.

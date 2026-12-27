@@ -15,6 +15,7 @@ import '../widgets/working_border.dart';
 import 'area_panel.dart';
 import 'clip_panel.dart';
 import 'cut_out_sheet.dart';
+import 'depth_tools.dart';
 import 'draw_panel.dart';
 import '../audio/audio_source.dart';
 import '../audio/find_sound_page.dart';
@@ -208,6 +209,11 @@ class _EditorPageState extends State<EditorPage>
                     key: const ValueKey(_Panel.mask),
                     controller: _c,
                     tab: ClipPanel.maskTab,
+                  ),
+                  _Panel.blur => ClipPanel(
+                    key: const ValueKey(_Panel.blur),
+                    controller: _c,
+                    tab: ClipPanel.blurTab,
                   ),
                   _Panel.area => AreaPanel(controller: _c),
                   _Panel.grade => GradePanel(controller: _c),
@@ -573,7 +579,7 @@ class _Transport extends StatelessWidget {
 }
 
 /// What is shown in place of the timeline.
-enum _Panel { adjust, mask, area, grade, text }
+enum _Panel { adjust, mask, blur, area, grade, text }
 
 class _Tools extends StatelessWidget {
   const _Tools({
@@ -749,6 +755,8 @@ class _Tools extends StatelessWidget {
           ),
         if (panel != _Panel.mask && track.kind == TrackKind.video)
           ToolItem(SceneIcons.mask, 'Mask', () => onPanel(_Panel.mask)),
+        if (panel != _Panel.blur && canBlurBehind(c, track, clip))
+          ToolItem(SceneIcons.focus, 'Blur behind', () => onPanel(_Panel.blur)),
         if (!clip.isBuiltIn && track.kind == TrackKind.video)
           ToolItem(
             SceneIcons.people,

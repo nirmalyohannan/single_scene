@@ -14,6 +14,14 @@ enum ClipProp {
   maskRound(0, 0, 1, 'Corners of a rectangle mask. 1 is fully round'),
   maskFeather(0, 0, 1, "Soft edge of the mask. 1 is the clip's shorter side"),
   drawn(1, 0, 1, 'How much of a drawing is there, in the order it was drawn'),
+  focusBlur(
+    0,
+    0,
+    1,
+    'Blurs what is nearer or further than focusAt, like a large lens. Needs '
+    'the depth of the clip',
+  ),
+  focusAt(1, 0, 1, 'What is sharp: 1 is the nearest thing, 0 the furthest'),
   fxBlur(0, 0, 1, 'Effect: out of focus'),
   fxGlow(0, 0, 1, 'Effect: light parts shine'),
   fxPixels(0, 0, 1, 'Effect: large pixels'),

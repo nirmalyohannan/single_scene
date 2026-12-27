@@ -11,16 +11,28 @@ data class MaskShape(
     val inverted: Boolean = false,
     /** The corners of a free one: x, y, x, y… in parts of the picture's shorter side, from its own middle. */
     val points: List<Float> = emptyList(),
+    /** The file that tells where an object is, and what to add to a time of the video to find it there. */
+    val followed: FoundFile? = null,
 ) {
+    /** Whether it is where something is in the picture, instead of having a place of its own. */
+    val isFound get() = name == PEOPLE || followed != null
+
     companion object {
         const val PEOPLE = "people"
 
         fun from(list: List<*>?) = list?.let {
             MaskShape(
                 it[0] as String, it[1] as Boolean,
-                (it.getOrNull(2) as List<*>?)?.map { v -> (v as Number).toFloat() } ?: emptyList(),
+                (it.getOrNull(2) as? List<*>)?.map { v -> (v as Number).toFloat() } ?: emptyList(),
+                FoundFile.from(it.getOrNull(2) as? Map<*, *>),
             )
         }
+    }
+}
+
+data class FoundFile(val path: String, val offsetUs: Long = 0) {
+    companion object {
+        fun from(map: Map<*, *>?) = map?.let { FoundFile(it["path"] as String, it.long("offsetUs")) }
     }
 }
 

@@ -9,7 +9,11 @@ import 'package:scene_bridge/client.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../editor/editor_controller.dart';
+import '../editor/depth_tools.dart' show blurBehind;
+import '../editor/object_picker.dart';
+import '../editor/placement.dart';
 import '../editor/sounds_sheet.dart' show soundEffects;
+import '../smart/smart_models.dart';
 import 'attachment.dart';
 import 'background.dart';
 import 'chat.dart';
@@ -75,6 +79,9 @@ class _Turn {
 
   /// The computer's name for it. Differs from [id] if it had to be sent again.
   String requestId;
+
+  /// Whether a model is looking at the footage for it.
+  bool searching = false;
 
   /// Whether the AI was asked to go on with a conversation it remembers.
   bool resumes = false;
@@ -725,6 +732,8 @@ class AiSession extends ChangeNotifier {
     final result = switch (name) {
       ToolHost.addSoundEffect => await _addEffect(turn, args),
       ToolHost.attachmentToProject => await _useAttachment(turn, args),
+      ToolHost.findObject => await _findObject(turn, args),
+      ToolHost.findDepth => await _findDepth(turn, args),
       _ => turn.host.call(name, args, turnId: turn.group, callId: callId),
     };
     if (c.editor.revision != before) {
@@ -947,6 +956,91 @@ class AiSession extends ChangeNotifier {
     };
   }
 
+  static Future<Map<String, Object?>> _findObject(
+    _Turn turn,
+    Map<String, Object?> args,
+  ) async {
+    final c = turn.controller;
+    final (timeline, track, clip) = turn.host.clipToSearch(args);
+    final (frame, x, y) = switch ((args['atFrame'], args['x'], args['y'])) {
+      (final int frame, final num x, final num y) => (frame, x, y),
+      _ => throw const EditException('It needs "atFrame", "x" and "y"'),
+    };
+    final at = timeline.frameRate.toTicks(frame);
+    if (at < clip.start || at >= clip.end) {
+      throw const EditException('The clip is not seen at that frame');
+    }
+    final view = Size(timeline.width.toDouble(), timeline.height.toDouble());
+    final point = Placement.of(
+      clip,
+      c.project.mediaById(clip.mediaId),
+      timeline,
+      at,
+    ).inside(Offset(x * view.width, y * view.height), view);
+    if (point == null) {
+      throw const EditException('The clip is not at that point of the frame');
+    }
+    final id = await _search(
+      turn,
+      SmartModel.tracker,
+      () => c.objects.followAt(
+        c.project,
+        track,
+        clip,
+        ObjectPicker.momentOf(c.project, clip, at),
+        [(ObjectPicker.onPicture(clip, point), true)],
+        group: turn.group,
+        name: args['name'] as String?,
+      ),
+    );
+    return {'revision': c.editor.revision, 'objectId': id};
+  }
+
+  static Future<Map<String, Object?>> _findDepth(
+    _Turn turn,
+    Map<String, Object?> args,
+  ) async {
+    final c = turn.controller;
+    final (timeline, track, clip) = turn.host.clipToSearch(args);
+    final id = await _search(
+      turn,
+      SmartModel.depth,
+      () => c.objects.findDepth(c.project, track, clip, group: turn.group),
+    );
+    c.editor.apply(blurBehind(timeline.id, clip.id, id), group: turn.group);
+    return {'revision': c.editor.revision, 'depthId': id};
+  }
+
+  /// Runs [work], which needs [model], and stops it when the turn ends.
+  static Future<String> _search(
+    _Turn turn,
+    SmartModel model,
+    Future<String> Function() work,
+  ) async {
+    final c = turn.controller;
+    if (!c.models.possible) {
+      throw const EditException('This phone cannot run that model');
+    }
+    if (!c.models.has(model)) {
+      throw EditException(
+        'The model is not on the phone yet. Ask the user to download '
+        '"${model.title}" (${model.size}): list of projects, menu at the top '
+        'right, Smart tools',
+      );
+    }
+    turn.searching = true;
+    try {
+      return await work();
+    } on PlatformException catch (e) {
+      throw EditException(
+        e.code == 'cancelled' ? 'It was stopped' : 'It failed: ${e.message}',
+      );
+    } finally {
+      turn.searching = false;
+      if (model == SmartModel.tracker) c.objects.close();
+    }
+  }
+
   static Future<List<Map<String, Object?>>> _transcript(
     _Turn turn,
     Map<String, Object?> args,
@@ -1020,6 +1114,7 @@ class AiSession extends ChangeNotifier {
   void _finish(_Turn turn, String? error) {
     _idle?.cancel();
     final controller = turn.controller;
+    if (turn.searching) unawaited(controller.engine.cancelExport());
     final copied = turn.copied;
     if (copied != null && controller.editor.revision == copied.revision) {
       // Nothing was edited, so the copy is of no use.

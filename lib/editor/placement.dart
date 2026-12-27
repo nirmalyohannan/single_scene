@@ -105,7 +105,7 @@ class Placement {
             Radius.circular(now(ClipProp.maskRound) * box.shortestSide / 2),
           ),
         );
-      case MaskShape.people:
+      case MaskShape.people || MaskShape.object:
         break; // Wherever they are.
       case MaskShape.free:
         final (w, h) = clip.mask!.reach;

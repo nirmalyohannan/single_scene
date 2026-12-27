@@ -103,12 +103,20 @@ data class SceneClip(
     val smooth: Boolean = false,
     /** Parts with colours and effects of their own, the lowest first. */
     val areas: List<SceneArea> = emptyList(),
+    /** Tells how near everything is. */
+    val depth: FoundFile? = null,
+    /** How much of what is not at [focusAt] is blurred. There 1 is the nearest thing and 0 the furthest. */
+    val focusBlur: Animated = Animated(0.0),
+    val focusAt: Animated = Animated(1.0),
 ) {
     /** Changes when its open picture can no longer be used. */
     val pictureKey: Any get() = text ?: drawing ?: nested?.let { "$path ${it.width} ${it.height}" } ?: path
 
     /** Whether the people in its picture have to be found. */
     val needsPeople get() = onlyPeople || areas.any { it.shape.name == MaskShape.PEOPLE }
+
+    /** The files of the objects in its picture that have to be known. */
+    val objects get() = (areas.map { it.shape } + listOfNotNull(mask)).mapNotNull { it.followed }.distinct()
 
     val isVideo get() = !isImage && !isAdjustment && text == null && drawing == null && nested == null
 
@@ -190,6 +198,9 @@ data class SceneClip(
             onlyPeople = map["onlyPeople"] as Boolean? ?: false,
             smooth = map["smooth"] as Boolean? ?: false,
             areas = (map["areas"] as List<*>?)?.map { SceneArea.fromMap(it as Map<*, *>) } ?: emptyList(),
+            depth = FoundFile.from(map["depth"] as Map<*, *>?),
+            focusBlur = Animated.from(props["focusBlur"], 0.0),
+            focusAt = Animated.from(props["focusAt"], 1.0),
             nested = (map["nested"] as Map<*, *>?)?.let(Scene::fromMap),
             )
         }

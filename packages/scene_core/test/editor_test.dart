@@ -285,6 +285,114 @@ void main() {
       expect(() => edit('grade_reset', {'areaId': part}), fails('No area'));
     });
 
+    group('findings', () {
+      late String clip, object, depth;
+      String found(String kind, [String? of]) => run('finding_add', {
+        'kind': kind,
+        'mediaId': of ?? media,
+        'path': '/found.$kind',
+        'name': kind,
+        'fromTicks': 0,
+        'toTicks': 4 * ticksPerSecond,
+      }).createdIds.single;
+      Map<String, Object?> on(Map<String, Object?> args) => {
+        'timelineId': timeline,
+        'clipId': clip,
+        ...args,
+      };
+
+      setUp(() {
+        clip = add(length: 60, sourceIn: 30);
+        object = found('object');
+        depth = found('depth');
+      });
+
+      test('an object can be an area or a mask', () {
+        run('area_set', on({'shape': 'object', 'objectId': object}));
+        run('mask_set', on({'shape': 'object', 'objectId': object}));
+        // Turning it around does not lose which one it is.
+        run('mask_set', on({'shape': 'object', 'inverted': true}));
+        final c = clips().single;
+        expect(c.areas.single.mask.objectId, object);
+        expect(c.mask!.objectId, object);
+        expect(c.mask!.inverted, isTrue);
+        final again = Project.fromJson(
+          (jsonDecode(jsonEncode(editor.project.toJson())) as Map).cast(),
+        );
+        expect(again.toJson(), editor.project.toJson());
+        expect(again.findings.first.covers(c, again.media.first), isTrue);
+
+        Matcher fails(String why) => throwsA(
+          isA<EditException>().having(
+            (e) => e.message,
+            'message',
+            contains(why),
+          ),
+        );
+        expect(
+          () => run('mask_set', on({'shape': 'object', 'objectId': depth})),
+          fails('No object'),
+        );
+        expect(
+          () => run('mask_set', on({'shape': 'circle', 'objectId': object})),
+          fails('Only the shape "object"'),
+        );
+        expect(
+          () => run('clip_only_people', on({'on': true})),
+          fails('not both'),
+        );
+        run('mask_set', on({'shape': 'circle'}));
+        expect(clips().single.mask!.objectId, isNull);
+      });
+
+      test('an improved file keeps everything in its place', () {
+        run('area_set', on({'shape': 'object', 'objectId': object}));
+        run('clip_set_depth', on({'depthId': depth}));
+        run(
+          'keyframe_set',
+          on({'property': 'focusBlur', 'atFrame': 10, 'value': 1}),
+        );
+        final better = run('media_add', {
+          'kind': 'video',
+          'path': '/better.mp4',
+          'name': 'Better',
+          'durationTicks': 2 * ticksPerSecond,
+          'width': 100,
+          'height': 100,
+        }).createdIds.single;
+        final before = clips().single;
+        run(
+          'clip_use_media',
+          on({'mediaId': better, 'offsetTicks': before.sourceIn}),
+        );
+        final c = clips().single;
+        expect((c.start, c.duration), (before.start, before.duration));
+        expect((c.mediaId, c.sourceIn), (better, 0));
+        final at = fps.toTicks(10);
+        expect(c.ticksAt(c.prop(ClipProp.focusBlur).keys.single.at), at);
+        final copy = editor.project.findings.firstWhere(
+          (f) => f.id == c.depthId,
+        );
+        expect(copy.mediaId, better);
+        expect(copy.offset, before.sourceIn);
+        expect(c.areas.single.mask.objectId, isNot(object));
+
+        // Backwards the clock starts at the other end.
+        editor.undo();
+        run('clip_reverse', on({'reversed': true}));
+        final back = clips().single;
+        final old = editor.project.mediaById(media);
+        run(
+          'clip_use_media',
+          on({'mediaId': better, 'offsetTicks': before.sourceIn}),
+        );
+        expect(
+          clips().single.mediaAt(at, editor.project.mediaById(better)),
+          back.mediaAt(at, old) - before.sourceIn,
+        );
+      });
+    });
+
     test('only pictures have areas', () {
       add(length: 100);
       final layer = run('adjustment_add', {

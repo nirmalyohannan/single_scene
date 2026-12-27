@@ -181,6 +181,10 @@ final _areaId = _optional(
   ParamType.string,
   "Change only this area of the clip, from area_set, instead of all of it",
 );
+final _objectId = _optional(
+  ParamType.string,
+  'Only for object: the id that object_find gave',
+);
 const _ripple = Param(
   ParamType.boolean,
   'Shift later clips on the same track to keep their spacing',
@@ -318,6 +322,53 @@ final _specs = <CommandSpec>[
         ResourceItem(id: newId(), name: a.name('name'), path: a.name('path')),
       ],
     ),
+  ),
+
+  CommandSpec._(
+    'finding_add',
+    'Remember where something is in a file, or how near everything is',
+    {
+      'kind': Param(
+        ParamType.string,
+        'What was found',
+        oneOf: [for (final k in FindingKind.values) k.name],
+      ),
+      'mediaId': const Param(ParamType.string, 'Media id'),
+      'path': const Param(ParamType.string, 'Path on the phone'),
+      'name': const Param(ParamType.string, 'Display name'),
+      'fromTicks': const Param(ParamType.integer, 'Start of the known part'),
+      'toTicks': const Param(ParamType.integer, 'End of the known part'),
+    },
+    (p, a, newId) => p.copyWith(
+      findings: [
+        ...p.findings,
+        Finding(
+          id: newId(),
+          kind: FindingKind.values.byName(a.str('kind')),
+          mediaId: a.str('mediaId'),
+          name: a.name('name'),
+          path: a.name('path'),
+          from: a.integer('fromTicks'),
+          to: a.integer('toTicks'),
+        ),
+      ],
+    ),
+  ),
+
+  CommandSpec._(
+    'clip_use_media',
+    'Show an improved version of the same footage in a clip. Its place, '
+        'length and looks stay',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'mediaId': const Param(ParamType.string, 'The improved file'),
+      'offsetTicks': _optional(
+        ParamType.integer,
+        'The moment of the old file at which the new one starts. Default 0',
+      ),
+    },
+    _clipUseMedia,
   ),
 
   CommandSpec._('media_remove', 'Remove unused media. Keeps the file', {
@@ -942,7 +993,7 @@ final _specs = <CommandSpec>[
       'shape': Param(
         ParamType.string,
         'line shows what is above it, band what is between two lines, free '
-        'what is inside of points',
+        'what is inside of points, object something from object_find',
         oneOf: [
           'none',
           for (final s in MaskShape.values)
@@ -959,6 +1010,7 @@ final _specs = <CommandSpec>[
         ParamType.boolean,
         'Show the outside instead. Default as before',
       ),
+      'objectId': _objectId,
     },
     _maskSet,
   ),
@@ -978,7 +1030,7 @@ final _specs = <CommandSpec>[
         ParamType.string,
         'Needed for a new area. people finds them in every frame; line is all '
         'above it, band what is between two lines, free what is inside of '
-        'points',
+        'points, object something from object_find',
         oneOf: [for (final s in MaskShape.values) s.name],
       ),
       'points': _optional(
@@ -992,6 +1044,7 @@ final _specs = <CommandSpec>[
         'All but this part, such as the background behind people. Default as '
         'before',
       ),
+      'objectId': _objectId,
       for (final p in ClipProp.values)
         if (Area.has(p))
           p.name: _optional(
@@ -1059,6 +1112,24 @@ final _specs = <CommandSpec>[
       p,
       a,
       (t, track, clip) => [clip.copyWith(onlyPeople: a.flag('on'))],
+    ),
+  ),
+
+  CommandSpec._(
+    'clip_set_depth',
+    'Say how near everything in a clip is, so that focusBlur and focusAt of '
+        'clip_set and keyframe_set can blur the rest. find_depth does it too',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'depthId': _optional(ParamType.string, 'Leave out for a sharp picture'),
+    },
+    (p, a, _) => _onClip(
+      p,
+      a,
+      (t, track, clip) => [
+        clip.copyWith(depthId: () => a.opt<String>('depthId')),
+      ],
     ),
   ),
 
@@ -1147,7 +1218,13 @@ Project _mediaRemove(Project p, _Args a, String Function() _) {
       }
     }
   }
-  return p.copyWith(media: [...p.media]..remove(media));
+  return p.copyWith(
+    media: [...p.media]..remove(media),
+    findings: [
+      for (final f in p.findings)
+        if (f.mediaId != media.id) f,
+    ],
+  );
 }
 
 Project _timelineClone(Project p, _Args a, String Function() newId) {
@@ -1608,6 +1685,7 @@ Project _clipFreeze(Project p, _Args a, String Function() newId) => _onTimeline(
       mask: clip.mask,
       key: clip.key,
       onlyPeople: clip.onlyPeople,
+      depthId: clip.depthId,
       areas: [
         for (final x in clip.areas)
           x.withProps({
@@ -1751,6 +1829,7 @@ Project _clipExtractAudio(Project p, _Args a, String Function() newId) =>
         key: () => null,
         onlyPeople: false,
         smooth: false,
+        depthId: () => null,
         areas: const [],
         transition: () => null,
       );
@@ -2193,6 +2272,10 @@ Clip _withShape(Project p, Timeline t, Clip clip, _Args a) {
   if (points != null && shape != MaskShape.free.name) {
     throw const EditException('Only the shape "free" has points');
   }
+  final objectId = a.opt<String>('objectId');
+  if (objectId != null && shape != MaskShape.object.name) {
+    throw const EditException('Only the shape "object" has an objectId');
+  }
   final inverted = a.opt<bool>('inverted') ?? old?.inverted ?? false;
   if (points != null) return _drawMask(p, t, clip, points, inverted);
   final kind = MaskShape.values.byName(shape);
@@ -2203,6 +2286,7 @@ Clip _withShape(Project p, Timeline t, Clip clip, _Args a) {
   final mask = Mask(
     kind,
     inverted: inverted,
+    objectId: kind == MaskShape.object ? objectId ?? old?.objectId : null,
     points: kind == MaskShape.free ? before : const [],
   );
   return clip.copyWith(mask: () => mask);
@@ -2291,6 +2375,84 @@ Clip _drawMask(
     changed = changed.withProp(prop, Animated(value));
   }
   return changed;
+}
+
+Project _clipUseMedia(Project p, _Args a, String Function() newId) {
+  final offset = a.opt<int>('offsetTicks') ?? 0;
+  final next = p.mediaById(a.str('mediaId'));
+  final copies = <String, Finding>{};
+
+  /// What was found in the old file is in the same place in the new one.
+  String? same(String? id) {
+    final old = p.findings.where((f) => f.id == id).firstOrNull;
+    if (old == null) return null;
+    return copies
+        .putIfAbsent(
+          old.id,
+          () => Finding(
+            id: newId(),
+            kind: old.kind,
+            mediaId: next.id,
+            name: old.name,
+            path: old.path,
+            from: old.from - offset,
+            to: old.to - offset,
+            offset: old.offset + offset,
+          ),
+        )
+        .id;
+  }
+
+  final changed = _onClip(p, a, (t, track, clip) {
+    final before = p.mediaById(clip.mediaId);
+    if (before.kind != next.kind ||
+        (next.kind != MediaKind.video && next.kind != MediaKind.image)) {
+      throw const EditException('It is another kind of file');
+    }
+    // Backwards, the footage clock counts from the end.
+    final by = clip.isStill(before)
+        ? 0
+        : clip.reversed
+        ? before.duration - next.duration - offset
+        : offset;
+    Map<ClipProp, Animated> moved(Map<ClipProp, Animated> props) => {
+      for (final MapEntry(:key, :value) in props.entries)
+        key: value.moves
+            ? Animated.keyed([
+                for (final k in value.keys)
+                  Keyframe(k.at - by, k.value, k.easing),
+              ])
+            : value,
+    };
+    Mask mask(Mask m) => m.objectId == null
+        ? m
+        : Mask(m.shape, inverted: m.inverted, objectId: same(m.objectId));
+    return [
+      clip.copyWith(
+        mediaId: next.id,
+        sourceIn: clip.sourceIn - by,
+        freezeAt: clip.freezeAt == null
+            ? null
+            : max(0, clip.freezeAt! - offset),
+        speedCurve: [
+          for (final s in clip.speedCurve) SpeedPoint(s.at - by, s.speed),
+        ],
+        props: moved(clip.props),
+        mask: () => clip.mask == null ? null : mask(clip.mask!),
+        depthId: () => same(clip.depthId),
+        areas: [
+          for (final x in clip.areas)
+            Area(
+              id: x.id,
+              mask: mask(x.mask),
+              props: moved(x.props),
+              grade: x.grade,
+            ),
+        ],
+      ),
+    ];
+  });
+  return changed.copyWith(findings: [...p.findings, ...copies.values]);
 }
 
 Project _keySet(Project p, _Args a, String Function() _) =>

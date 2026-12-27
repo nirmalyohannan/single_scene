@@ -12,19 +12,29 @@ import 'package:single_scene/data/project_store.dart';
 import 'package:single_scene/editor/editor_page.dart';
 import 'package:single_scene/editor/preview_view.dart';
 import 'package:single_scene/engine/media_engine.dart';
+import 'package:single_scene/smart/smart_models.dart';
 import 'package:single_scene/theme.dart';
 
 void main() {
   final sizes = <Object?>[];
 
-  Future<void> open(WidgetTester t) async {
+  Future<void> open(WidgetTester t, {bool smart = false}) async {
     sizes.clear();
-    final folder = Directory.systemTemp.createTempSync();
-    addTearDown(() => folder.deleteSync(recursive: true));
+    final base = Directory.systemTemp.createTempSync();
+    addTearDown(() => base.deleteSync(recursive: true));
+    addTearDown(SmartModels.forget);
+    final folder = Directory('${base.path}/app')..createSync();
+    if (smart) {
+      for (final m in SmartModel.values) {
+        Directory('${base.path}/models/${m.name}').createSync(recursive: true);
+      }
+    }
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('single_scene/engine'),
       (call) async {
         if (call.method == 'openPreview') return 1;
+        if (call.method == 'canRunModels') return smart;
+        if (call.method == 'touchObject') return Uint8List(16);
         if (call.method == 'speechLanguages') return <String>[];
         if (call.method == 'resizePreview') {
           sizes.add((call.arguments as Map)['width']);
@@ -350,5 +360,74 @@ void main() {
     await t.pumpAndSettle();
     expect(height(), small);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('an object is selected by touching it', (t) async {
+    await open(t, smart: true);
+    await t.tapAt(
+      t.getTopLeft(find.bySemanticsLabel('Clip Photo')) + const Offset(60, 20),
+    );
+    await t.pumpAndSettle();
+    Future<void> tool(String name) async {
+      await t.scrollUntilVisible(
+        find.text(name),
+        80,
+        scrollable: find
+            .ancestor(of: find.text('Split'), matching: find.byType(Scrollable))
+            .first,
+      );
+      await t.tap(find.text(name));
+      await t.pumpAndSettle();
+    }
+
+    await tool('Selection');
+    Future<void> press(String label) async {
+      await Scrollable.ensureVisible(
+        t.element(find.text(label)),
+        alignment: 0.5,
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.text(label));
+    }
+
+    await press('Object');
+    await t.pumpAndSettle();
+    expect(find.textContaining('Tap the object'), findsOneWidget);
+    expect(find.text('Use it'), findsNothing);
+    await t.tapAt(t.getCenter(find.byType(PreviewView)));
+    // Pictures and files are made outside of the test's own time.
+    Future<void> wait() async {
+      for (var i = 0; i < 5; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      await t.pumpAndSettle();
+    }
+
+    await wait();
+    await press('Use it');
+    await wait();
+    expect(
+      find.text(
+        'Object 1, followed in every frame. Tap "Object" to '
+        'choose another.',
+      ),
+      findsOneWidget,
+    );
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('smart tools are hidden where they cannot run', (t) async {
+    await open(t);
+    await t.tapAt(
+      t.getTopLeft(find.bySemanticsLabel('Clip Photo')) + const Offset(60, 20),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('Adjust'));
+    await t.pumpAndSettle();
+    expect(find.text('Mask', skipOffstage: false), findsWidgets);
+    expect(find.text('Background blur', skipOffstage: false), findsNothing);
   });
 }

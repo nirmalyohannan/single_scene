@@ -71,7 +71,8 @@ flutter {
 
 dependencies {
     // Runs the model that finds people. Everything stays on the phone.
-    implementation("com.google.ai.edge.litert:litert:1.4.1")
+    implementation("com.google.ai.edge.litert:litert:2.5.0")
+    implementation("com.google.ai.edge.litert:litert-gpu:2.5.0")
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

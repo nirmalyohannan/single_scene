@@ -15,13 +15,28 @@ import '../engine/media_engine.dart';
 import '../grading/auto_grade.dart';
 import '../grading/looks.dart';
 import '../grading/scopes.dart';
+import '../smart/smart_models.dart';
 import 'beats.dart';
+import 'object_picker.dart';
 import 'placement.dart';
 import 'proxies.dart';
 import 'timeline_math.dart';
 
 /// What a touch on the preview changes.
-enum PreviewTouch { clip, mask, maskDraw, keyColor, rangeColor, draw }
+enum PreviewTouch {
+  clip,
+  mask,
+  maskDraw,
+  keyColor,
+  rangeColor,
+  draw,
+
+  /// Touches the object to select.
+  object,
+
+  /// Touches what should be sharp.
+  focus,
+}
 
 /// Connects one open project to the engine, the storage and the screen.
 class EditorController extends ChangeNotifier {
@@ -29,6 +44,7 @@ class EditorController extends ChangeNotifier {
     : editor = Editor(project),
       _timelineId = project.timelines.first.id {
     proxies.addListener(_onProxies);
+    models.addListener(notifyListeners);
     _subscriptions = [
       _engine.positions.listen(_onPosition),
       _engine.previewErrors.listen(_report),
@@ -42,6 +58,10 @@ class EditorController extends ChangeNotifier {
   /// Small copies of the videos, for a smooth preview.
   late final proxies = Proxies(_store, _engine, project.id, _report);
   var _shownProxies = 0;
+
+  MediaEngine get engine => _engine;
+  late final models = SmartModels(_store.modelsFolder, _engine);
+  late final objects = ObjectPicker(this, _engine, _store, models);
 
   void _onProxies() {
     // Its progress changes often, the picture only with another copy.
@@ -546,18 +566,18 @@ class EditorController extends ChangeNotifier {
 
   /// Changes the shape of the mask, or of the area that is being edited. A new
   /// area is made if there is none.
-  void setShape(Map<String, Object?> args) {
+  void setShape(Map<String, Object?> args, {String? group}) {
     final clip = selected?.$2;
     if (clip == null) return;
     if (!_choosingArea) {
-      edit('mask_set', {'clipId': clip.id, ...args});
+      edit('mask_set', {'clipId': clip.id, ...args}, group: group);
       return;
     }
     final made = edit('area_set', {
       'clipId': clip.id,
       'areaId': ?area?.id,
       ...args,
-    });
+    }, group: group);
     if (made?.createdIds.firstOrNull case final id?) chooseArea(id);
   }
 
@@ -1105,6 +1125,28 @@ class EditorController extends ChangeNotifier {
     if (panel != _touchOwner) return;
     _touchOwner = null;
     touch.value = _choosingArea ? PreviewTouch.mask : PreviewTouch.clip;
+  }
+
+  /// Makes sharp what is at [point], a place in the drawn part of the clip.
+  Future<void> focusOn(Offset point) async {
+    final clip = selected?.$2;
+    final depth = project.findings
+        .where((f) => f.id == clip?.depthId)
+        .firstOrNull;
+    if (clip == null || depth == null) return;
+    final media = project.mediaById(clip.mediaId);
+    try {
+      final near = await _engine.depthAt(
+        depth.path,
+        clip.mediaAt(position.value.clamp(clip.start, clip.end), media) +
+            depth.offset,
+        ObjectPicker.onPicture(clip, point),
+      );
+      if (_disposed || selected?.$2.id != clip.id) return;
+      setProps({ClipProp.focusAt: near});
+    } on PlatformException catch (e) {
+      _report('That did not work: ${e.message}');
+    }
   }
 
   /// Makes the colour at [point] see-through. [point] is a place in the drawn
@@ -2268,6 +2310,7 @@ class EditorController extends ChangeNotifier {
     unawaited(_loadLooks());
     unawaited(_loadToolOrder());
     unawaited(proxies.load());
+    unawaited(models.check());
     unawaited(_recoverMedia());
     final history = await _store.loadHistory(project.id);
     if (_disposed || history == null || editor.revision != 0) return;
@@ -2278,6 +2321,8 @@ class EditorController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     proxies.dispose();
+    objects.dispose();
+    models.dispose();
     for (final s in _subscriptions) {
       unawaited(s.cancel());
     }

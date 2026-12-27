@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../ai/ai_session.dart';
@@ -11,6 +10,9 @@ import '../data/project_store.dart';
 import '../editor/editor_page.dart';
 import '../engine/media_engine.dart';
 import '../widgets/name_dialog.dart';
+import '../smart/model_dialogs.dart';
+import '../smart/smart_models.dart';
+import '../widgets/progress_dialog.dart';
 import '../widgets/scene_icons.dart';
 import '../widgets/wordmark.dart';
 import '../widgets/working_border.dart';
@@ -108,28 +110,20 @@ class _ProjectsPageState extends State<ProjectsPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
-  /// Shows how far [work] is, with a way to stop it. Returns null if it did not
-  /// succeed.
-  Future<T?> _withProgress<T>(String title, Future<T> Function() work) async {
-    var open = true;
-    final closed = showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _ProgressDialog(title: title, engine: widget.engine),
-    ).then((_) => open = false);
-    try {
-      return await work();
-    } on PlatformException catch (e) {
-      if (e.code != 'cancelled') _say(e.message ?? 'It did not work');
-    } on FormatException catch (e) {
-      _say(e.message);
-    } on FileSystemException catch (e) {
-      _say('It did not work: ${e.osError?.message ?? e.message}');
-    } finally {
-      if (open && mounted) Navigator.of(context, rootNavigator: true).pop();
-      await closed;
+  Future<T?> _withProgress<T>(String title, Future<T> Function() work) =>
+      withProgress(context, widget.engine, title, work, say: _say);
+
+  Future<void> _showModels() async {
+    final models = SmartModels(widget.store.modelsFolder, widget.engine);
+    await models.check();
+    if (mounted) {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => ModelList(models: models),
+      );
     }
-    return null;
+    models.dispose();
   }
 
   Future<void> _backUp(List<ProjectSummary> items) async {
@@ -261,7 +255,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
         title: const Wordmark(),
         actions: [
           PopupMenuButton<VoidCallback>(
-            tooltip: 'Backups',
+            tooltip: 'More',
             icon: const Icon(SceneIcons.more),
             onSelected: (action) => action(),
             itemBuilder: (_) => [
@@ -273,6 +267,10 @@ class _ProjectsPageState extends State<ProjectsPage> {
               PopupMenuItem(
                 value: _restore,
                 child: const Text('Restore a backup'),
+              ),
+              PopupMenuItem(
+                value: _showModels,
+                child: const Text('Smart tools'),
               ),
             ],
           ),
@@ -293,25 +291,4 @@ class _ProjectsPageState extends State<ProjectsPage> {
             ),
     );
   }
-}
-
-class _ProgressDialog extends StatelessWidget {
-  const _ProgressDialog({required this.title, required this.engine});
-  final String title;
-  final MediaEngine engine;
-
-  @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: false,
-    child: AlertDialog(
-      title: Text(title),
-      content: StreamBuilder(
-        stream: engine.exportProgress,
-        builder: (_, part) => LinearProgressIndicator(value: part.data),
-      ),
-      actions: [
-        TextButton(onPressed: engine.cancelExport, child: const Text('Cancel')),
-      ],
-    ),
-  );
 }

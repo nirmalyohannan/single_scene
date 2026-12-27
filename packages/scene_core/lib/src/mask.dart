@@ -14,13 +14,28 @@ enum MaskShape {
 
   /// The people in the picture. Only for areas: a whole clip has onlyPeople.
   people,
+
+  /// Something that was followed through the footage. See Finding.
+  object;
+
+  /// Whether it is where something is in the picture, instead of having a
+  /// place and size of its own.
+  bool get isFound => this == people || this == object;
 }
 
 /// Shows only a part of a clip. Its place, size, turn, corners and soft edge
 /// are clip properties, so they can move.
 class Mask {
-  const Mask(this.shape, {this.inverted = false, this.points = const []});
+  const Mask(
+    this.shape, {
+    this.inverted = false,
+    this.points = const [],
+    this.objectId,
+  });
   final MaskShape shape;
+
+  /// The id of the Finding that an [MaskShape.object] is.
+  final String? objectId;
 
   /// The corners of a [MaskShape.free]. The unit is the shorter side of the
   /// clip's picture, and 0 is the middle of the shape. The shape is stretched
@@ -40,6 +55,9 @@ class Mask {
 
   /// The first rule that is broken, or null.
   String? get problem {
+    if ((shape == MaskShape.object) != (objectId != null)) {
+      return 'an object mask needs the id of an object';
+    }
     if (shape != MaskShape.free) {
       return points.isEmpty ? null : 'only a drawn mask has points';
     }
@@ -63,13 +81,16 @@ class Mask {
       [
         for (final (x, y) in points) ...[x, y],
       ],
+    ?objectId,
   ];
 
   factory Mask.fromJson(List<Object?> j) {
-    final flat = j.length > 2 ? (j[2]! as List).cast<num>() : const <num>[];
+    final more = j.length > 2 ? j[2] : null;
+    final flat = more is List ? more.cast<num>() : const <num>[];
     return Mask(
       MaskShape.values.byName(j[0]! as String),
       inverted: j[1]! as bool,
+      objectId: more is String ? more : null,
       points: [
         for (var i = 0; i + 1 < flat.length; i += 2)
           (flat[i].toDouble(), flat[i + 1].toDouble()),

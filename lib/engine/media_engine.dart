@@ -420,8 +420,82 @@ class MediaEngine {
   /// [cancelProxy].
   Future<void> makeProxy(String path, String target) =>
       _channel.invokeMethod('makeProxy', {'path': path, 'target': target});
+
+  /// Whether the graphics chip runs models quickly and correctly.
+  Future<bool> canRunModels() async =>
+      await _channel.invokeMethod<bool>('canRunModels') ?? false;
+
+  /// What touches at a moment of a file select: how likely each place of a
+  /// small square is part of the object, from 0 to 255.
+  Future<Uint8List> touchObject(
+    String model,
+    FootagePart part,
+    int at,
+    List<(Offset, bool)> touches,
+  ) async => (await _channel.invokeMethod<Uint8List>('touchObject', {
+    'model': model,
+    ...part.toMap(),
+    'atUs': ticksToMicros(at),
+    'touches': _flat(touches),
+  }))!;
+
+  /// Writes to [target] where the object is in every frame of [part]. This and
+  /// the next one report to [exportProgress], and [cancelExport] ends them.
+  Future<void> followObject(
+    String model,
+    FootagePart part,
+    int at,
+    List<(Offset, bool)> touches,
+    String target,
+  ) => _channel.invokeMethod('followObject', {
+    'model': model,
+    ...part.toMap(),
+    'atUs': ticksToMicros(at),
+    'touches': _flat(touches),
+    'target': target,
+  });
+
+  Future<void> findDepth(String model, FootagePart part, String target) =>
+      _channel.invokeMethod('findDepth', {
+        'model': model,
+        ...part.toMap(),
+        'target': target,
+      });
+
+  /// How near a place is, from 0 to 1, in a file of [findDepth].
+  Future<double> depthAt(String path, int ticks, Offset at) async =>
+      (await _channel.invokeMethod<double>('depthAt', {
+        'path': path,
+        'timeUs': ticksToMicros(ticks),
+        'x': at.dx,
+        'y': at.dy,
+      }))!;
+
+  /// Frees what [touchObject] and [followObject] keep for the next time.
+  Future<void> closeFinder() => _channel.invokeMethod('closeFinder');
+
+  static List<double> _flat(List<(Offset, bool)> touches) => [
+    for (final (at, isObject) in touches) ...[at.dx, at.dy, isObject ? 1 : 0],
+  ];
+
   Future<void> cancelProxy() => _channel.invokeMethod('cancelProxy');
   Future<void> cancelExport() => _channel.invokeMethod('cancelExport');
+}
+
+/// A part of a file that a model looks at, in ticks.
+class FootagePart {
+  const FootagePart(this.media, this.from, this.to);
+  final MediaItem media;
+  final int from;
+  final int to;
+
+  Map<String, Object?> toMap() => {
+    'path': media.path,
+    'isImage': media.kind == MediaKind.image,
+    'fromUs': ticksToMicros(from),
+    'untilUs': ticksToMicros(to),
+    'footage': ?media.log?.name,
+  };
 }
 
 /// A part of an original file, in ticks.
@@ -572,6 +646,16 @@ Map<String, Object?> sceneOf(
       ? gradeOf(grade, project)
       : null;
 
+  Map<String, Object?> found(String id) {
+    final f = project.findings.firstWhere((f) => f.id == id);
+    return {'path': f.path, 'offsetUs': ticksToMicros(f.offset)};
+  }
+
+  List<Object> mask(Mask m) => switch (m.objectId) {
+    null => m.toJson(),
+    final id => [m.shape.name, m.inverted, found(id)],
+  };
+
   Map<String, Object?> clip(Clip c, MediaItem media, {bool picture = true}) {
     final start = ticksToMicros(c.start);
     return {
@@ -606,7 +690,8 @@ Map<String, Object?> sceneOf(
       if (c.drawing case final drawing?) 'drawing': drawingOf(drawing),
       if (c.onlyPeople) 'onlyPeople': true,
       if (c.smooth) 'smooth': true,
-      if (c.mask != null) 'mask': c.mask!.toJson(),
+      if (c.mask != null) 'mask': mask(c.mask!),
+      if (picture && c.depthId != null) 'depth': found(c.depthId!),
       if (c.key case final key?)
         'key': [...key.rgb, key.strength, key.edge, key.spill],
       'grade': ?shownGrade(c.id, c.grade),
@@ -614,7 +699,7 @@ Map<String, Object?> sceneOf(
         'areas': [
           for (final area in c.areas)
             {
-              'mask': area.mask.toJson(),
+              'mask': mask(area.mask),
               'props': props({
                 for (final e in area.props.entries)
                   if (area.id != tintedArea || e.key.isMask) e.key: e.value,

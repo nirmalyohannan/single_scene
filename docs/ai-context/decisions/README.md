@@ -21,3 +21,4 @@ An ADR records one significant decision, its alternatives and consequences.
 | [0007](0007-find-people-with-a-bundled-model.md) | Find people with a small model inside the app | Accepted | 2026-12-26 |
 | [0008](0008-wrap-the-bridge-in-a-native-mac-app.md) | Wrap the bridge in a native Mac app | Accepted | 2026-12-26 |
 | [0009](0009-run-claude-on-the-phone-with-the-users-key.md) | Run Claude on the phone with the user's own key | Accepted | 2026-12-27 |
+| [0010](0010-download-larger-models-when-needed.md) | Download larger models when needed, run them on the graphics chip | Accepted | 2026-12-27 |

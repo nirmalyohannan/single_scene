@@ -1,6 +1,7 @@
 package com.example.single_scene
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Context
@@ -15,15 +16,20 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
 import com.example.single_scene.engine.Compositor
+import com.example.single_scene.engine.DepthFinder
 import com.example.single_scene.engine.DocumentText
 import com.example.single_scene.engine.EncoderChoice
 import com.example.single_scene.engine.ExportSettings
 import com.example.single_scene.engine.Exporter
+import com.example.single_scene.engine.FindingReader
 import com.example.single_scene.engine.Footage
+import com.example.single_scene.engine.Footing
 import com.example.single_scene.engine.GlContext
+import com.example.single_scene.engine.GpuModel
 import com.example.single_scene.engine.Loudness
 import com.example.single_scene.engine.Lut
 import com.example.single_scene.engine.NoiseProfile
+import com.example.single_scene.engine.ObjectFinder
 import com.example.single_scene.engine.Onsets
 import com.example.single_scene.engine.OriginalCopy
 import com.example.single_scene.engine.PdfPages
@@ -34,6 +40,7 @@ import com.example.single_scene.engine.SceneClip
 import com.example.single_scene.engine.SceneRenderer
 import com.example.single_scene.engine.TextLayout
 import com.example.single_scene.engine.TextStyle
+import com.example.single_scene.engine.Touch
 import com.example.single_scene.engine.Waveform
 import com.example.single_scene.engine.contactSheetOf
 import com.example.single_scene.engine.probeMedia
@@ -67,6 +74,9 @@ class EngineChannel(
     private var preview: PreviewPlayer? = null
 
     private val proxies = Executors.newSingleThreadExecutor { Thread(it, "Proxies").apply { priority = Thread.MIN_PRIORITY } }
+
+    /** Belongs to the thread of [exports], like everything that is drawn there. */
+    private var finder: ObjectFinder? = null
 
     @Volatile private var proxyCancelled = false
     @Volatile private var exportCancelled = false
@@ -297,6 +307,42 @@ class EngineChannel(
                     }
                 }
             }
+            "canRunModels" -> background(files, result) {
+                val memory = ActivityManager.MemoryInfo()
+                context.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
+                // A new system can bring another driver.
+                val version = "${context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode}/${Build.VERSION.INCREMENTAL}"
+                memory.totalMem > LEAST_MEMORY && GpuModel.isPossible(context.filesDir, version)
+            }
+            "touchObject" -> background(exports, result) {
+                finderFor(call).preview(footing(call), call.argument<Number>("atUs")!!.toLong(), touches(call))
+            }
+            "followObject" -> keepRunning("Following the object", result, usesFinder = true) { onProgress ->
+                finderFor(call).follow(
+                    footing(call), call.argument<Number>("atUs")!!.toLong(), touches(call), call.argument<String>("target")!!,
+                    onProgress,
+                )
+                null
+            }
+            "closeFinder" -> background(exports, result) {
+                closeFinder()
+                null
+            }
+            "findDepth" -> keepRunning("Finding what is near", result) { onProgress ->
+                DepthFinder.find(
+                    File(call.argument<String>("model")!!, "model.tflite"), footing(call), call.argument<String>("target")!!,
+                    onProgress,
+                )
+                null
+            }
+            "depthAt" -> background(files, result) {
+                FindingReader(call.argument<String>("path")!!).use {
+                    it.around(
+                        call.argument<Number>("timeUs")!!.toLong(), call.argument<Double>("x")!!.toFloat(),
+                        call.argument<Double>("y")!!.toFloat(),
+                    ).toDouble()
+                }
+            }
             "makeProxy" -> {
                 proxyCancelled = false
                 background(proxies, result) {
@@ -324,6 +370,26 @@ class EngineChannel(
             }
             else -> result.notImplemented()
         }
+    }
+
+    private fun finderFor(call: MethodCall) =
+        finder ?: ObjectFinder(File(call.argument<String>("model")!!)).also { finder = it }
+
+    private fun closeFinder() {
+        finder?.close()
+        finder = null
+    }
+
+    /** The part of a file that a model should look at. */
+    private fun footing(call: MethodCall) = Footing(
+        call.argument<String>("path")!!, call.argument<Boolean>("isImage")!!,
+        call.argument<Number>("fromUs")?.toLong() ?: 0, call.argument<Number>("untilUs")?.toLong() ?: 0,
+        call.argument<String>("footage")?.let(Footage::camera),
+    )
+
+    /** Written as x, y and whether it is the object, one after the other. */
+    private fun touches(call: MethodCall) = call.argument<List<Number>>("touches")!!.chunked(3) { (x, y, isObject) ->
+        Touch(x.toFloat(), y.toFloat(), isObject.toInt() == 1)
     }
 
     private fun openPreview(width: Int, height: Int): Long {
@@ -392,6 +458,7 @@ class EngineChannel(
         MainActivity.askToShowNotifications()
         ExportService.start(context) { exportCancelled = true }
         background(exports, result, onDone = { if (!exportsFollow) ExportService.stop(context) }) {
+            closeFinder()
             val file = File(context.cacheDir, "export.mp4")
             try {
                 var shown = -1
@@ -412,11 +479,14 @@ class EngineChannel(
     }
 
     /** Runs [work] in the background, also while another app is in front. */
-    private fun keepRunning(title: String, result: MethodChannel.Result, work: ((Float) -> Boolean) -> Any?) {
+    private fun keepRunning(
+        title: String, result: MethodChannel.Result, usesFinder: Boolean = false, work: ((Float) -> Boolean) -> Any?,
+    ) {
         exportCancelled = false
         MainActivity.askToShowNotifications()
         ExportService.start(context, title) { exportCancelled = true }
         background(exports, result, onDone = { ExportService.stop(context) }) {
+            if (!usesFinder) closeFinder()
             var shown = -1
             work { progress ->
                 val percent = (progress * 100).toInt()
@@ -518,5 +588,10 @@ class EngineChannel(
 
     private fun send(method: String, value: Any) {
         main.post { channel.invokeMethod(method, value) }
+    }
+
+    private companion object {
+        /** Models, a decoder and the preview together need more than phones with 6 GB can spare. */
+        const val LEAST_MEMORY = 6_500_000_000L
     }
 }

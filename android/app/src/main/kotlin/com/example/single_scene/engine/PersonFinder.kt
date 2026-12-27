@@ -5,7 +5,10 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.tensorflow.lite.Interpreter
 
-/** Where people are in one picture: its colours, with the likelihood of a person as alpha. */
+/**
+ * Where people or an object are in one picture: its colours, with the likelihood as alpha. Or how
+ * near everything is.
+ */
 class PersonMask : AutoCloseable {
     val texture = IntArray(1)
 
@@ -21,6 +24,19 @@ class PersonMask : AutoCloseable {
         }
     }
 
+    private val upload = ByteBuffer.allocateDirect(SIZE * SIZE * 4)
+
+    fun upload(pixels: ByteArray) {
+        upload.clear()
+        upload.put(pixels).flip()
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
+        GLES30.glTexSubImage2D(
+            GLES30.GL_TEXTURE_2D, 0, 0, 0, SIZE, SIZE, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, upload,
+        )
+    }
+
     override fun close() = GLES30.glDeleteTextures(1, texture, 0)
 
     companion object {
@@ -30,7 +46,7 @@ class PersonMask : AutoCloseable {
 
 /** Finds people in pictures, on the phone itself. The model is explained in tool/person_model. */
 class PersonFinder : AutoCloseable {
-    private val small = Compositor(SIZE, SIZE)
+    private val small = SmallPicture(SIZE)
     private val model = Interpreter(
         PersonFinder::class.java.getResourceAsStream("/person.tflite")!!.use { it.readBytes() }.let {
             ByteBuffer.allocateDirect(it.size).order(ByteOrder.nativeOrder()).put(it).apply { rewind() }
@@ -41,16 +57,12 @@ class PersonFinder : AutoCloseable {
     private val output = floats(1)
     private val colors = FloatArray(SIZE * SIZE * 3)
     private val answers = FloatArray(SIZE * SIZE)
-    private val upload = ByteBuffer.allocateDirect(SIZE * SIZE * 4)
 
     private fun floats(channels: Int) =
         ByteBuffer.allocateDirect(SIZE * SIZE * channels * 4).order(ByteOrder.nativeOrder())
 
     fun find(picture: Picture, footage: Footage?, hdr: Boolean, into: PersonMask) {
-        small.hdr = hdr
-        small.begin()
-        small.draw(picture, LayerLook(footage = footage))
-        val pixels = small.pixels(SIZE, SIZE, forScreen = false)
+        val pixels = small.bytes(picture, footage, hdr)
         var at = 0
         for (i in 0 until SIZE * SIZE * 4) {
             if (i and 3 != 3) colors[at++] = LEVELS[pixels[i].toInt() and 255]
@@ -63,14 +75,7 @@ class PersonFinder : AutoCloseable {
         output.asFloatBuffer().get(answers)
         MainPeople.keep(answers, SIZE)
         for (i in 0 until SIZE * SIZE) pixels[i * 4 + 3] = (answers[i] * 255 + 0.5f).toInt().toByte()
-        upload.clear()
-        upload.put(pixels).flip()
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, into.texture[0])
-        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
-        GLES30.glTexSubImage2D(
-            GLES30.GL_TEXTURE_2D, 0, 0, 0, SIZE, SIZE, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, upload,
-        )
+        into.upload(pixels)
     }
 
     override fun close() {

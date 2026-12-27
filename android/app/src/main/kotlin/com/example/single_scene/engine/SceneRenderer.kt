@@ -17,6 +17,10 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
     private val coming = LinkedHashMap<String, Pair<Any, Future<VideoReader>>>()
     private val finder = lazy { PersonFinder() }
     private val people = HashMap<String, PersonMask>()
+    private val found = lazy { FoundMaps() }
+
+    /** What was found before, by clip and file. */
+    private val maps = HashMap<Pair<String, FoundFile>, PersonMask>()
     private val smooth = HashMap<String, SmoothMotion>()
     private val helper = Executors.newSingleThreadExecutor()
 
@@ -79,6 +83,12 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
             var look = look(clip, picture, source, opacity)
             val people = if (clip.needsPeople) peopleIn(clip, still) else null
             if (clip.onlyPeople) look = look.copy(people = people)
+            clip.mask?.followed?.let { look = look.copy(people = map(clip, it, picture, still, source)) }
+            val blur = clip.focusBlur.at(source).toFloat()
+            if (clip.depth != null && blur > 0) {
+                val near = map(clip, clip.depth, picture, still, source, isDepth = true)
+                look = look.copy(focus = Focus(near, clip.focusAt.at(source).toFloat(), blur))
+            }
             if (picture is TextPicture) look = picture.move(clip, timeUs, look)
             if (picture is DrawingPicture) picture.reveal(clip.drawn.at(source))
             compositor.draw(
@@ -93,7 +103,8 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
                         if (area.grade == null && effects == null) return@mapNotNull null
                         AreaLook(
                             area.mask(source), area.grade, effects,
-                            people.takeIf { area.shape.name == MaskShape.PEOPLE },
+                            area.shape.followed?.let { map(clip, it, picture, still, source) }
+                                ?: people.takeIf { area.shape.name == MaskShape.PEOPLE },
                         )
                     },
                 ),
@@ -133,6 +144,21 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
             mask.still = still
         }
         return mask
+    }
+
+    /** Shows what was found in the frame of [still], which [picture] was made for. */
+    private fun map(
+        clip: SceneClip, file: FoundFile, picture: Picture, still: Picture, sourceUs: Long, isDepth: Boolean = false,
+    ): PersonMask {
+        val map = maps.getOrPut(clip.id to file) { PersonMask() }
+        // A made picture is between two frames, and so is what was found there.
+        val timeUs = (picture as? VideoReader)?.takeIf { it === still }?.shownUs ?: clip.pictureTimeUs(sourceUs)
+        val key = Triple(clip.pictureKey, if (clip.isImage) 0 else timeUs, scene.hdr)
+        if (map.still != key) {
+            found.value.show(file.path, timeUs + file.offsetUs, isDepth, still, clip.footage, scene.hdr, map)
+            map.still = key
+        }
+        return map
     }
 
     /** A clip, and what a transition does to it at this moment. */
@@ -229,6 +255,11 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
         people.entries.removeAll { (id, mask) ->
             (visible.none { it.id == id && it.needsPeople }).also { if (it) mask.close() }
         }
+        maps.entries.removeAll { (key, map) ->
+            val (id, file) = key
+            (visible.none { it.id == id && (file == it.depth || file in it.objects) }).also { if (it) map.close() }
+        }
+        if (found.isInitialized()) found.value.keepOnly(maps.keys.map { it.second.path }.toSet())
         smooth.entries.removeAll { (id, motion) ->
             (visible.none { it.id == id && it.smooth }).also { if (it) motion.close() }
         }
@@ -288,6 +319,9 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
         open.clear()
         people.values.forEach { it.close() }
         people.clear()
+        maps.values.forEach { it.close() }
+        maps.clear()
+        if (found.isInitialized()) found.value.close()
         smooth.values.forEach { it.close() }
         smooth.clear()
         if (finder.isInitialized()) finder.value.close()
