@@ -134,6 +134,57 @@ void main() {
     expect(c.mainTrack.clips, isEmpty);
   });
 
+  test('with an open selection, changes go to it and not to the clip', () {
+    final clip = c.mainTrack.clips.first;
+    c.select(clip.id);
+    c.openAreas();
+    expect(c.area, isNull);
+    c.setShape({'shape': 'circle'});
+    final first = c.area!.id;
+    c.editGrade('grade_set', {'exposure': 1.0});
+    c.applyLook(const Grade(props: {GradeProp.saturation: -1}));
+    c.setProps({ClipProp.maskX: 0.2});
+    c.toggleKeyframe(ClipProp.maskX);
+    c.position.value = second ~/ 2;
+    c.setProps({ClipProp.maskX: 0.4});
+    c.fixProp(ClipProp.fxBlur, 0.5);
+    // A new one, while the first stays as it is.
+    c.chooseArea(null);
+    c.setShape({'shape': 'people', 'inverted': true});
+    expect(c.area!.id, isNot(first));
+    expect(c.area!.mask.inverted, isTrue);
+    Clip now() => c.mainTrack.clips.first;
+    expect(now().areas, hasLength(2));
+    final area = now().areas.first;
+    expect(area.grade.props, {GradeProp.saturation: -1});
+    expect(area.props[ClipProp.maskX]!.keys, hasLength(2));
+    expect(area.props[ClipProp.fxBlur]!.fixed, 0.5);
+    expect(now().grade.isNone, isTrue);
+    expect(now().mask, isNull);
+    expect(now().props, isEmpty);
+
+    c.deleteArea();
+    expect(c.area!.id, first);
+    c.closeAreas();
+    c.setProps({ClipProp.maskX: 0.1});
+    c.setShape({'shape': 'line'});
+    c.editGrade('grade_set', {'exposure': 1.0});
+    expect(now().mask!.shape, MaskShape.line);
+    expect(now().prop(ClipProp.maskX).fixed, 0.1);
+    expect(now().grade[GradeProp.exposure], 1);
+    expect(now().areas.single.toJson(), area.toJson());
+  });
+
+  test('a panel that closes leaves the touch of the next one alone', () {
+    final (old, next) = (Object(), Object());
+    c.useTouch(old, PreviewTouch.keyColor);
+    c.useTouch(next, PreviewTouch.mask);
+    c.releaseTouch(old);
+    expect(c.touch.value, PreviewTouch.mask);
+    c.releaseTouch(next);
+    expect(c.touch.value, PreviewTouch.clip);
+  });
+
   test('drawing makes one clip, and can be left without one', () {
     final before = c.project;
     c.startDrawing();

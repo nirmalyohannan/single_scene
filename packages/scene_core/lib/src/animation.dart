@@ -48,6 +48,9 @@ enum ClipProp {
   /// Effects are off at 0 and change the whole frame on a colour layer.
   bool get isEffect => name.startsWith('fx');
 
+  /// Places a mask on the clip.
+  bool get isMask => name.startsWith('mask');
+
   /// Changes what is heard, not what is seen.
   bool get isSound => this == volume || name.startsWith('snd');
 }

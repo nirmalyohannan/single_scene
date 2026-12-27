@@ -216,6 +216,100 @@ void main() {
       );
     });
 
+    test('an area has a shape, colours and keyframes of its own', () {
+      final id = add(length: 100);
+      EditResult edit(String name, [Map<String, Object?> args = const {}]) =>
+          run(name, {'timelineId': timeline, 'clipId': id, ...args});
+      Area area() => clips().first.areas.single;
+      expect(() => edit('area_set'), fails('needs a shape'));
+      edit('grade_set', {'exposure': 1.0});
+      edit('clip_set', {'maskX': 0.4, 'fxShake': 0.5, 'fxBlur': 0.3});
+      final part = edit('area_set', {
+        'shape': 'circle',
+        'maskWidth': 0.3,
+      }).createdIds.single;
+      edit('grade_set', {'areaId': part, 'saturation': -1.0});
+      edit('area_set', {'areaId': part, 'inverted': true, 'fxPixels': 0.5});
+      expect(area().mask.shape, MaskShape.circle);
+      expect(area().mask.inverted, isTrue);
+      expect(area().grade[GradeProp.saturation], -1);
+      expect(area().props.keys, {
+        ClipProp.maskWidth,
+        ClipProp.maskFeather,
+        ClipProp.fxPixels,
+      });
+      // Nothing of the clip itself changed.
+      expect(clips().single.mask, isNull);
+      expect(clips().single.grade[GradeProp.exposure], 1);
+      expect(clips().single.grade[GradeProp.saturation], 0);
+      expect(clips().single.prop(ClipProp.maskX).fixed, 0.4);
+      expect(clips().single.prop(ClipProp.fxBlur).fixed, 0.3);
+
+      void key(int at, double value) => edit('keyframe_set', {
+        'areaId': part,
+        'property': 'maskX',
+        'atFrame': at,
+        'value': value,
+      });
+      key(0, -0.2);
+      key(50, 0.2);
+      expect(area().props[ClipProp.maskX]!.keys, hasLength(2));
+      expect(
+        () => edit('keyframe_set', {
+          'areaId': part,
+          'property': 'scale',
+          'atFrame': 0,
+          'value': 2.0,
+        }),
+        fails('no scale'),
+      );
+      final kept = Project.fromJson(
+        jsonDecode(jsonEncode(editor.project.toJson())) as Map<String, Object?>,
+      );
+      expect(kept.toJson(), editor.project.toJson());
+
+      // The moment that is held keeps the place it had.
+      edit('clip_freeze', {'atFrame': 25, 'durationFrames': 10});
+      final still = clips()[1].areas.single;
+      expect(still.props[ClipProp.maskX]!.fixed, closeTo(0, 0.01));
+      editor.undo();
+      edit('clip_reverse', {'reversed': true});
+      expect(
+        clips().single
+            .lookingLike(area())
+            .valueAt(ClipProp.maskX, clips().single.start),
+        closeTo(0.2, 0.01),
+      );
+      edit('area_delete', {'areaId': part});
+      expect(clips().single.areas, isEmpty);
+      expect(() => edit('grade_reset', {'areaId': part}), fails('No area'));
+    });
+
+    test('only pictures have areas', () {
+      add(length: 100);
+      final layer = run('adjustment_add', {
+        'timelineId': timeline,
+        'startFrame': 0,
+      }).createdIds.last;
+      expect(
+        () => run('area_set', {
+          'timelineId': timeline,
+          'clipId': clips(2).single.id,
+          'shape': 'circle',
+        }),
+        fails('colour layer'),
+        reason: layer,
+      );
+      expect(
+        () => run('mask_set', {
+          'timelineId': timeline,
+          'clipId': clips().single.id,
+          'shape': 'people',
+        }),
+        fails('invalid "shape"'),
+      );
+    });
+
     test('tracks change places above the main track', () {
       List<String> ids() => [
         for (final t in editor.project.timelineById(timeline).tracks) t.id,

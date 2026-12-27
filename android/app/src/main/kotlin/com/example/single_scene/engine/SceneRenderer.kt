@@ -77,7 +77,8 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
             val still = (picture as? VideoReader)?.let { show(it, clip, source) } ?: picture
             if (picture is NestedPicture) picture.show(clip.nested!!, clip.pictureTimeUs(source))
             var look = look(clip, picture, source, opacity)
-            if (clip.onlyPeople) look = look.copy(people = peopleIn(clip, still))
+            val people = if (clip.needsPeople) peopleIn(clip, still) else null
+            if (clip.onlyPeople) look = look.copy(people = people)
             if (picture is TextPicture) look = picture.move(clip, timeUs, look)
             if (picture is DrawingPicture) picture.reveal(clip.drawn.at(source))
             compositor.draw(
@@ -87,6 +88,14 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
                     blend = layer.blend ?: look.blend,
                     from = layer.from,
                     effects = Effects.of(clip, source, timeUs),
+                    areas = clip.areas.mapNotNull { area ->
+                        val effects = Effects.of(clip, source, timeUs, area.effects)
+                        if (area.grade == null && effects == null) return@mapNotNull null
+                        AreaLook(
+                            area.mask(source), area.grade, effects,
+                            people.takeIf { area.shape.name == MaskShape.PEOPLE },
+                        )
+                    },
                 ),
             )
         }
@@ -218,7 +227,7 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
     /** Phones have few hardware decoders, so keep only what is on screen. */
     private fun closeAllExcept(visible: List<SceneClip>) {
         people.entries.removeAll { (id, mask) ->
-            (visible.none { it.id == id && it.onlyPeople }).also { if (it) mask.close() }
+            (visible.none { it.id == id && it.needsPeople }).also { if (it) mask.close() }
         }
         smooth.entries.removeAll { (id, motion) ->
             (visible.none { it.id == id && it.smooth }).also { if (it) motion.close() }

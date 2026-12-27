@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'animation.dart';
+import 'area.dart';
 import 'drawing.dart';
 import 'fonts.dart';
 import 'grade.dart';
@@ -176,6 +177,10 @@ class _Args {
 const _timelineId = Param(ParamType.string, 'Timeline id');
 const _trackId = Param(ParamType.string, 'Track id');
 const _clipId = Param(ParamType.string, 'Clip id');
+final _areaId = _optional(
+  ParamType.string,
+  "Change only this area of the clip, from area_set, instead of all of it",
+);
 const _ripple = Param(
   ParamType.boolean,
   'Shift later clips on the same track to keep their spacing',
@@ -631,6 +636,7 @@ final _specs = <CommandSpec>[
   CommandSpec._('grade_set', "Change a clip's basic colour controls", {
     'timelineId': _timelineId,
     'clipId': _clipId,
+    'areaId': _areaId,
     for (final p in GradeProp.values)
       p.name: _optional(
         ParamType.number,
@@ -645,6 +651,7 @@ final _specs = <CommandSpec>[
   CommandSpec._('grade_set_hsl', 'Change only the colours near one hue', {
     'timelineId': _timelineId,
     'clipId': _clipId,
+    'areaId': _areaId,
     'band': Param(
       ParamType.string,
       'Which colours',
@@ -661,6 +668,7 @@ final _specs = <CommandSpec>[
   CommandSpec._('grade_set_wheel', 'Set a colour wheel', {
     'timelineId': _timelineId,
     'clipId': _clipId,
+    'areaId': _areaId,
     'wheel': Param(
       ParamType.string,
       [for (final w in Wheel.values) '${w.name}: ${w.description}'].join('; '),
@@ -673,6 +681,7 @@ final _specs = <CommandSpec>[
   CommandSpec._('grade_set_curve', 'Set a tone curve', {
     'timelineId': _timelineId,
     'clipId': _clipId,
+    'areaId': _areaId,
     'channel': Param(
       ParamType.string,
       'Master changes all three',
@@ -687,6 +696,7 @@ final _specs = <CommandSpec>[
   CommandSpec._('grade_set_lut', "Use one of the project's colour tables", {
     'timelineId': _timelineId,
     'clipId': _clipId,
+    'areaId': _areaId,
     'lutId': _optional(ParamType.string, 'Leave out to remove it'),
     'strength': _optional(ParamType.number, '0 to 1. Default 1'),
     'first': _optional(
@@ -698,10 +708,11 @@ final _specs = <CommandSpec>[
   CommandSpec._(
     'grade_set_range',
     "Limit a clip's grade to some colours, such as skin or sky. For a second "
-        'grade over the first, use this on a colour layer above the clip',
+        'grade over the first, use this on an area of the clip',
     {
       'timelineId': _timelineId,
       'clipId': _clipId,
+      'areaId': _areaId,
       'hue': _optional(
         ParamType.number,
         'Middle, 0 to 360: 0 red, 25 skin, 120 green, 210 sky',
@@ -749,6 +760,7 @@ final _specs = <CommandSpec>[
   CommandSpec._('grade_reset', 'Remove all colour changes from a clip', {
     'timelineId': _timelineId,
     'clipId': _clipId,
+    'areaId': _areaId,
   }, (p, a, _) => _onGrade(p, a, (_) => Grade.none)),
 
   CommandSpec._('marker_set', 'Add a marker, or change one', {
@@ -931,7 +943,11 @@ final _specs = <CommandSpec>[
         ParamType.string,
         'line shows what is above it, band what is between two lines, free '
         'what is inside of points',
-        oneOf: ['none', for (final s in MaskShape.values) s.name],
+        oneOf: [
+          'none',
+          for (final s in MaskShape.values)
+            if (s != MaskShape.people) s.name,
+        ],
       ),
       'points': _optional(
         ParamType.pairs,
@@ -945,6 +961,61 @@ final _specs = <CommandSpec>[
       ),
     },
     _maskSet,
+  ),
+
+  CommandSpec._(
+    'area_set',
+    'Choose a part of a clip for colours and effects of its own, on top of '
+        "the clip's, or change that choice. The rest of the picture stays. "
+        'Then grade it with the grade commands and its areaId. It moves with '
+        'the clip, and keyframe_set can make it follow something. A new area '
+        'has a slightly soft edge',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'areaId': _optional(ParamType.string, 'Leave out for a new area'),
+      'shape': _optional(
+        ParamType.string,
+        'Needed for a new area. people finds them in every frame; line is all '
+        'above it, band what is between two lines, free what is inside of '
+        'points',
+        oneOf: [for (final s in MaskShape.values) s.name],
+      ),
+      'points': _optional(
+        ParamType.pairs,
+        'Only for free: the corners [x, y] of the shape, in order, as parts '
+        "of the clip's own picture from its top left. Sets the place and "
+        'size too',
+      ),
+      'inverted': _optional(
+        ParamType.boolean,
+        'All but this part, such as the background behind people. Default as '
+        'before',
+      ),
+      for (final p in ClipProp.values)
+        if (Area.has(p))
+          p.name: _optional(
+            ParamType.number,
+            '${p.description}. ${p.min} to ${p.max}. Replaces its keyframes',
+          ),
+    },
+    _areaSet,
+  ),
+
+  CommandSpec._(
+    'area_delete',
+    'Remove an area and its changes',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'areaId': const Param(ParamType.string, 'Area id'),
+    },
+    (p, a, _) => _onClip(p, a, (t, track, clip) {
+      final area = _area(clip, a.str('areaId'));
+      return [
+        clip.copyWith(areas: [...clip.areas]..remove(area)),
+      ];
+    }),
   ),
 
   CommandSpec._(
@@ -1016,6 +1087,7 @@ final _specs = <CommandSpec>[
     {
       'timelineId': _timelineId,
       'clipId': _clipId,
+      'areaId': _areaId,
       'property': _property,
       'atFrame': const Param(ParamType.integer, 'Timeline position'),
       'value': const Param(ParamType.number, 'Value, as in clip_set'),
@@ -1031,6 +1103,7 @@ final _specs = <CommandSpec>[
   CommandSpec._('keyframe_delete', 'Delete the keyframe at a moment', {
     'timelineId': _timelineId,
     'clipId': _clipId,
+    'areaId': _areaId,
     'property': _property,
     'atFrame': const Param(ParamType.integer, 'Timeline position'),
   }, _keyframeDelete),
@@ -1459,43 +1532,46 @@ Project _clipSpeedCurve(Project p, _Args a, String Function() _) =>
       ];
     });
 
-Project _clipReverse(Project p, _Args a, String Function() _) =>
-    _onClip(p, a, (t, track, clip) {
-      _needsMotion(p, clip);
-      if (clip.reversed == a.flag('reversed')) return [clip];
-      final end = p.mediaById(clip.mediaId).duration;
-      Easing mirrored(Easing e) => switch (e) {
-        Easing.easeIn => Easing.easeOut,
-        Easing.easeOut => Easing.easeIn,
-        _ => e,
-      };
-      return [
-        clip.copyWith(
-          reversed: !clip.reversed,
-          sourceIn: end - clip.sourceOut,
-          speedCurve: [
-            for (final s in clip.speedCurve.reversed)
-              SpeedPoint(end - s.at, s.speed),
-          ],
-          props: {
-            for (final MapEntry(:key, :value) in clip.props.entries)
-              key: value.moves
-                  ? Animated.keyed([
-                      for (final (i, k) in value.keys.indexed)
-                        Keyframe(
-                          end - k.at,
-                          k.value,
-                          // An easing belongs to the gap, not to the keyframe.
-                          i == 0
-                              ? Easing.linear
-                              : mirrored(value.keys[i - 1].easing),
-                        ),
-                    ])
-                  : value,
-          },
-        ),
-      ];
-    });
+Project _clipReverse(Project p, _Args a, String Function() _) => _onClip(p, a, (
+  t,
+  track,
+  clip,
+) {
+  _needsMotion(p, clip);
+  if (clip.reversed == a.flag('reversed')) return [clip];
+  final end = p.mediaById(clip.mediaId).duration;
+  Easing swapped(Easing e) => switch (e) {
+    Easing.easeIn => Easing.easeOut,
+    Easing.easeOut => Easing.easeIn,
+    _ => e,
+  };
+  Map<ClipProp, Animated> mirrored(Map<ClipProp, Animated> props) => {
+    for (final MapEntry(:key, :value) in props.entries)
+      key: value.moves
+          ? Animated.keyed([
+              for (final (i, k) in value.keys.indexed)
+                Keyframe(
+                  end - k.at,
+                  k.value,
+                  // An easing belongs to the gap, not to the keyframe.
+                  i == 0 ? Easing.linear : swapped(value.keys[i - 1].easing),
+                ),
+            ])
+          : value,
+  };
+  return [
+    clip.copyWith(
+      reversed: !clip.reversed,
+      sourceIn: end - clip.sourceOut,
+      speedCurve: [
+        for (final s in clip.speedCurve.reversed)
+          SpeedPoint(end - s.at, s.speed),
+      ],
+      props: mirrored(clip.props),
+      areas: [for (final x in clip.areas) x.withProps(mirrored(x.props))],
+    ),
+  ];
+});
 
 Project _clipFreeze(Project p, _Args a, String Function() newId) => _onTimeline(
   p,
@@ -1532,6 +1608,13 @@ Project _clipFreeze(Project p, _Args a, String Function() newId) => _onTimeline(
       mask: clip.mask,
       key: clip.key,
       onlyPeople: clip.onlyPeople,
+      areas: [
+        for (final x in clip.areas)
+          x.withProps({
+            for (final MapEntry(:key, :value) in x.props.entries)
+              key: Animated(value.valueAt(clip.sourceAt(at))),
+          }),
+      ],
       // Frozen on its first frame, the clip starts with the still.
       transition: at == clip.start ? clip.transition : null,
     );
@@ -1668,6 +1751,7 @@ Project _clipExtractAudio(Project p, _Args a, String Function() newId) =>
         key: () => null,
         onlyPeople: false,
         smooth: false,
+        areas: const [],
         transition: () => null,
       );
       final silenced = _replaceTrack(
@@ -1744,10 +1828,20 @@ Project _clipSet(Project p, _Args a, String Function() _) =>
       return [next];
     });
 
-/// The commands that turn any grade of a clip into [grade].
-List<CommandCall> gradeCalls(Grade grade, String timelineId, String clipId) {
+/// The commands that turn any grade of a clip, or of an area, into [grade].
+List<CommandCall> gradeCalls(
+  Grade grade,
+  String timelineId,
+  String clipId, {
+  String? areaId,
+}) {
   CommandCall call(String name, [Map<String, Object?> args = const {}]) =>
-      CommandCall(name, {'timelineId': timelineId, 'clipId': clipId, ...args});
+      CommandCall(name, {
+        'timelineId': timelineId,
+        'clipId': clipId,
+        'areaId': ?areaId,
+        ...args,
+      });
   return [
     call('grade_reset'),
     call('grade_set', {
@@ -1985,7 +2079,7 @@ Project _onGrade(Project p, _Args a, Grade Function(Grade) change) =>
       if (track.kind != TrackKind.video) {
         throw const EditException('Sound has no colours');
       }
-      return [clip.copyWith(grade: change(clip.grade))];
+      return [_orArea(clip, a, (c) => c.copyWith(grade: change(c.grade)))];
     });
 
 Project _gradeSet(Project p, _Args a, String Function() _) =>
@@ -2086,25 +2180,70 @@ Project _maskSet(Project p, _Args a, String Function() _) =>
       if (track.kind != TrackKind.video) {
         throw const EditException('Sound has no picture to mask');
       }
-      final shape = a.str('shape');
-      final points = a.opt<List<Object?>>('points')?.cast<List>();
-      if (points != null && shape != MaskShape.free.name) {
-        throw const EditException('Only the shape "free" has points');
+      if (a.str('shape') == 'none') return [clip.copyWith(mask: () => null)];
+      return [_withShape(p, t, clip, a)];
+    });
+
+/// [clip] with the mask that [a] describes. What it leaves out stays.
+Clip _withShape(Project p, Timeline t, Clip clip, _Args a) {
+  final old = clip.mask;
+  final shape = a.opt<String>('shape') ?? old?.shape.name;
+  if (shape == null) throw const EditException('A new area needs a shape');
+  final points = a.opt<List<Object?>>('points')?.cast<List>();
+  if (points != null && shape != MaskShape.free.name) {
+    throw const EditException('Only the shape "free" has points');
+  }
+  final inverted = a.opt<bool>('inverted') ?? old?.inverted ?? false;
+  if (points != null) return _drawMask(p, t, clip, points, inverted);
+  final kind = MaskShape.values.byName(shape);
+  final before = old?.points ?? const [];
+  if (kind == MaskShape.free && before.isEmpty) {
+    throw const EditException('A free mask needs points');
+  }
+  final mask = Mask(
+    kind,
+    inverted: inverted,
+    points: kind == MaskShape.free ? before : const [],
+  );
+  return clip.copyWith(mask: () => mask);
+}
+
+Area _area(Clip clip, String id) => clip.areas.firstWhere(
+  (area) => area.id == id,
+  orElse: () => throw EditException('No area with id "$id" in this clip'),
+);
+
+/// Changes a clip, or only the area of it that [a] names.
+Clip _orArea(Clip clip, _Args a, Clip Function(Clip) change) {
+  final id = a.opt<String>('areaId');
+  if (id == null) return change(clip);
+  return clip.withArea(id, change(clip.lookingLike(_area(clip, id))));
+}
+
+Project _areaSet(Project p, _Args a, String Function() newId) =>
+    _onClip(p, a, (t, track, clip) {
+      if (track.kind != TrackKind.video) {
+        throw const EditException('Sound has no picture');
       }
-      if (shape == 'none') return [clip.copyWith(mask: () => null)];
-      final inverted = a.opt<bool>('inverted') ?? clip.mask?.inverted ?? false;
-      final kind = MaskShape.values.byName(shape);
-      if (points != null) return [_drawMask(p, t, clip, points, inverted)];
-      final old = clip.mask?.points ?? const [];
-      if (kind == MaskShape.free && old.isEmpty) {
-        throw const EditException('A free mask needs points');
-      }
-      final mask = Mask(
-        kind,
-        inverted: inverted,
-        points: kind == MaskShape.free ? old : const [],
+      final id = a.opt<String>('areaId');
+      var changed = _withShape(
+        p,
+        t,
+        id == null
+            ? clip.copyWith(
+                props: const {ClipProp.maskFeather: Animated(0.1)},
+                mask: () => null,
+                grade: Grade.none,
+              )
+            : clip.lookingLike(_area(clip, id)),
+        a,
       );
-      return [clip.copyWith(mask: () => mask)];
+      for (final prop in ClipProp.values) {
+        if (!Area.has(prop)) continue;
+        final value = a.opt<num>(prop.name)?.toDouble();
+        if (value != null) changed = changed.withProp(prop, Animated(value));
+      }
+      return [clip.withArea(id ?? newId(), changed)];
     });
 
 /// A mask in the shape of [points], which are parts of the drawn picture.
@@ -2203,47 +2342,47 @@ Keyframe? keyframeAt(Clip clip, ClipProp prop, int at, FrameRate rate) {
 }
 
 Project _keyframeSet(Project p, _Args a, String Function() _) =>
-    _onClip(p, a, (t, track, clip) {
-      final prop = ClipProp.values.byName(a.str('property'));
-      final at = _insideClip(t, clip, a.integer('atFrame'));
+    _onKeyframes(p, a, (t, clip, prop, at) {
       final old = keyframeAt(clip, prop, at, t.frameRate);
       final easing = a.opt<String>('easing');
-      return [
-        clip.withProp(
-          prop,
-          Animated.keyed([
-            for (final k in clip.prop(prop).keys)
-              if (k != old) k,
-            Keyframe(
-              old?.at ?? clip.sourceAt(at),
-              a.opt<num>('value')!.toDouble(),
-              easing == null
-                  ? old?.easing ?? Easing.linear
-                  : Easing.values.byName(easing),
-            ),
-          ]),
+      return Animated.keyed([
+        for (final k in clip.prop(prop).keys)
+          if (k != old) k,
+        Keyframe(
+          old?.at ?? clip.sourceAt(at),
+          a.opt<num>('value')!.toDouble(),
+          easing == null
+              ? old?.easing ?? Easing.linear
+              : Easing.values.byName(easing),
         ),
-      ];
+      ]);
     });
 
 Project _keyframeDelete(Project p, _Args a, String Function() _) =>
-    _onClip(p, a, (t, track, clip) {
-      final prop = ClipProp.values.byName(a.str('property'));
-      final at = _insideClip(t, clip, a.integer('atFrame'));
+    _onKeyframes(p, a, (t, clip, prop, at) {
       final old = keyframeAt(clip, prop, at, t.frameRate);
       if (old == null) throw const EditException('No keyframe there');
       final rest = [
         for (final k in clip.prop(prop).keys)
           if (k != old) k,
       ];
-      return [
-        clip.withProp(
-          prop,
-          // The last keyframe leaves its value behind.
-          rest.isEmpty ? Animated(old.value) : Animated.keyed(rest),
-        ),
-      ];
+      // The last keyframe leaves its value behind.
+      return rest.isEmpty ? Animated(old.value) : Animated.keyed(rest);
     });
+
+/// Changes how the property that [a] names moves, on a clip or an area of it.
+Project _onKeyframes(
+  Project p,
+  _Args a,
+  Animated Function(Timeline, Clip, ClipProp, int at) change,
+) => _onClip(p, a, (t, track, clip) {
+  final prop = ClipProp.values.byName(a.str('property'));
+  if (a.opt<String>('areaId') != null && !Area.has(prop)) {
+    throw EditException('An area has no ${prop.name} of its own');
+  }
+  final at = _insideClip(t, clip, a.integer('atFrame'));
+  return [_orArea(clip, a, (c) => c.withProp(prop, change(t, c, prop, at)))];
+});
 
 int _insideClip(Timeline t, Clip clip, int frame) {
   final at = t.frameRate.toTicks(frame);

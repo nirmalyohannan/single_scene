@@ -384,7 +384,10 @@ class EditorController extends ChangeNotifier {
       project,
       shown,
       graded: !_original,
-      showRangeOf: _showRange && !_original ? _selectedClipId : null,
+      showRangeOf: _showRange && !_original
+          ? area?.id ?? _selectedClipId
+          : null,
+      tintedArea: _original ? null : _tintedArea,
       proxies: proxies.shown,
     );
     // The microphone would pick up the sound.
@@ -492,7 +495,87 @@ class EditorController extends ChangeNotifier {
   void select(String? clipId) {
     _selectedClipId = clipId;
     _chosenTrackId = null;
+    if (_choosingArea) _areaId = selected?.$2.areas.lastOrNull?.id;
     notifyListeners();
+  }
+
+  // Selections: areas of a clip with colours and effects of their own
+
+  /// Whether what changes the selected clip should change an area of it.
+  bool get choosingArea => _choosingArea;
+  var _choosingArea = false;
+  String? _areaId;
+
+  /// The area that is being edited. Null while a new one is chosen.
+  Area? get area => !_choosingArea
+      ? null
+      : selected?.$2.areas.where((a) => a.id == _areaId).firstOrNull;
+
+  /// The selected clip, looking like the area that is being edited.
+  Clip? get edited {
+    final clip = selected?.$2;
+    final area = this.area;
+    return clip == null || area == null ? clip : clip.lookingLike(area);
+  }
+
+  void openAreas() {
+    _choosingArea = true;
+    chooseArea(selected?.$2.areas.lastOrNull?.id);
+  }
+
+  void closeAreas() {
+    _choosingArea = false;
+    _areaId = null;
+    tintedArea = null;
+    if (!_disposed) notifyListeners();
+  }
+
+  void chooseArea(String? id) {
+    _areaId = id;
+    notifyListeners();
+  }
+
+  /// The area that the preview shows in red, to see where it is.
+  set tintedArea(String? id) {
+    if (id == _tintedArea || _disposed) return;
+    _tintedArea = id;
+    unawaited(_updatePreview());
+  }
+
+  String? _tintedArea;
+
+  /// Changes the shape of the mask, or of the area that is being edited. A new
+  /// area is made if there is none.
+  void setShape(Map<String, Object?> args) {
+    final clip = selected?.$2;
+    if (clip == null) return;
+    if (!_choosingArea) {
+      edit('mask_set', {'clipId': clip.id, ...args});
+      return;
+    }
+    final made = edit('area_set', {
+      'clipId': clip.id,
+      'areaId': ?area?.id,
+      ...args,
+    });
+    if (made?.createdIds.firstOrNull case final id?) chooseArea(id);
+  }
+
+  /// Whether the preview shows the outline of the area being edited.
+  bool get areaEdge => _areaEdge;
+  var _areaEdge = false;
+  set areaEdge(bool on) {
+    if (on == _areaEdge || _disposed) return;
+    _areaEdge = on;
+    notifyListeners();
+  }
+
+  void deleteArea() {
+    final id = area?.id;
+    final clip = selected?.$2;
+    if (id == null || clip == null) return;
+    edit('area_delete', {'clipId': clip.id, 'areaId': id});
+    chooseArea(selected?.$2.areas.lastOrNull?.id);
   }
 
   // Tracks
@@ -567,16 +650,15 @@ class EditorController extends ChangeNotifier {
     maskLine.value = [...line, at];
   }
 
-  /// Gives [clip] a mask in the shape of the drawn line.
+  /// Gives [clip], or the area that is being edited, the shape of the drawn line.
   void endMaskLine(Clip clip, Placement place) {
     final line = maskLine.value;
     maskLine.value = const [];
     touch.value = PreviewTouch.mask;
-    if (line.length < 8) return _report('Draw around what you want to keep');
+    if (line.length < 8) return _report('Draw all the way around it');
     final step = max(1, (line.length / 200).ceil());
     final view = Size(timeline.width.toDouble(), timeline.height.toDouble());
-    edit('mask_set', {
-      'clipId': clip.id,
+    setShape({
       'shape': 'free',
       'points': [
         for (var i = 0; i < line.length; i += step)
@@ -590,7 +672,7 @@ class EditorController extends ChangeNotifier {
     });
   }
 
-  /// Gives [clip] a mask shaped like something that can be drawn.
+  /// The same with something that can be drawn.
   void setMaskShape(Clip clip, DrawTool tool, Placement place) {
     final drawn = Stroke(
       tool: tool,
@@ -600,8 +682,7 @@ class EditorController extends ChangeNotifier {
     final across = place.size.width * timeline.width;
     final down = place.size.height * timeline.height;
     final side = min(across, down);
-    edit('mask_set', {
-      'clipId': clip.id,
+    setShape({
       'shape': 'free',
       'points': [
         for (final (x, y) in drawn)
@@ -1011,6 +1092,20 @@ class EditorController extends ChangeNotifier {
 
   /// Never disposed, because a closing panel still resets it.
   final touch = ValueNotifier(PreviewTouch.clip);
+  Object? _touchOwner;
+
+  /// Lets [panel] say what a touch of the preview does.
+  void useTouch(Object panel, PreviewTouch what) {
+    _touchOwner = panel;
+    touch.value = what;
+  }
+
+  /// Goes back to the usual, unless another panel has opened since.
+  void releaseTouch(Object panel) {
+    if (panel != _touchOwner) return;
+    _touchOwner = null;
+    touch.value = _choosingArea ? PreviewTouch.mask : PreviewTouch.clip;
+  }
 
   /// Makes the colour at [point] see-through. [point] is a place in the drawn
   /// part of the selected clip, from 0 to 1.
@@ -1078,24 +1173,25 @@ class EditorController extends ChangeNotifier {
 
   List<Look> get savedLooks => _savedLooks;
 
-  /// Runs a grade command on the selected clip.
+  /// Runs a grade command on the selected clip, or on the area being edited.
   void editGrade(
     String name, [
     Map<String, Object?> args = const {},
     String? group,
   ]) {
     final clip = selected?.$2;
-    if (clip != null) edit(name, {'clipId': clip.id, ...args}, group: group);
+    if (clip == null) return;
+    edit(name, {'clipId': clip.id, 'areaId': ?area?.id, ...args}, group: group);
   }
 
   void applyLook(Grade grade) {
-    final clip = selected?.$2;
+    final clip = edited;
     if (clip == null) return;
     // A look changes how the chosen colours appear, not which ones they are.
     final whole = grade.range == null
         ? grade.withRange(clip.grade.range)
         : grade;
-    run(gradeCalls(whole, _timelineId, clip.id));
+    run(gradeCalls(whole, _timelineId, clip.id, areaId: area?.id));
   }
 
   /// Adds a .cube file and uses it on the selected clip.
@@ -1151,9 +1247,10 @@ class EditorController extends ChangeNotifier {
     final clip = selected?.$2;
     if (clip == null || !_active) return;
     final timelineId = _timelineId;
+    final areaId = area?.id;
     // The range is judged before the clip's own grade, so look at that.
     await _engine.setScene(
-      sceneOf(project, timeline, ungradedId: clip.id),
+      sceneOf(project, timeline, ungradedId: areaId ?? clip.id),
       position.value,
     );
     final pixels = await _engine.scopePixels();
@@ -1165,6 +1262,7 @@ class EditorController extends ChangeNotifier {
       CommandCall('grade_set_range', {
         'timelineId': timelineId,
         'clipId': clip.id,
+        'areaId': ?areaId,
         ...range.toJson(),
       }),
     ]);
@@ -1359,17 +1457,23 @@ class EditorController extends ChangeNotifier {
   int get _frame => timeline.frameRate.floorFrame(position.value);
   int get _frameStart => timeline.frameRate.toTicks(_frame);
 
-  /// The selected clip's keyframe at the playhead.
+  /// The keyframe at the playhead of what is being edited.
   Keyframe? keyframeHere(ClipProp prop) {
-    final clip = selected?.$2;
+    final clip = edited;
     return clip == null
         ? null
         : keyframeAt(clip, prop, _frameStart, timeline.frameRate);
   }
 
-  /// Changes the selected clip. A value that moves gets a keyframe here.
+  /// The area that a change of [prop] is meant for, if any.
+  Map<String, Object?> _target(ClipProp prop) => {
+    'areaId': ?Area.has(prop) ? area?.id : null,
+  };
+
+  /// Changes the selected clip, or the area being edited. A value that moves
+  /// gets a keyframe here.
   void setProps(Map<ClipProp, double> values, {String? group}) {
-    final clip = selected?.$2;
+    final clip = edited;
     if (clip == null) return;
     run([
       for (final MapEntry(key: prop, :value) in values.entries)
@@ -1377,17 +1481,30 @@ class EditorController extends ChangeNotifier {
           CommandCall('keyframe_set', {
             'timelineId': _timelineId,
             'clipId': clip.id,
+            ..._target(prop),
             'property': prop.name,
             'atFrame': _frame,
             'value': value,
           })
         else
-          CommandCall('clip_set', {
-            'timelineId': _timelineId,
-            'clipId': clip.id,
-            prop.name: value,
-          }),
+          _fixed(clip, prop, value),
     ], group: group);
+  }
+
+  CommandCall _fixed(Clip clip, ClipProp prop, double value) {
+    final target = _target(prop);
+    return CommandCall(target.isEmpty ? 'clip_set' : 'area_set', {
+      'timelineId': _timelineId,
+      'clipId': clip.id,
+      ...target,
+      prop.name: value,
+    });
+  }
+
+  /// Gives [prop] one value at every moment, without keyframes.
+  void fixProp(ClipProp prop, double value) {
+    final clip = edited;
+    if (clip != null) run([_fixed(clip, prop, value)]);
   }
 
   /// Moves a clip so that it starts at [ticks], between its neighbours.
@@ -1458,9 +1575,14 @@ class EditorController extends ChangeNotifier {
   }
 
   void toggleKeyframe(ClipProp prop) {
-    final clip = selected?.$2;
+    final clip = edited;
     if (clip == null) return;
-    final args = {'clipId': clip.id, 'property': prop.name, 'atFrame': _frame};
+    final args = {
+      'clipId': clip.id,
+      ..._target(prop),
+      'property': prop.name,
+      'atFrame': _frame,
+    };
     if (keyframeHere(prop) != null) {
       edit('keyframe_delete', args);
     } else {

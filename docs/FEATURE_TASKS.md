@@ -56,6 +56,7 @@ Edits has only "Add version" in the project menu (S).
 - [x] P2 Transitions between clips (W)
 - [x] P4 Masks (S), also on colour layers (+)
 - [x] P8 Heart, star and hand-drawn masks (+)
+- [x] P8 Selections: parts of a clip (a shape, a drawn line, the people or the background) with colours and effects of their own (+)
 - [x] P4 Green screen (S)
 - [x] P7 Cutout of people (S), on the phone (ADR 0007). Tried with a real person: clean edges, no flicker. Someone behind stays visible while they touch the outline of the main person
 - [x] P4 Effects (S), 11 to start with: blur, glow, pixels, wave, glitch, colour split, screen lines, grain, flicker, shake, pulse

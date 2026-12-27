@@ -15,6 +15,7 @@
 | Editor state, import, autosave | `lib/editor/editor_controller.dart` | `EditorController` |
 | Editor screen | `lib/editor/editor_page.dart` | `EditorPage` |
 | Timeline gestures and drawing | `lib/editor/timeline_view.dart` | `TimelineView` |
+| Dragging clips between tracks, empty tracks | `lib/editor/timeline_view.dart`, `lib/editor/timeline_math.dart`, `packages/scene_core/lib/src/commands.dart` | `_Drag`, `_NewTrack`, `rowAt`, `clip_move`, `track_move` |
 | Animatable properties, easing, transitions | `packages/scene_core/lib/src/animation.dart` | `ClipProp`, `Animated`, `Transition` |
 | The same values in the engine | `android/app/src/main/kotlin/com/example/single_scene/engine/Animated.kt` | `Animated` |
 | Speed curves, reverse, freeze | `packages/scene_core/lib/src/retime.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Retime.kt`, `lib/editor/speed_sheet.dart` | `SpeedPoint`, `Clip.mediaAt`, `SceneClip.pictureTimeUs` |
@@ -27,7 +28,8 @@
 | Auto correction | `lib/grading/auto_grade.dart` | `autoGrade` |
 | Text | `packages/scene_core/lib/src/text.dart`, `lib/editor/text_panel.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/TextPicture.kt` | `TextContent`, `TextPanel`, `TextLayout` |
 | Subtitle files | `packages/scene_core/lib/src/subtitles.dart` | `parseSubtitles`, `writeSrt` |
-| Masks, green screen | `packages/scene_core/lib/src/mask.dart`, `lib/editor/clip_panel.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Mask.kt`, `android/app/src/main/kotlin/com/example/single_scene/engine/Compositor.kt` | `Mask`, `ChromaKey`, `PreviewTouch`, `setMask`, `setKey` |
+| Masks, green screen | `packages/scene_core/lib/src/mask.dart`, `lib/editor/clip_panel.dart`, `lib/editor/mask_controls.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Mask.kt`, `android/app/src/main/kotlin/com/example/single_scene/engine/Compositor.kt` | `Mask`, `ChromaKey`, `PreviewTouch`, `setMask`, `setKey` |
+| Selections (called areas in the code) | `packages/scene_core/lib/src/area.dart`, `lib/editor/area_panel.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Scene.kt`, `android/app/src/main/kotlin/com/example/single_scene/engine/Compositor.kt` | `Area`, `Clip.lookingLike`, `AreaPanel`, `EditorController.edited`, `SceneArea`, `AreaLook`, `paintArea` |
 | Effects | `packages/scene_core/lib/src/animation.dart` (the `fx…` properties), `android/app/src/main/kotlin/com/example/single_scene/engine/Effects.kt`, `android/app/src/main/kotlin/com/example/single_scene/engine/EffectPass.kt` | `ClipProp`, `Effects`, `EffectPass` |
 | Captions from speech | `android/app/src/main/kotlin/com/example/single_scene/SpeechToText.kt`, `packages/scene_core/lib/src/captions.dart`, `lib/editor/speech_sheet.dart` | `SpeechToText`, `captionsFromWords`, `SpeechSheet` |
 | Clips without a file (text, colour layer) | `packages/scene_core/lib/src/model.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Compositor.kt` | `builtInMedia`, `adjust` |

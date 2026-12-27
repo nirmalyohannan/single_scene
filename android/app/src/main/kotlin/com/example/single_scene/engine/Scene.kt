@@ -101,9 +101,14 @@ data class SceneClip(
     val onlyPeople: Boolean = false,
     /** Whether pictures are made between the frames of a slow video. */
     val smooth: Boolean = false,
+    /** Parts with colours and effects of their own, the lowest first. */
+    val areas: List<SceneArea> = emptyList(),
 ) {
     /** Changes when its open picture can no longer be used. */
     val pictureKey: Any get() = text ?: drawing ?: nested?.let { "$path ${it.width} ${it.height}" } ?: path
+
+    /** Whether the people in its picture have to be found. */
+    val needsPeople get() = onlyPeople || areas.any { it.shape.name == MaskShape.PEOPLE }
 
     val isVideo get() = !isImage && !isAdjustment && text == null && drawing == null && nested == null
 
@@ -184,9 +189,35 @@ data class SceneClip(
             keepPitch = map["keepPitch"] as Boolean? ?: false,
             onlyPeople = map["onlyPeople"] as Boolean? ?: false,
             smooth = map["smooth"] as Boolean? ?: false,
+            areas = (map["areas"] as List<*>?)?.map { SceneArea.fromMap(it as Map<*, *>) } ?: emptyList(),
             nested = (map["nested"] as Map<*, *>?)?.let(Scene::fromMap),
             )
         }
+    }
+}
+
+/** A part of a clip's picture, over time. Its values use the clip's footage clock. */
+data class SceneArea(
+    val shape: MaskShape,
+    val props: Map<String, Animated> = emptyMap(),
+    val grade: Grade? = null,
+) {
+    val effects = props.filterKeys { it.startsWith("fx") }
+
+    fun mask(sourceUs: Long): Mask {
+        fun now(name: String, usual: Float) = props[name]?.at(sourceUs)?.toFloat() ?: usual
+        return Mask(
+            shape, now("maskX", 0f), now("maskY", 0f), now("maskWidth", 0.6f), now("maskHeight", 0.6f),
+            now("maskRotation", 0f), now("maskRound", 0f), now("maskFeather", 0f),
+        )
+    }
+
+    companion object {
+        fun fromMap(map: Map<*, *>) = SceneArea(
+            MaskShape.from(map["mask"] as List<*>)!!,
+            (map["props"] as Map<*, *>).entries.associate { (name, value) -> name as String to Animated.from(value, 0.0) },
+            Grade.from(map["grade"] as Map<*, *>?),
+        )
     }
 }
 

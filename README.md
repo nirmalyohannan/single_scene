@@ -12,7 +12,7 @@
 - Main track with overlay, sound and text tracks; trim, split, ripple, roll, slip and slide; speed curves, reverse, freeze frames
 - Several timelines per project: clone, compare, nest, and change the shape for another platform
 - Smooth slow motion that makes the missing pictures
-- Keyframes, transitions, masks (also drawn by hand), blend modes, green screen, cutting out people, effects, stickers and drawings
+- Keyframes, transitions, masks (also drawn by hand), selections with colours and effects of their own, blend modes, green screen, cutting out people, effects, stickers and drawings
 - Undo that survives closing the app; backups of projects in one file
 - Small copies of large videos for the preview, if you want them. Exports always use the originals
 

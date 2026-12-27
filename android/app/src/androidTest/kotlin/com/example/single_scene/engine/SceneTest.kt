@@ -944,6 +944,100 @@ class SceneTest {
     }
 
     @Test
+    fun areasChangeOnlyTheirPart() {
+        val invert = Grade(curves = FloatArray(768) { 1 - (it / 3) / 255f })
+        val plain = SceneClip(image(), 0, 1_000_000, id = "a", isImage = true)
+        val green = Color.rgb(20, 200, 90)
+        val pink = Color.rgb(235, 55, 165)
+        val half = mapOf("maskWidth" to Animated(0.5), "maskHeight" to Animated(0.5))
+        fun area(name: String, inverted: Boolean = false, grade: Grade? = invert, props: Map<String, Animated> = half) =
+            SceneArea(MaskShape(name, inverted), props, grade)
+        fun check(what: String, clip: SceneClip, vararg expected: Triple<Int, Int, Int>) =
+            rendered(scene(listOf(clip))) { pixel ->
+                for ((x, y, color) in expected) assertClose(color, pixel(x, y), "$what $x,$y")
+            }
+        val circle = plain.copy(areas = listOf(area("circle")))
+        // The picture is 240 pixels wide, with black beside it.
+        check(
+            "circle", circle,
+            Triple(160, 120, pink), Triple(216, 120, pink), Triple(224, 120, green), Triple(160, 56, green),
+            Triple(20, 120, Color.BLACK),
+        )
+        check(
+            "inverted", plain.copy(areas = listOf(area("circle", true))),
+            Triple(160, 120, green), Triple(224, 120, pink), Triple(20, 120, Color.BLACK),
+        )
+        check(
+            "over the grade", circle.copy(grade = invert),
+            Triple(160, 120, green), Triple(224, 120, pink),
+        )
+        check(
+            "one over another", plain.copy(areas = listOf(area("circle"), area("line", props = emptyMap()))),
+            Triple(160, 100, green), Triple(160, 140, pink), Triple(60, 100, pink), Triple(60, 140, green),
+        )
+        // It goes where the clip goes.
+        check(
+            "moved with the clip", circle.copy(scale = Animated(0.5), x = Animated(0.25), rotation = Animated(30.0)),
+            Triple(240, 120, pink), Triple(266, 120, pink), Triple(272, 120, green), Triple(160, 120, Color.BLACK),
+        )
+        check(
+            "see-through", circle.copy(opacity = Animated(0.5)),
+            Triple(160, 120, Color.rgb(118, 28, 83)), Triple(224, 120, Color.rgb(10, 100, 45)),
+        )
+        check(
+            "in what a mask leaves", circle.copy(mask = MaskShape("line")),
+            Triple(160, 100, pink), Triple(160, 140, Color.BLACK), Triple(224, 100, green),
+        )
+        val moving = half + ("maskX" to Animated.from(listOf(listOf(0, -0.25, "linear"), listOf(1_000_000, 0.25, "linear")), 0.0))
+        rendered(scene(listOf(plain.copy(areas = listOf(area("circle", props = moving))))), 500_000) { pixel ->
+            assertClose(pink, pixel(160, 120), "halfway")
+            assertClose(green, pixel(224, 120), "beside it")
+        }
+
+        // Effects: large pixels mix the four colours only inside.
+        val sharp = rendered(scene(listOf(SceneClip(quarters(), 0, 1_000_000, isImage = true)))) { p ->
+            listOf(p(158, 60), p(158, 200))
+        }
+        rendered(
+            scene(
+                listOf(
+                    SceneClip(
+                        quarters(), 0, 1_000_000, isImage = true,
+                        areas = listOf(area("line", grade = null, props = mapOf("fxBlur" to Animated(1.0)))),
+                    ),
+                ),
+            ),
+        ) { p ->
+            assertTrue("blurred above", abs(Color.red(p(158, 60)) - Color.red(sharp[0])) > 40)
+            assertClose(sharp[1], p(158, 200), "sharp below")
+        }
+    }
+
+    @Test
+    fun anAreaCanBeThePeople() {
+        val invert = Grade(curves = FloatArray(768) { 1 - (it / 3) / 255f })
+        val clip = SceneClip(somebody(), 0, 1_000_000, id = "p", isImage = true)
+        fun seen(clip: SceneClip) = rendered(Scene(256, 256, 30, 1, listOf(listOf(clip)), emptyList())) { p ->
+            listOf(p(128, 220), p(20, 40))
+        }
+        fun inverted(color: Int) = Color.rgb(255 - Color.red(color), 255 - Color.green(color), 255 - Color.blue(color))
+        val (body, sky) = seen(clip)
+        fun people(outside: Boolean) = clip.copy(
+            // Also over a strong grade, which changes the colours that the edge goes by.
+            areas = listOf(SceneArea(MaskShape("people", outside), emptyMap(), invert)),
+        )
+        val inside = seen(people(false))
+        assertClose(inverted(body), inside[0], "the person")
+        assertClose(sky, inside[1], "the sky")
+        val outside = seen(people(true))
+        assertClose(body, outside[0], "the person stays")
+        assertClose(inverted(sky), outside[1], "the sky changes")
+        val graded = seen(people(false).copy(grade = invert))
+        assertClose(body, graded[0], "twice inverted")
+        assertClose(inverted(sky), graded[1], "once inverted")
+    }
+
+    @Test
     fun aMaskOnAColourLayerLimitsTheGrade() {
         val invert = Grade(curves = FloatArray(768) { 1 - (it / 3) / 255f })
         val bottom = SceneClip(image(), 0, 1_000_000, isImage = true)

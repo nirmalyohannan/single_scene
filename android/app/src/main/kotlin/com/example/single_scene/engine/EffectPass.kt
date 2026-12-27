@@ -54,8 +54,6 @@ class Surface(override val codedWidth: Int, override val codedHeight: Int) : Pic
  * frame's height, so every resolution looks the same.
  */
 class EffectPass(private val width: Int, private val height: Int, private val quad: Int) : AutoCloseable {
-    /** Where the compositor draws the picture to change. */
-    val source = Surface(width, height)
     private val result = Surface(width, height)
     private val main = Compositor.program(Compositor.OUTPUT_VERTEX, MAIN)
     private val shrink = Compositor.program(Compositor.OUTPUT_VERTEX, SHRINK)
@@ -146,7 +144,7 @@ class EffectPass(private val width: Int, private val height: Int, private val qu
     }
 
     override fun close() {
-        listOf(source, result, blur, glow).forEach { it.close() }
+        listOf(result, blur, glow).forEach { it.close() }
         for (program in intArrayOf(main, shrink, spread)) GLES30.glDeleteProgram(program)
     }
 

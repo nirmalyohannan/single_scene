@@ -175,8 +175,8 @@ const editInstructions = <String, List<EditInstruction>>{
       'Moody and dark',
       'Exposure about -0.3 to -0.5, contrast about 0.2, highlights about -0.3, '
           'saturation about -0.2, slightly cool shadows, vignette about 0.25. '
-          'Faces must stay readable: brighten them with a soft mask on a '
-          'colour layer if needed.',
+          'Faces must stay readable: brighten them with a soft area '
+          'on the clip if needed.',
     ),
     EditInstruction(
       'Film look',

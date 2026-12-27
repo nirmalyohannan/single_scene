@@ -1,6 +1,5 @@
 import 'dart:math';
 
-import 'subtitles.dart';
 import 'time.dart';
 
 /// A caption, and when each of its words starts.

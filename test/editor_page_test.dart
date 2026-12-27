@@ -206,6 +206,54 @@ void main() {
     expect(find.widgetWithText(ListTile, 'Voice'), findsOneWidget);
   });
 
+  testWidgets('a selection is chosen, graded and deleted', (t) async {
+    await open(t);
+    await t.tap(find.bySemanticsLabel('Clip Photo'));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(
+      find.text('Selection'),
+      60,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('tools')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await t.tap(find.text('Selection'));
+    await t.pumpAndSettle();
+    expect(find.text('Effects'), findsNothing);
+    await t.tap(find.text('Circle'));
+    await t.pumpAndSettle();
+    expect(find.text('Show it in red'), findsOneWidget);
+    await t.tap(find.text('Colour').first);
+    await t.pumpAndSettle();
+    expect(find.text('Hold to compare'), findsOneWidget);
+    // Those are for a whole clip.
+    expect(find.byTooltip('Use on all clips'), findsNothing);
+    expect(find.text('Log'), findsNothing);
+    await t.ensureVisible(find.text('Effects', skipOffstage: false));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Effects'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Pixels'));
+    await t.pumpAndSettle();
+    expect(find.text('Shake'), findsNothing);
+    final effects = find.ancestor(
+      of: find.widgetWithText(FilterChip, 'Pixels'),
+      matching: find.byType(ListView),
+    );
+    await t.drag(effects.first, const Offset(0, -300));
+    await t.pumpAndSettle();
+    expect(find.byType(Slider), findsOneWidget);
+    await t.ensureVisible(find.byTooltip('Selections', skipOffstage: false));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Selections'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Delete Circle'));
+    await t.pumpAndSettle();
+    expect(find.text('People'), findsOneWidget);
+    expect(find.text('Effects'), findsNothing);
+  });
+
   testWidgets('every timeline keeps its zoom', (t) async {
     await open(t);
     double zoom() => t.getSize(find.bySemanticsLabel('Clip Photo').first).width;

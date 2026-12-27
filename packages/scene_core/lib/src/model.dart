@@ -1,4 +1,5 @@
 import 'animation.dart';
+import 'area.dart';
 import 'drawing.dart';
 import 'fonts.dart';
 import 'grade.dart';
@@ -165,6 +166,7 @@ class Clip {
     this.key,
     this.onlyPeople = false,
     this.smooth = false,
+    this.areas = const [],
   });
 
   final String id;
@@ -219,6 +221,40 @@ class Clip {
 
   /// Whether slow motion makes pictures between those of the footage.
   final bool smooth;
+
+  /// Parts with colours and effects of their own. Later ones are on top.
+  final List<Area> areas;
+
+  /// This clip with the mask, effects and grade of [area] in place of its own,
+  /// so that whatever changes a clip can change an area. See [withArea].
+  Clip lookingLike(Area area) => copyWith(
+    mask: () => area.mask,
+    grade: area.grade,
+    props: {
+      for (final e in props.entries)
+        if (!Area.has(e.key)) e.key: e.value,
+      ...area.props,
+    },
+  );
+
+  /// Puts what [changed] looks like into the area [id], or into a new one.
+  Clip withArea(String id, Clip changed) {
+    final area = Area(
+      id: id,
+      mask: changed.mask!,
+      grade: changed.grade,
+      props: {
+        for (final e in changed.props.entries)
+          if (Area.has(e.key)) e.key: e.value,
+      },
+    );
+    return copyWith(
+      areas: [
+        for (final old in areas) old.id == id ? area : old,
+        if (!areas.any((a) => a.id == id)) area,
+      ],
+    );
+  }
 
   int get end => start + duration;
 
@@ -293,6 +329,7 @@ class Clip {
     ChromaKey? Function()? key,
     bool? onlyPeople,
     bool? smooth,
+    List<Area>? areas,
   }) => Clip(
     id: id ?? this.id,
     mediaId: mediaId,
@@ -319,6 +356,7 @@ class Clip {
     key: key == null ? this.key : key(),
     onlyPeople: onlyPeople ?? this.onlyPeople,
     smooth: smooth ?? this.smooth,
+    areas: areas ?? this.areas,
   );
 
   Map<String, Object?> toJson() => {
@@ -355,6 +393,7 @@ class Clip {
     if (key != null) 'key': key!.toJson(),
     if (onlyPeople) 'onlyPeople': true,
     if (smooth) 'smooth': true,
+    if (areas.isNotEmpty) 'areas': [for (final a in areas) a.toJson()],
   };
 
   factory Clip.fromJson(Map<String, Object?> j) {
@@ -401,6 +440,7 @@ class Clip {
       mask: j['mask'] == null ? null : Mask.fromJson(j['mask'] as List),
       onlyPeople: j['onlyPeople'] as bool? ?? false,
       smooth: j['smooth'] as bool? ?? false,
+      areas: _list(j['areas'] ?? const [], Area.fromJson),
       key: j['key'] == null
           ? null
           : ChromaKey.fromJson((j['key'] as Map).cast<String, Object?>()),
@@ -759,9 +799,14 @@ class Project {
         for (final clip in track.clips) {
           unique(clip.id);
           _validateClip(clip, track, pool[clip.mediaId]);
-          final lut = clip.grade.lut?.lutId;
-          if (lut != null && !luts.any((l) => l.id == lut)) {
-            throw EditException('No LUT with id "$lut"');
+          for (final grade in [
+            clip.grade,
+            for (final a in clip.areas) a.grade,
+          ]) {
+            final lut = grade.lut?.lutId;
+            if (lut != null && !luts.any((l) => l.id == lut)) {
+              throw EditException('No LUT with id "$lut"');
+            }
           }
           final font = clip.text?.fontId;
           if (font != null &&
@@ -817,7 +862,10 @@ class Project {
     if (clip.speedPercent < 10 || clip.speedPercent > 10000) {
       fail('speed must be between 10 and 10000 percent');
     }
-    for (final MapEntry(key: p, :value) in clip.props.entries) {
+    for (final MapEntry(key: p, :value) in <MapEntry<ClipProp, Animated>>[
+      ...clip.props.entries,
+      for (final area in clip.areas) ...area.props.entries,
+    ]) {
       for (final v in [
         if (!value.moves) value.fixed,
         for (final k in value.keys) k.value,
@@ -855,6 +903,30 @@ class Project {
       fail('has no moving picture to make smooth');
     }
     if (clip.mask?.problem case final problem?) fail(problem);
+    if (clip.mask?.shape == MaskShape.people) {
+      fail('shows only its people in another way');
+    }
+    if (clip.areas.isNotEmpty) {
+      if (media.kind == MediaKind.adjustment) {
+        fail('is a colour layer. Give it a mask instead of an area');
+      }
+      if (clip.isBuiltIn || track.kind != TrackKind.video) {
+        fail('has no picture to choose an area of');
+      }
+      if (clip.areas.length > Area.most) {
+        fail('has more than ${Area.most} areas');
+      }
+      if ({for (final a in clip.areas) a.id}.length != clip.areas.length) {
+        fail('has two areas with the same id');
+      }
+    }
+    for (final area in clip.areas) {
+      if (area.mask.problem case final problem?) fail(problem);
+      if (area.grade.problem case final problem?) fail('area grade: $problem');
+      if (!area.props.keys.every(Area.has)) {
+        fail('has a value that an area cannot have');
+      }
+    }
     if (clip.key case final key?) {
       if (!media.kind.isFile || track.kind != TrackKind.video) {
         fail('needs a picture for a green screen');

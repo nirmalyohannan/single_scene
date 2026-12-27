@@ -30,6 +30,16 @@ data class LayerLook(
     /** Replaces what the picture says about its colours. */
     val footage: Footage? = null,
     val effects: Effects? = null,
+    val areas: List<AreaLook> = emptyList(),
+)
+
+/** What changes in one part of a layer, on top of the changes of the whole layer. */
+data class AreaLook(
+    val mask: Mask,
+    val grade: Grade? = null,
+    val effects: Effects? = null,
+    /** Set if the part is where people are, whatever the place of [mask]. */
+    val people: PersonMask? = null,
 )
 
 /**
@@ -48,8 +58,11 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
     private val vertices = IntArray(1)
     private val curves = IntArray(1)
 
-    /** A copy of the frame for colour layers, made when first needed. */
+    /** A copy of what is about to change, made when first needed. */
     private var below: Surface? = null
+
+    /** One layer alone, before it goes on the frame. */
+    private val alone = lazy { Surface(width, height) }
     private val effectPass = lazy { EffectPass(width, height, vertices[0]) }
     private val luts = LinkedHashMap<String, LoadedLut>()
 
@@ -110,16 +123,48 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
     /** Draws on top of what is already there. */
     fun draw(picture: Picture, look: LayerLook) {
         useFrame()
-        val effects = look.effects ?: return paint(picture, look)
-        val moved = effects.move(look, width.toFloat() / height)
-        if (!effects.changesPicture) return paint(picture, moved)
-        val pass = effectPass.value
-        pass.source.clear()
+        val effects = look.effects
+        val moved = effects?.move(look, width.toFloat() / height) ?: look
+        val changes = effects?.changesPicture == true
+        if (!changes && look.areas.isEmpty()) return paint(picture, moved)
+        val layer = alone.value
+        layer.clear()
         GLES30.glDisable(GLES30.GL_BLEND)
         paint(picture, moved.copy(opacity = 1f, blend = "normal", from = 0f))
-        val result = pass.run(pass.source, effects)
+        for (area in look.areas) paintArea(layer, picture, moved, area)
+        val result = if (changes) effectPass.value.run(layer, effects!!) else layer
         useFrame()
         paint(result, LayerLook(footage = own, flipY = true, opacity = look.opacity, blend = look.blend, from = look.from))
+    }
+
+    /** Changes a part of what [layer] shows of a [picture] that was drawn there with [look]. */
+    private fun paintArea(layer: Surface, picture: Picture, look: LayerLook, area: AreaLook) {
+        layer.bind()
+        val before = copyInto()
+        val after = if (area.effects?.changesPicture == true) effectPass.value.run(before, area.effects) else before
+        layer.bind()
+        GLES30.glDisable(GLES30.GL_BLEND)
+        paint(
+            picture,
+            look.copy(
+                opacity = 1f, blend = "normal", from = 0f, gain = 1f, key = null,
+                grade = area.grade, mask = area.mask, people = area.people,
+            ),
+            over = before to after,
+        )
+    }
+
+    /** Copies what is drawn on now. */
+    private fun copyInto(): Surface {
+        val bound = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_DRAW_FRAMEBUFFER_BINDING, bound, 0)
+        // Making one changes what is drawn on.
+        val copy = below ?: Surface(width, height).also { below = it }
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, bound[0])
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, copy.textures[0])
+        GLES30.glCopyTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height)
+        return copy
     }
 
     /** Copies the frame. OpenGL images start at the bottom, pictures at the top. */
@@ -142,7 +187,11 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glEnable(GLES30.GL_BLEND)
     }
 
-    private fun paint(picture: Picture, look: LayerLook) {
+    /**
+     * Draws a picture. With [over], what was there before and the same with other effects,
+     * it only tells which part of the first changes to the graded second.
+     */
+    private fun paint(picture: Picture, look: LayerLook, over: Pair<Surface, Surface>? = null) {
         // The colours are already multiplied by opacity. The frame stays solid.
         val (from, to) = when (look.blend) {
             "normal" -> GLES30.GL_ONE to GLES30.GL_ONE_MINUS_SRC_ALPHA
@@ -194,6 +243,15 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, look.people?.texture?.get(0) ?: 0)
         GLES30.glUniform1i(at("uPeople"), 7)
         GLES30.glUniform1i(at("uOnlyPeople"), if (look.people == null) 0 else 1)
+        val inverted = look.people != null && look.mask?.shape?.let { it.name == MaskShape.PEOPLE && it.inverted } == true
+        GLES30.glUniform1i(at("uNoPeople"), if (inverted) 1 else 0)
+        GLES30.glUniform1i(at("uIsArea"), if (over == null) 0 else 1)
+        GLES30.glUniform2f(at("uFrame"), 1f / width, 1f / height)
+        for ((unit, name, surface) in listOf(Triple(9, "uBefore", over?.first), Triple(10, "uAfter", over?.second))) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, surface?.textures?.get(0) ?: 0)
+            GLES30.glUniform1i(at(name), unit)
+        }
         setGrade(look.grade, ::at)
         GLES30.glBindVertexArray(vertices[0])
         if (look.from > 0) {
@@ -210,11 +268,8 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
     fun adjust(
         grade: Grade?, opacity: Float, from: Float = 0f, mask: Mask? = null, effects: Effects? = null,
     ) {
-        val copy = below ?: Surface(width, height).also { below = it }
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, target[0])
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, copy.textures[0])
-        GLES30.glCopyTexSubImage2D(GLES30.GL_TEXTURE_2D, 0, 0, 0, 0, 0, width, height)
+        val copy = copyInto()
         // OpenGL images start at the bottom.
         val changed = if (effects?.changesPicture == true) effectPass.value.run(copy, effects) else copy
         useFrame()
@@ -225,7 +280,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
 
     /** Lengths are parts of the frame's height, so turning does not skew them. */
     private fun setMask(look: LayerLook, at: (String) -> Int) {
-        val mask = look.mask
+        val mask = look.mask?.takeIf { it.shape.name != MaskShape.PEOPLE }
         GLES30.glUniform1i(
             at("uMask"), if (mask == null) 0 else 1 + MASKS.indexOf(mask.shape.name).also { check(it >= 0) },
         )
@@ -436,6 +491,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glDeleteTextures(1, image, 0)
         GLES30.glDeleteTextures(1, curves, 0)
         below?.close()
+        if (alone.isInitialized()) alone.value.close()
         converter.close()
         if (effectPass.isInitialized()) effectPass.value.close()
         for (field in fields.values) GLES30.glDeleteTextures(1, intArrayOf(field.first), 0)
@@ -533,6 +589,11 @@ uniform sampler2D uMaskField;
 uniform float uMaskGrown;
 uniform bool uOnlyPeople;
 uniform sampler2D uPeople;
+uniform bool uNoPeople;
+uniform bool uIsArea;
+uniform sampler2D uBefore;
+uniform sampler2D uAfter;
+uniform vec2 uFrame;
 uniform bool uHasKey;
 uniform vec3 uKey;
 uniform vec3 uKeyHow;
@@ -553,20 +614,28 @@ vec4 read(vec2 at) {
   return vec4(uYuvToRgb * (yuv - uYuvOffset), 1.0);
 }
 
+// What is graded, a little way from this pixel.
+vec4 near(vec2 way) {
+  return uIsArea ? texture(uAfter, gl_FragCoord.xy * uFrame + way) : read(vTexture + way);
+}
+
+// An area starts from the layer, whose colours are the frame's already.
+vec3 framed(vec3 c) { return uIsArea ? c : converted(c); }
+
 // Averages nearby pixels that look alike, so grain goes and edges stay.
-vec4 calm(vec2 at, vec4 middle, vec2 dx, vec2 dy) {
+vec4 calm(vec4 middle, vec2 dx, vec2 dy) {
   // Steps of one pixel of the source or of the frame, whichever is larger.
-  vec2 stride = max(uPixel, abs(dx) + abs(dy));
+  vec2 stride = uIsArea ? uFrame : max(uPixel, abs(dx) + abs(dy));
   float reach = 0.02 + 0.13 * uDenoise;
   vec4 sum = middle;
   float total = 1.0;
   for (int x = -2; x <= 2; x++) {
     for (int y = -2; y <= 2; y++) {
       if (x == 0 && y == 0) continue;
-      vec4 near = read(at + vec2(x, y) * stride);
-      vec3 d = (near.rgb - middle.rgb) / reach;
+      vec4 other = near(vec2(x, y) * stride);
+      vec3 d = (other.rgb - middle.rgb) / reach;
       float w = exp(-0.5 * dot(d, d) - 0.12 * float(x * x + y * y));
-      sum += near * w;
+      sum += other * w;
       total += w;
     }
   }
@@ -795,7 +864,16 @@ void main() {
   vec2 inside = min(vCorner, 1.0 - vCorner) / fwidth(vCorner) + 0.5;
   float cover = clamp(min(inside.x, inside.y), 0.0, 1.0) * uOpacity;
   if (uMask > 0) cover *= masked();
-  if (uOnlyPeople && sum.a > 0.0) cover *= person(sum.rgb / sum.a);
+  if (uOnlyPeople && sum.a > 0.0) {
+    float part = person(sum.rgb / sum.a);
+    cover *= uNoPeople ? 1.0 - part : part;
+  }
+  if (uIsArea) {
+    sum = near(vec2(0.0));
+    raw = sum.rgb;
+    dx = vec2(uFrame.x, 0.0);
+    dy = vec2(0.0, uFrame.y);
+  }
   if (uHasKey && sum.a > 0.0) {
     vec3 c = sum.rgb / sum.a;
     float gone = 1.0 - uKeyHow.x;
@@ -809,16 +887,16 @@ void main() {
     c /= sum.a;
     vec3 g = c;
     if (uDenoise > 0.0) {
-      g = converted(calm(vTexture, vec4(raw, sum.a), dx, dy).rgb / sum.a);
+      g = framed(calm(vec4(raw, sum.a), dx, dy).rgb / sum.a);
       if (uHasKey) g = withoutSpill(g);
     }
     if (uStyle.y > 0.0) {
       // The same part of the frame at every size, so the preview is right.
       vec2 across = dx * uFrameHeight / 1080.0;
       vec2 down = dy * uFrameHeight / 1080.0;
-      vec3 around = read(vTexture + across).rgb + read(vTexture - across).rgb
-          + read(vTexture + down).rgb + read(vTexture - down).rgb;
-      g += uStyle.y * 1.5 * lumaOf(c - converted(around * 0.25));
+      vec3 around = near(across).rgb + near(-across).rgb + near(down).rgb + near(-down).rgb;
+      if (uIsArea) around /= sum.a;
+      g += uStyle.y * 1.5 * lumaOf(c - framed(around * 0.25));
     }
     g = graded(g);
     float far = length(vCorner - 0.5) / 0.7071;
@@ -828,6 +906,7 @@ void main() {
     c *= sum.a;
   }
   color = vec4(c, sum.a) * cover;
+  if (uIsArea) color = mix(texture(uBefore, gl_FragCoord.xy * uFrame), vec4(c, sum.a), cover);
 }"""
         internal const val OUTPUT_VERTEX = """#version 300 es
 layout(location = 0) in vec2 aCorner;

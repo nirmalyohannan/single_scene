@@ -63,6 +63,7 @@ class _PreviewViewState extends State<PreviewView> {
   }
 
   bool _movesMask(Clip clip) =>
+      _c.choosingArea ||
       _c.touch.value == PreviewTouch.mask && clip.mask != null ||
       _c.touch.value == PreviewTouch.maskDraw;
 
@@ -108,7 +109,8 @@ class _PreviewViewState extends State<PreviewView> {
     if (clip == null) return;
     _fromPoint = d.localFocalPoint;
     _from = {
-      for (final p in ClipProp.values) p: clip.valueAt(p, _c.position.value),
+      for (final p in ClipProp.values)
+        p: _c.edited!.valueAt(p, _c.position.value),
     };
   }
 
@@ -143,7 +145,9 @@ class _PreviewViewState extends State<PreviewView> {
     String group,
   ) {
     final picture = _placement(clip);
-    if (picture == null) return;
+    final area = _c.area;
+    if (picture == null || _c.choosingArea && area == null) return;
+    if (area?.mask.shape == MaskShape.people) return;
     final by = picture.turnBack(moved);
     double at(ClipProp p, double value) => value.clamp(p.min, p.max);
     final degrees = _from[ClipProp.maskRotation]! + d.rotation * 180 / pi;
@@ -237,6 +241,8 @@ class _PreviewViewState extends State<PreviewView> {
                         widget.onDragEnd(d.velocity.pixelsPerSecond.dy);
                       }
                       _group = null;
+                      // The edge of an area shows only while it moves.
+                      if (_c.choosingArea) setState(() {});
                     },
                     child: Stack(
                       fit: StackFit.expand,
@@ -303,11 +309,16 @@ class _PreviewViewState extends State<PreviewView> {
                             if (_c.touch.value == PreviewTouch.maskDraw) {
                               return _maskPad(clip, placed, box.biggest);
                             }
+                            if (_c.choosingArea &&
+                                (_c.area == null ||
+                                    !_c.areaEdge && _group == null)) {
+                              return const SizedBox.shrink();
+                            }
                             return CustomPaint(
                               painter: _Outline(
                                 _movesMask(clip)
                                     ? placed.maskEdge(
-                                        clip,
+                                        _c.edited!,
                                         _c.position.value,
                                         box.biggest,
                                       )

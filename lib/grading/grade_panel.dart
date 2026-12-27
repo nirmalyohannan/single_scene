@@ -14,7 +14,7 @@ import 'scopes.dart';
 
 enum _Tab { looks, luts, log, light, color, hues, wheels, curves, range }
 
-/// Colour controls of the selected clip, shown below the preview.
+/// Colour controls of the selected clip, or of an area of it, shown below the preview.
 class GradePanel extends StatefulWidget {
   const GradePanel({super.key, required this.controller});
   final EditorController controller;
@@ -73,8 +73,9 @@ class _GradePanelState extends State<GradePanel> {
   void _open(_Tab tab) {
     setState(() => _tab = tab);
     final range = tab == _Tab.range;
-    _c.touch.value = range ? PreviewTouch.rangeColor : PreviewTouch.clip;
-    if (!range) _c.showRange = false;
+    if (range) return _c.useTouch(this, PreviewTouch.rangeColor);
+    _c.releaseTouch(this);
+    _c.showRange = false;
   }
 
   @override
@@ -82,7 +83,7 @@ class _GradePanelState extends State<GradePanel> {
     // The preview cannot rebuild while widgets are being removed.
     final c = _c;
     scheduleMicrotask(() {
-      c.touch.value = PreviewTouch.clip;
+      c.releaseTouch(this);
       c.showRange = false;
     });
     super.dispose();
@@ -94,7 +95,7 @@ class _GradePanelState extends State<GradePanel> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _c,
     builder: (context, _) {
-      final clip = _c.selected?.$2;
+      final clip = _c.edited;
       if (clip == null) {
         return const Center(child: Text('Select a clip to grade it'));
       }
@@ -109,25 +110,27 @@ class _GradePanelState extends State<GradePanel> {
               padding: const EdgeInsets.symmetric(horizontal: 12),
               children: [
                 for (final tab in _Tab.values)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      showCheckmark: false,
-                      label: Text(switch (tab) {
-                        _Tab.looks => 'Filters',
-                        _Tab.luts => 'LUT',
-                        _Tab.log => 'Log',
-                        _Tab.light => 'Light',
-                        _Tab.color => 'Colour',
-                        _Tab.hues => 'Hues',
-                        _Tab.wheels => 'Wheels',
-                        _Tab.curves => 'Curves',
-                        _Tab.range => 'Only some colours',
-                      }),
-                      selected: _tab == tab,
-                      onSelected: (_) => _open(tab),
+                  // A file is log as a whole.
+                  if (tab != _Tab.log || _c.area == null)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ChoiceChip(
+                        showCheckmark: false,
+                        label: Text(switch (tab) {
+                          _Tab.looks => 'Filters',
+                          _Tab.luts => 'LUT',
+                          _Tab.log => 'Log',
+                          _Tab.light => 'Light',
+                          _Tab.color => 'Colour',
+                          _Tab.hues => 'Hues',
+                          _Tab.wheels => 'Wheels',
+                          _Tab.curves => 'Curves',
+                          _Tab.range => 'Only some colours',
+                        }),
+                        selected: _tab == tab,
+                        onSelected: (_) => _open(tab),
+                      ),
                     ),
-                  ),
               ],
             ),
           ),
@@ -176,11 +179,12 @@ class _GradePanelState extends State<GradePanel> {
             ),
         ],
       ),
-      IconButton(
-        tooltip: 'Use on all clips',
-        onPressed: () => _c.editGrade('grade_copy'),
-        icon: const Icon(SceneIcons.applyToAll),
-      ),
+      if (_c.area == null)
+        IconButton(
+          tooltip: 'Use on all clips',
+          onPressed: () => _c.editGrade('grade_copy'),
+          icon: const Icon(SceneIcons.applyToAll),
+        ),
       IconButton(
         tooltip: 'Remove the grade',
         onPressed: grade.isNone && grade.range == null
@@ -197,7 +201,8 @@ class _GradePanelState extends State<GradePanel> {
       Wrap(
         spacing: 8,
         children: [
-          if (_c.project.mediaById(_c.selected!.$2.mediaId).kind.isFile)
+          if (_c.area == null &&
+              _c.project.mediaById(_c.selected!.$2.mediaId).kind.isFile)
             ActionChip(
               avatar: const Icon(SceneIcons.auto, size: 18),
               label: const Text('Auto'),

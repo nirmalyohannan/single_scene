@@ -521,8 +521,8 @@ int ticksToMicros(int ticks) => ticks * 10 ~/ 7056;
 int microsToTicks(int micros) => (micros * 7056 + 9) ~/ 10;
 
 /// Describes a timeline for the engine, optionally in another size. The clip
-/// [ungradedId] is left without its grade. The picture of [showRangeOf] is grey
-/// where its grade changes nothing. [proxies] are pictures to show instead of
+/// or area [ungradedId] is left without its grade. The picture of [showRangeOf]
+/// is grey where its grade changes nothing, and [tintedArea] is only red. [proxies] are pictures to show instead of
 /// the original files, by the id of their media: only for the preview.
 Map<String, Object?> sceneOf(
   Project project,
@@ -532,6 +532,7 @@ Map<String, Object?> sceneOf(
   bool graded = true,
   String? ungradedId,
   String? showRangeOf,
+  String? tintedArea,
   Map<String, String> proxies = const {},
 }) {
   final size = (height ?? timeline.height) / timeline.height;
@@ -552,6 +553,24 @@ Map<String, Object?> sceneOf(
       picture ? 'audioClips' : 'videoTracks': const <Object?>[],
     };
   }
+
+  Map<String, Object?> props(Map<ClipProp, Animated> all) => {
+    for (final MapEntry(:key, :value) in all.entries)
+      key.name: value.moves
+          ? [
+              for (final k in value.keys)
+                [ticksToMicros(k.at), k.value, k.easing.name],
+            ]
+          : value.fixed,
+  };
+
+  /// The grade of a clip, or of an area, if it changes anything.
+  Map<String, Object?>? shownGrade(String id, Grade grade) =>
+      id == showRangeOf && grade.range != null
+      ? {...gradeOf(grade, project), 'showRange': true}
+      : graded && id != ungradedId && !grade.isNone && grade.strength > 0
+      ? gradeOf(grade, project)
+      : null;
 
   Map<String, Object?> clip(Clip c, MediaItem media, {bool picture = true}) {
     final start = ticksToMicros(c.start);
@@ -574,15 +593,7 @@ Map<String, Object?> sceneOf(
       'mediaDurationUs': ticksToMicros(media.duration),
       if (media.log case final log?) 'footage': log.name,
       if (c.freezeAt case final at?) 'freezeUs': ticksToMicros(at),
-      'props': {
-        for (final MapEntry(:key, :value) in c.props.entries)
-          key.name: value.moves
-              ? [
-                  for (final k in value.keys)
-                    [ticksToMicros(k.at), k.value, k.easing.name],
-                ]
-              : value.fixed,
-      },
+      'props': props(c.props),
       'crop': c.crop.toJson(),
       'flipX': c.flipX,
       'flipY': c.flipY,
@@ -598,13 +609,21 @@ Map<String, Object?> sceneOf(
       if (c.mask != null) 'mask': c.mask!.toJson(),
       if (c.key case final key?)
         'key': [...key.rgb, key.strength, key.edge, key.spill],
-      if (c.id == showRangeOf && c.grade.range != null)
-        'grade': {...gradeOf(c.grade, project), 'showRange': true}
-      else if (graded &&
-          c.id != ungradedId &&
-          !c.grade.isNone &&
-          c.grade.strength > 0)
-        'grade': gradeOf(c.grade, project),
+      'grade': ?shownGrade(c.id, c.grade),
+      if (graded && picture && c.areas.isNotEmpty)
+        'areas': [
+          for (final area in c.areas)
+            {
+              'mask': area.mask.toJson(),
+              'props': props({
+                for (final e in area.props.entries)
+                  if (area.id != tintedArea || e.key.isMask) e.key: e.value,
+              }),
+              'grade': ?area.id == tintedArea
+                  ? gradeOf(_tint, project)
+                  : shownGrade(area.id, area.grade),
+            },
+        ],
     };
   }
 
@@ -656,6 +675,15 @@ Map<String, Object?> sceneOf(
     ],
   };
 }
+
+/// Red also where the picture is dark or another grade takes colour away.
+const _tint = Grade(
+  curves: {
+    CurveChannel.red: [(0, 0.45), (1, 1)],
+    CurveChannel.green: [(0, 0), (1, 0.4)],
+    CurveChannel.blue: [(0, 0), (1, 0.4)],
+  },
+);
 
 /// Text for the engine, which knows fonts by their Android names.
 Map<String, Object?> textOf(TextContent text, Project project) => {

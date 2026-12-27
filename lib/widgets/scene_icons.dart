@@ -225,6 +225,9 @@ abstract final class SceneIcons {
   /// magnifying-glass
   static const search = IconData(0xe30c, fontFamily: _lines);
 
+  /// selection
+  static const selection = IconData(0xe69a, fontFamily: _lines);
+
   /// list-checks
   static const select = IconData(0xeadc, fontFamily: _lines);
 

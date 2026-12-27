@@ -11,6 +11,9 @@ enum MaskShape {
 
   /// Inside a line that somebody drew.
   free,
+
+  /// The people in the picture. Only for areas: a whole clip has onlyPeople.
+  people,
 }
 
 /// Shows only a part of a clip. Its place, size, turn, corners and soft edge

@@ -1,6 +1,6 @@
 # Current State
 
-> **Last updated:** 2026-12-27 · **Observed at commit:** `dd7a6ee` and the commit after it · **Updated by:** Find X9 session
+> **Last updated:** 2026-12-27 · **Observed at commit:** `b82044a` and the commit after it · **Updated by:** Find X9 session
 
 ## Snapshot
 
@@ -102,6 +102,15 @@ Built on 2026-12-27, asked for by the owner. Checked on the Find X9 over mobile 
 - Backup: a project was saved, deleted and restored by hand; the other projects did not change by a byte. Copies for the preview are not in backups.
 - API key: the real service rejected a made-up key over mobile data. A stand-in server on the Mac then led the phone through reading, a contact sheet, a wrong call and an edit. `--dart-define=CLAUDE_API=http://127.0.0.1:PORT` with `adb reverse` does that.
 - The phone's Back now closes a panel, then the selection, and only then the project.
+
+## Selections, free tracks and the Media tool
+
+Built on 2026-12-27, asked for by the owner. Checked by hand on the Find X9 on a copy of a project, which was deleted.
+
+- Selections (`Area` in the code) belong to a clip and lie on top of its own grade. The clip is drawn alone first, then each area changes a part of that, then the effects of the whole clip follow. `SceneTest` covers place, order, opacity, a clip's own mask, keyframes, effects and people.
+- Two selections, one of them of people, made playing no less smooth in a screen recording than none.
+- Dragging a clip to a new track, a colour layer to an empty one, and adding an empty track were tried by hand. Dragging between audio tracks was only tested without a phone.
+- The computer can only be reached from outside through Tailscale, an open port or an API key instead: the owner's router answers neither NAT-PMP nor UPnP.
 
 ## Look, large picture and hand checks
 

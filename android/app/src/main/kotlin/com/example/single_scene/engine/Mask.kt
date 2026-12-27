@@ -5,7 +5,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** The kind of a clip's mask: "line", "band", "circle", "rectangle" or "free". */
+/** The kind of a mask: "line", "band", "circle", "rectangle", "free", or for areas also "people". */
 data class MaskShape(
     val name: String,
     val inverted: Boolean = false,
@@ -13,6 +13,8 @@ data class MaskShape(
     val points: List<Float> = emptyList(),
 ) {
     companion object {
+        const val PEOPLE = "people"
+
         fun from(list: List<*>?) = list?.let {
             MaskShape(
                 it[0] as String, it[1] as Boolean,

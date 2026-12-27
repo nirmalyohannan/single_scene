@@ -426,6 +426,19 @@ class ToolHost {
 
   static Map<String, Object?> _describeTimeline(Project project, Timeline t) {
     int frames(int ticks) => t.frameRate.nearestFrame(ticks);
+    Map<String, Object?> values(Clip c, Map<ClipProp, Animated> props) => {
+      for (final MapEntry(key: p, :value) in props.entries)
+        p.name: value.moves
+            ? [
+                for (final k in value.keys)
+                  {
+                    'atFrame': frames(c.ticksAt(k.at)),
+                    'value': k.value,
+                    'easing': k.easing.name,
+                  },
+              ]
+            : value.fixed,
+    };
     return {
       'id': t.id,
       'name': t.name,
@@ -474,17 +487,7 @@ class ToolHost {
                     ],
                   if (c.reversed) 'reversed': true,
                   if (c.pitchFollowsSpeed) 'pitchFollowsSpeed': true,
-                  for (final MapEntry(key: p, :value) in c.props.entries)
-                    p.name: value.moves
-                        ? [
-                            for (final k in value.keys)
-                              {
-                                'atFrame': frames(c.ticksAt(k.at)),
-                                'value': k.value,
-                                'easing': k.easing.name,
-                              },
-                          ]
-                        : value.fixed,
+                  ...values(c, c.props),
                   if (c.beats(project.mediaById(c.mediaId)) case final beats
                       when beats.isNotEmpty)
                     'beatFrames': [for (final b in beats) frames(b)],
@@ -512,6 +515,17 @@ class ToolHost {
                   if (c.key != null) 'key': c.key!.toJson(),
                   if (c.onlyPeople) 'onlyPeople': true,
                   if (c.smooth) 'smooth': true,
+                  if (c.areas.isNotEmpty)
+                    'areas': [
+                      for (final x in c.areas)
+                        {
+                          'id': x.id,
+                          'shape': x.mask.shape.name,
+                          if (x.mask.inverted) 'inverted': true,
+                          ...values(c, x.props),
+                          'grade': x.grade.toJson(),
+                        },
+                    ],
                   if (!c.grade.isNone || c.grade.range != null)
                     'grade': c.grade.toJson(),
                   if (c.transition case final x?)

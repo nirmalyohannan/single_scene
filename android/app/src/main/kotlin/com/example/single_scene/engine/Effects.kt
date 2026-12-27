@@ -46,8 +46,8 @@ class Effects private constructor(private val amounts: Map<String, Float>, priva
     companion object {
         private const val BEAT_US = 500_000L
 
-        fun of(clip: SceneClip, sourceUs: Long, timeUs: Long): Effects? {
-            val now = clip.effects.mapValues { it.value.at(sourceUs).toFloat() }.filterValues { it > 0 }
+        fun of(clip: SceneClip, sourceUs: Long, timeUs: Long, effects: Map<String, Animated> = clip.effects): Effects? {
+            val now = effects.mapValues { it.value.at(sourceUs).toFloat() }.filterValues { it > 0 }
             // The timeline's time, so a split or another speed does not make them jump.
             return if (now.isEmpty()) null else Effects(now, timeUs, maxOf(0, timeUs - clip.startUs))
         }

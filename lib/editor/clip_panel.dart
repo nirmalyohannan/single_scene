@@ -6,9 +6,8 @@ import 'package:scene_core/scene_core.dart';
 import '../widgets/choice_row.dart';
 import '../widgets/scene_icons.dart';
 import '../widgets/setting_slider.dart';
-import 'draw_panel.dart' show toolName;
 import 'editor_controller.dart';
-import 'placement.dart';
+import 'mask_controls.dart';
 import 'speed_sheet.dart';
 import 'timeline_math.dart';
 
@@ -48,18 +47,18 @@ class _ClipPanelState extends State<ClipPanel> {
 
   void _show(String tab) {
     setState(() => _tab = tab);
-    _c.touch.value = switch (tab) {
+    _c.useTouch(this, switch (tab) {
       _maskTab => PreviewTouch.mask,
       _keyTab => PreviewTouch.keyColor,
       _ => PreviewTouch.clip,
-    };
+    });
   }
 
   @override
   void dispose() {
     // The preview cannot rebuild while widgets are being removed.
-    final touch = _c.touch;
-    scheduleMicrotask(() => touch.value = PreviewTouch.clip);
+    final c = _c;
+    scheduleMicrotask(() => c.releaseTouch(this));
     super.dispose();
   }
 
@@ -275,7 +274,7 @@ class _ClipPanelState extends State<ClipPanel> {
                   if (p != ClipProp.sndClean || media.kind.isFile)
                     FilterChip(
                       showCheckmark: false,
-                      label: Text(_effectName(p)),
+                      label: Text(effectName(p)),
                       selected: clip.props.containsKey(p),
                       onSelected: _c.listening
                           ? null
@@ -340,27 +339,6 @@ class _ClipPanelState extends State<ClipPanel> {
     },
   );
 
-  static String _effectName(ClipProp p) => switch (p) {
-    ClipProp.fxBlur => 'Blur',
-    ClipProp.fxGlow => 'Glow',
-    ClipProp.fxPixels => 'Pixels',
-    ClipProp.fxWave => 'Wave',
-    ClipProp.fxGlitch => 'Glitch',
-    ClipProp.fxSplit => 'Colour split',
-    ClipProp.fxLines => 'Screen lines',
-    ClipProp.fxGrain => 'Grain',
-    ClipProp.fxFlicker => 'Flicker',
-    ClipProp.fxShake => 'Shake',
-    ClipProp.fxPulse => 'Pulse',
-    ClipProp.sndClean => 'Less noise',
-    ClipProp.sndDuck => 'Under voices',
-    ClipProp.sndEcho => 'Echo',
-    ClipProp.sndRoom => 'Room',
-    ClipProp.sndPhone => 'Phone',
-    ClipProp.sndRobot => 'Robot',
-    _ => throw ArgumentError.value(p),
-  };
-
   List<Widget> _effects(Clip clip) {
     final all = ClipProp.values.where((p) => p.isEffect);
     return [
@@ -370,7 +348,7 @@ class _ClipPanelState extends State<ClipPanel> {
           for (final p in all)
             FilterChip(
               showCheckmark: false,
-              label: Text(_effectName(p)),
+              label: Text(effectName(p)),
               selected: clip.props.containsKey(p),
               onSelected: (on) => _set(clip, {p.name: on ? 0.5 : 0}),
             ),
@@ -394,7 +372,7 @@ class _ClipPanelState extends State<ClipPanel> {
     for (final p in effects)
       // At 0 the effect would be gone, and its slider too.
       if (clip.props.containsKey(p))
-        _prop(clip, p, _effectName(p), _percent, min: 0.01),
+        _prop(clip, p, effectName(p), _percent, min: 0.01),
   ];
 
   List<Widget> _drawing(Clip clip, Drawing drawing) {
@@ -433,113 +411,20 @@ class _ClipPanelState extends State<ClipPanel> {
     ];
   }
 
-  Placement _place(Clip clip) => Placement.of(
-    clip,
-    _c.project.mediaById(clip.mediaId),
-    _c.timeline,
-    _c.position.value.clamp(clip.start, clip.end),
-  );
-
   List<Widget> _mask(Clip clip) {
     final mask = clip.mask;
-    void set(String shape, {bool? inverted}) => _c.edit('mask_set', {
-      'clipId': clip.id,
-      'shape': shape,
-      'inverted': ?inverted,
-    });
-    Widget prop(
-      ClipProp p,
-      String label, {
-      double min = 0,
-      double max = 1,
-      String Function(double) format = _percent,
-    }) => _prop(clip, p, label, format, min: min, max: max);
     return [
-      Wrap(
-        spacing: 8,
-        children: [
-          for (final shape in [
-            null,
-            ...MaskShape.values.where((s) => s != MaskShape.free),
-          ])
-            ChoiceChip(
-              label: Text(switch (shape) {
-                null => 'None',
-                MaskShape.line => 'Line',
-                MaskShape.band => 'Band',
-                MaskShape.circle => 'Circle',
-                MaskShape.rectangle => 'Rectangle',
-                MaskShape.free => 'Drawn',
-              }),
-              selected: mask?.shape == shape,
-              onSelected: (_) => set(shape?.name ?? 'none'),
-            ),
-          // Words and drawings can have any size, so they have no picture to
-          // draw on.
-          if (clip.text == null && clip.drawing == null) ...[
-            for (final tool in const [DrawTool.heart, DrawTool.star])
-              ActionChip(
-                label: Text(toolName(tool)),
-                onPressed: () => _c.setMaskShape(clip, tool, _place(clip)),
-              ),
-            ValueListenableBuilder(
-              valueListenable: _c.touch,
-              builder: (_, touch, _) => ChoiceChip(
-                avatar: const Icon(SceneIcons.draw, size: 18),
-                label: const Text('Draw it'),
-                showCheckmark: false,
-                selected: touch == PreviewTouch.maskDraw,
-                onSelected: (on) => _c.touch.value = on
-                    ? PreviewTouch.maskDraw
-                    : PreviewTouch.mask,
-              ),
-            ),
-          ],
-          if (mask != null)
-            FilterChip(
-              label: const Text('Show outside'),
-              selected: mask.inverted,
-              onSelected: (v) => set(mask.shape.name, inverted: v),
-            ),
-        ],
-      ),
-      ValueListenableBuilder(
-        valueListenable: _c.touch,
-        builder: (_, touch, _) => touch == PreviewTouch.maskDraw
-            ? const Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
-                child: Text(
-                  'Draw around what you want to keep, on the picture above.',
-                ),
-              )
-            : const SizedBox.shrink(),
-      ),
+      ShapeChips(controller: _c, clip: clip),
       if (mask == null)
         const Padding(
           padding: EdgeInsets.only(top: 12),
           child: Text(
             'A mask shows only a part of the clip. The tracks below show in '
-            'the rest.',
+            'the rest. To change the colours of a part, use "Selection".',
           ),
         )
-      else ...[
-        prop(ClipProp.maskFeather, 'Soft edge'),
-        if (mask.shape != MaskShape.line && mask.shape != MaskShape.band)
-          prop(ClipProp.maskWidth, 'Width', max: 3),
-        if (mask.shape != MaskShape.line)
-          prop(ClipProp.maskHeight, 'Height', max: 3),
-        if (mask.shape == MaskShape.rectangle)
-          prop(ClipProp.maskRound, 'Corners'),
-        prop(ClipProp.maskX, 'Left, right', min: -1),
-        prop(ClipProp.maskY, 'Up, down', min: -1),
-        prop(
-          ClipProp.maskRotation,
-          'Turn',
-          min: -180,
-          max: 180,
-          format: (v) => '${v.round()}°',
-        ),
-      ],
+      else
+        ...maskSliders(_c, mask),
     ];
   }
 
@@ -610,32 +495,14 @@ class _ClipPanelState extends State<ClipPanel> {
     String Function(double) format, {
     double? min,
     double? max,
-  }) {
-    final here = _c.keyframeHere(prop);
-    final value = clip.valueAt(prop, _c.position.value);
-    return _slider(
-      label,
-      value,
-      min ?? prop.min,
-      max ?? prop.max,
-      format,
-      (v) => _c.setProps({prop: v}, group: _group),
-      onReset: () => _set(clip, {prop.name: prop.initial}),
-      trailing: IconButton(
-        tooltip: here == null
-            ? 'Add $label keyframe'
-            : 'Delete $label keyframe',
-        onPressed: () => _c.toggleKeyframe(prop),
-        icon: Icon(
-          here == null ? SceneIcons.keyframeAdd : SceneIcons.keyframe,
-          size: 18,
-          color: clip.prop(prop).moves
-              ? Theme.of(context).colorScheme.primary
-              : null,
-        ),
-      ),
-    );
-  }
+  }) => PropSlider(
+    controller: _c,
+    prop: prop,
+    label: label,
+    format: format,
+    min: min,
+    max: max,
+  );
 
   Widget _slider(
     String label,

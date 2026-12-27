@@ -12,6 +12,7 @@ import '../widgets/name_dialog.dart';
 import '../grading/grade_panel.dart';
 import '../widgets/scene_icons.dart';
 import '../widgets/working_border.dart';
+import 'area_panel.dart';
 import 'clip_panel.dart';
 import 'cut_out_sheet.dart';
 import 'draw_panel.dart';
@@ -207,6 +208,7 @@ class _EditorPageState extends State<EditorPage>
                     controller: _c,
                     tab: ClipPanel.maskTab,
                   ),
+                  _Panel.area => AreaPanel(controller: _c),
                   _Panel.grade => GradePanel(controller: _c),
                   _Panel.text => TextPanel(controller: _c),
                   null => TimelineView(controller: _c),
@@ -566,7 +568,7 @@ class _Transport extends StatelessWidget {
 }
 
 /// What is shown in place of the timeline.
-enum _Panel { adjust, mask, grade, text }
+enum _Panel { adjust, mask, area, grade, text }
 
 class _Tools extends StatelessWidget {
   const _Tools({
@@ -734,6 +736,14 @@ class _Tools extends StatelessWidget {
           ToolItem(SceneIcons.adjust, 'Adjust', () => onPanel(_Panel.adjust)),
         if (panel != _Panel.grade && track.kind == TrackKind.video)
           ToolItem(SceneIcons.colour, 'Colour', () => onPanel(_Panel.grade)),
+        if (panel != _Panel.area &&
+            !clip.isBuiltIn &&
+            track.kind == TrackKind.video)
+          ToolItem(
+            SceneIcons.selection,
+            'Selection',
+            () => onPanel(_Panel.area),
+          ),
         if (panel != _Panel.mask && track.kind == TrackKind.video)
           ToolItem(SceneIcons.mask, 'Mask', () => onPanel(_Panel.mask)),
         if (!clip.isBuiltIn && track.kind == TrackKind.video)
@@ -818,7 +828,12 @@ class _Tools extends StatelessWidget {
       ),
       if (c.canPaste) ToolItem(SceneIcons.paste, 'Paste', c.paste),
       if (hasClips) ...[
-        ToolItem(SceneIcons.select, 'Select', c.startMarking),
+        ToolItem(
+          SceneIcons.select,
+          'Select clips',
+          c.startMarking,
+          id: 'Select',
+        ),
         ToolItem(SceneIcons.markerAdd, 'Marker', c.addMarker),
       ],
     ];

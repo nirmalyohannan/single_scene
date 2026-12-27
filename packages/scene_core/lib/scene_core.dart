@@ -2,6 +2,7 @@
 library;
 
 export 'src/animation.dart';
+export 'src/area.dart';
 export 'src/captions.dart';
 export 'src/commands.dart';
 export 'src/drawing.dart';
