@@ -462,6 +462,30 @@ class MediaEngine {
         'target': target,
       });
 
+  /// Writes an improved copy of [part] to [target]. Returns the moment of the
+  /// original, in ticks, at which it starts.
+  Future<int> remake(
+    Improvement kind,
+    FootagePart part,
+    String target, {
+    String? model,
+    Finding? object,
+    int scale = 1,
+  }) async => microsToTicks(
+    (await _channel.invokeMethod<int>('remake', {
+      'kind': kind.name,
+      ...part.toMap(),
+      'target': target,
+      'isLog': part.media.log != null,
+      'model': ?model,
+      if (object != null) ...{
+        'finding': object.path,
+        'findingOffsetUs': ticksToMicros(object.offset),
+      },
+      'scale': scale,
+    }))!,
+  );
+
   /// How near a place is, from 0 to 1, in a file of [findDepth].
   Future<double> depthAt(String path, int ticks, Offset at) async =>
       (await _channel.invokeMethod<double>('depthAt', {
@@ -481,6 +505,9 @@ class MediaEngine {
   Future<void> cancelProxy() => _channel.invokeMethod('cancelProxy');
   Future<void> cancelExport() => _channel.invokeMethod('cancelExport');
 }
+
+/// What can be made better in a new copy of a clip's footage.
+enum Improvement { erase, denoise, enlarge }
 
 /// A part of a file that a model looks at, in ticks.
 class FootagePart {

@@ -190,15 +190,18 @@ class ObjectPicker extends ChangeNotifier {
           f.covers(clip, part.media),
     );
     if (known.isNotEmpty) return known.first.id;
-    return _find(
-      FindingKind.depth,
-      part,
-      'Depth',
-      group,
-      (part, target) =>
-          _engine.findDepth(models.path(SmartModel.depth), part, target),
-    );
+    return depthOf(part, group: group);
   }
+
+  /// Finds how near everything in [part] is.
+  Future<String> depthOf(FootagePart part, {required String group}) => _find(
+    FindingKind.depth,
+    part,
+    'Depth',
+    group,
+    (part, target) =>
+        _engine.findDepth(models.path(SmartModel.depth), part, target),
+  );
 
   Future<String> _find(
     FindingKind kind,

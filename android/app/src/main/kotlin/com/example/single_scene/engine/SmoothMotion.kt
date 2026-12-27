@@ -79,6 +79,17 @@ class SmoothMotion : AutoCloseable {
         }
     }
 
+    /**
+     * Where everything moves between two frames, at the middle of the way, in parts of the
+     * picture. It stays until the next call.
+     */
+    fun moves(first: Picture, second: Picture): Surface {
+        GLES30.glDisable(GLES30.GL_BLEND)
+        measure(first, second, first.codedWidth, first.codedHeight)
+        known = null
+        return levels[0].moves[0]
+    }
+
     private fun measure(first: Picture, second: Picture, width: Int, height: Int) {
         val shrunk = minOf(1f, DETAIL.toFloat() / max(width, height))
         val across = Math.round(width * shrunk).coerceAtLeast(16)

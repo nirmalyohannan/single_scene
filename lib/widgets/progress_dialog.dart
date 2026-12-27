@@ -36,22 +36,49 @@ Future<T?> withProgress<T>(
   return null;
 }
 
-class _ProgressDialog extends StatelessWidget {
+class _ProgressDialog extends StatefulWidget {
   const _ProgressDialog({required this.title, required this.engine});
   final String title;
   final MediaEngine engine;
 
   @override
+  State<_ProgressDialog> createState() => _ProgressDialogState();
+}
+
+class _ProgressDialogState extends State<_ProgressDialog> {
+  final _since = Stopwatch()..start();
+
+  /// How long it still takes, if that is long and known well enough.
+  String? _left(double part) {
+    final spent = _since.elapsed.inSeconds;
+    if (spent < 5 || part < 0.02) return null;
+    final left = spent * (1 - part) / part;
+    return left < 60 ? null : 'About ${(left / 60).ceil()} minutes left';
+  }
+
+  @override
   Widget build(BuildContext context) => PopScope(
     canPop: false,
     child: AlertDialog(
-      title: Text(title),
+      title: Text(widget.title),
       content: StreamBuilder(
-        stream: engine.exportProgress,
-        builder: (_, part) => LinearProgressIndicator(value: part.data),
+        stream: widget.engine.exportProgress,
+        builder: (_, part) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
+          children: [
+            LinearProgressIndicator(value: part.data),
+            if (_left(part.data ?? 0) case final left?)
+              Text('$left. You can use other apps meanwhile.'),
+          ],
+        ),
       ),
       actions: [
-        TextButton(onPressed: engine.cancelExport, child: const Text('Cancel')),
+        TextButton(
+          onPressed: widget.engine.cancelExport,
+          child: const Text('Cancel'),
+        ),
       ],
     ),
   );

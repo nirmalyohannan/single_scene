@@ -6,6 +6,7 @@ import 'package:scene_core/scene_core.dart';
 import 'package:single_scene/data/project_store.dart';
 import 'package:single_scene/editor/depth_tools.dart';
 import 'package:single_scene/editor/editor_controller.dart';
+import 'package:single_scene/editor/improver.dart';
 import 'package:single_scene/editor/object_picker.dart';
 import 'package:single_scene/engine/media_engine.dart';
 import 'package:single_scene/smart/smart_models.dart';
@@ -33,6 +34,16 @@ void main() {
         return switch (call.method) {
           'touchObject' => Uint8List(16)..[5] = 255,
           'depthAt' => 0.25,
+          // It starts a little before the clip.
+          'remake' => 1990000,
+          'probe' => {
+            'kind': 'video',
+            'durationUs': 2005000,
+            'width': 1920,
+            'height': 1080,
+            'hasAudio': true,
+            'isHdr': false,
+          },
           _ => null,
         };
       },
@@ -162,6 +173,116 @@ void main() {
     });
     await c.focusOn(const Offset(0.5, 0.5));
     expect(c.selected!.$2.valueAt(ClipProp.focusAt, 0), 0.25);
+  });
+
+  test('a clip without an object shows the same moments', () async {
+    await c.objects.touch(const Offset(0.2, 0.5));
+    final id = await c.objects.follow(group: 'g');
+    final (track, clip) = c.selected!;
+    c.run([
+      CommandCall('media_set_log', {
+        'mediaId': clip.mediaId,
+        'log': CameraLog.values.first.name,
+      }),
+      CommandCall('mask_set', {
+        'timelineId': c.timeline.id,
+        'clipId': clip.id,
+        'shape': 'object',
+        'objectId': id,
+      }),
+    ]);
+    final before = c.project;
+    final object = c.project.findings.single;
+    final (edits, _) = await improve(
+      c,
+      c.timeline,
+      track,
+      clip,
+      Improvement.erase,
+      group: 'e',
+      object: object,
+    );
+    c.run(edits, group: 'e');
+    final asked = last('remake');
+    expect(asked, containsPair('kind', 'erase'));
+    expect(asked, containsPair('finding', object.path));
+    expect(asked, containsPair('isLog', true));
+    expect(asked['model'], c.models.path(SmartModel.eraser));
+    expect(asked, containsPair('fromUs', 2000000));
+
+    final shown = c.mainTrack.clips.single;
+    final media = c.project.mediaById(shown.mediaId);
+    expect(media.name, 'a without Object 1');
+    expect(media.log, CameraLog.values.first);
+    expect(shown.sourceIn, second ~/ 100, reason: 'the same frame is first');
+    expect((shown.start, shown.end), (clip.start, clip.end));
+    expect(media.duration, greaterThanOrEqualTo(shown.sourceIn + 2 * second));
+    // What was found stays in place.
+    final moved = c.project.findings.firstWhere((f) => f.mediaId == media.id);
+    expect(shown.mask!.objectId, moved.id);
+    c.undo();
+    expect(c.project.toJson(), before.toJson(), reason: 'one step');
+  });
+
+  test('distances are measured again when an object is gone', () async {
+    final (track, clip) = c.selected!;
+    final old = await c.objects.findDepth(c.project, track, clip, group: 'g');
+    c.run(blurBehind(c.timeline.id, clip.id, old));
+    await c.objects.touch(const Offset(0.2, 0.5));
+    final id = await c.objects.follow(group: 'g');
+    final (edits, media) = await improve(
+      c,
+      c.timeline,
+      c.selected!.$1,
+      c.selected!.$2,
+      Improvement.erase,
+      group: 'e',
+      object: c.project.findings.firstWhere((f) => f.id == id),
+    );
+    c.run(edits, group: 'e');
+    final depth = c.project.findings.firstWhere(
+      (f) => f.id == c.selected!.$2.depthId,
+    );
+    expect(depth.mediaId, media);
+    expect(last('findDepth')['path'], c.project.mediaById(media).path);
+    expect(depth.covers(c.selected!.$2, c.project.mediaById(media)), isTrue);
+  });
+
+  test('nothing changes when improving is stopped', () async {
+    failure = 'remake';
+    final before = c.project;
+    final (track, clip) = c.selected!;
+    await expectLater(
+      improve(c, c.timeline, track, clip, Improvement.denoise, group: 'g'),
+      throwsA(isA<PlatformException>()),
+    );
+    expect(last('remake').containsKey('model'), isFalse);
+    expect(c.project, same(before));
+  });
+
+  test('only small footage can be enlarged', () {
+    MediaItem of(MediaKind kind, int width, int height) => MediaItem(
+      id: 'm',
+      kind: kind,
+      path: '/m',
+      name: 'm',
+      duration: second,
+      width: width,
+      height: height,
+    );
+    expect(scalesFor(of(MediaKind.video, 1080, 1920)), [2]);
+    expect(scalesFor(of(MediaKind.video, 3840, 2160)), isEmpty);
+    expect(scalesFor(of(MediaKind.image, 1000, 800)), [2, 4]);
+    expect(scalesFor(of(MediaKind.image, 2000, 800)), [2]);
+    final small = enlargingTime(
+      FootagePart(of(MediaKind.image, 100, 100), 0, 0),
+      c.timeline,
+    );
+    final video = enlargingTime(
+      FootagePart(of(MediaKind.video, 640, 360), 0, second),
+      c.timeline,
+    );
+    expect(video.inMilliseconds, small.inMilliseconds * 24 * 30);
   });
 
   test('what a transition shows is searched too', () {

@@ -20,3 +20,16 @@ For every frame: encode, decode with the memories of the first frame and of the 
 A copy of this in Python was compared with MediaPipe 1.5.0, whose zoom into the object was turned off: the masks overlap by 94 to 98% (intersection over union), and by 88% in the worst frame. The app has no such zoom either, so small things are found less exactly.
 
 With another version of the file, all places have to be found again.
+
+## The other models
+
+They have one input and one output, and the app keeps each as `model.tflite`:
+
+| Model | Input | Output |
+|---|---|---|
+| MiDaS small | 256 × 256, colours last | Nearness, larger is nearer |
+| MI-GAN | 1 × 4 × 512 × 512: what is known minus 0.5, then colours from -1 to 1, 0 where unknown | 1 × 3 × 512 × 512, from -1 to 1 |
+| Real-ESRGAN general x4v3 | 1 × 128 × 128 × 3, from 0 to 1 | 1 × 3 × 512 × 512 |
+| NAFNet, width 32 | 1 × 3 × 256 × 256, from 0 to 1 | The same |
+
+To run the model tests of `GpuTest` on a phone, copy each model's folder (`tracker`, `depth`, `eraser`, `enlarger`, `denoiser`) to the app's `files/models`. Without them those tests are skipped.

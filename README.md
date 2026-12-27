@@ -117,7 +117,7 @@ It contains or uses, among others:
 
 - [youtubedl-android](https://github.com/JunkFood02/youtubedl-android) (GPL-3.0), with [yt-dlp](https://github.com/yt-dlp/yt-dlp)
 - MediaPipe's selfie segmentation model ([Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)), converted by `tool/person_model/convert.py`
-- When the user downloads them: [EdgeTAM](https://huggingface.co/litert-community/MediaPipe-MaskTracker-EdgeTAM) (Apache-2.0) and [MiDaS small](https://huggingface.co/litert-community/MiDaS-small) (MIT)
+- When the user downloads them: [EdgeTAM](https://huggingface.co/litert-community/MediaPipe-MaskTracker-EdgeTAM) (Apache-2.0), [MiDaS small](https://huggingface.co/litert-community/MiDaS-small) (MIT), [MI-GAN](https://huggingface.co/litert-community/MI-GAN-512-Places2-LiteRT) (MIT), [Real-ESRGAN general x4v3](https://huggingface.co/litert-community/real-esrgan-x4v3-litert) (BSD-3-Clause) and [NAFNet](https://huggingface.co/litert-community/NAFNet-SIDD-width32-LiteRT) (MIT)
 - [LiteRT](https://github.com/google-ai-edge/LiteRT) (Apache-2.0)
 - [Phosphor icons](https://phosphoricons.com) ([MIT](assets/icons/LICENSE.txt))
 

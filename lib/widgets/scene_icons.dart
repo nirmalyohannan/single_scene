@@ -240,6 +240,9 @@ abstract final class SceneIcons {
   /// hand-tap
   static const touch = IconData(0xec90, fontFamily: _lines);
 
+  /// arrows-out
+  static const enlarge = IconData(0xe0a2, fontFamily: _lines);
+
   /// eraser
   static const erase = IconData(0xe21e, fontFamily: _lines);
 

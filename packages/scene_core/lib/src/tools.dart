@@ -214,6 +214,39 @@ class ToolHost {
       },
       required: ['timelineId', 'clipId'],
     ),
+    _tool(
+      removeObject,
+      'Take a thing out of the picture of a clip and fill its place. Find it '
+      'with object_find first. What is behind it comes from other moments of '
+      'the clip and is made up where it is never seen, so look at a few frames '
+      'afterwards. Its shadow stays. Can take minutes. Needs a model that the '
+      'user downloads once.',
+      {
+        'timelineId': {'type': 'string'},
+        'clipId': {'type': 'string'},
+        'objectId': {
+          'type': 'string',
+          'description': 'From object_find, for this clip',
+        },
+      },
+      required: ['timelineId', 'clipId', 'objectId'],
+    ),
+    _tool(
+      improveClip,
+      'Make a better copy of the footage of a clip and show it in the clip: '
+      'less_noise for grainy footage, more_pixels to double the size of small '
+      'footage. Can take minutes. more_pixels, and photos, need a model that '
+      'the user downloads once.',
+      {
+        'timelineId': {'type': 'string'},
+        'clipId': {'type': 'string'},
+        'what': {
+          'type': 'string',
+          'enum': ['less_noise', 'more_pixels'],
+        },
+      },
+      required: ['timelineId', 'clipId', 'what'],
+    ),
     _tool('undo_my_edits', 'Undo the edits made since the last prompt', {}),
   ];
 
@@ -226,6 +259,8 @@ class ToolHost {
   static const addSoundEffect = 'sound_effect_add';
   static const findObject = 'object_find';
   static const findDepth = 'find_depth';
+  static const removeObject = 'object_remove';
+  static const improveClip = 'clip_improve';
   static const soundEffects = [
     'whoosh', 'swish', 'pop', 'click', 'ding', 'success', //
     'wrong', 'boom', 'riser', 'shutter', 'typing', 'heartbeat',
@@ -355,7 +390,7 @@ class ToolHost {
     );
   }
 
-  /// Reads which clip [findObject] and [findDepth] should look at.
+  /// Reads which clip [findObject] and the tools after it should look at.
   (Timeline, Track, Clip) clipToSearch(Map<String, Object?> args) {
     final timeline = _timeline(args['timelineId']);
     _checkEditable(timeline.id);

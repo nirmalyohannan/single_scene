@@ -159,4 +159,21 @@ class ColorTest {
         // Read as HLG: the file must say so itself.
         check("export", bars(SceneClip(out.path, 0, 1_000_000), true), 0.5, 0.75, 1.0, 0.0)
     }
+
+    @Test
+    fun improvedCopiesKeepTheirColours() {
+        assumeTrue("No HDR encoder", EncoderChoice.find(640, 480, 30f, hdr = true) != null)
+        val target = File(files, "improved.mp4").path
+        fun improve(name: String, isLog: Boolean = false): String {
+            Remake.make(Footing(clip(name), false, 0, 1_000_000), target, isLog, { true }) { w, h -> NoiseEraser(w, h, 1f) }
+            return target
+        }
+        check("improved hlg", bars(SceneClip(improve("bars_hlg.mp4"), 0, 1_000_000), true), 0.5, 0.75, 1.0, 0.0)
+        assertTrue(probeMedia(target)!!.isHdr)
+        check("improved pq", bars(SceneClip(improve("bars_pq.mp4"), 0, 1_000_000), true), 0.629, 0.75, 1.0, 0.0)
+        // Log levels stay as the camera wrote them, and become normal only when they are shown.
+        val log = SceneClip(improve("bars_olog.mp4", isLog = true), 0, 1_000_000, footage = Footage.camera("oLog"))
+        check("improved log", bars(log, false), 0.409)
+        check("improved log in hdr", bars(log, true), 0.378)
+    }
 }

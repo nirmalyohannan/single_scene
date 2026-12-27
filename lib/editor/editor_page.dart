@@ -25,6 +25,8 @@ import 'editor_controller.dart';
 import 'editor_layout.dart';
 import 'export_sheet.dart';
 import 'format_sheet.dart';
+import 'improver.dart';
+import 'object_tools.dart';
 import 'preview_view.dart';
 import 'scopes_sheet.dart';
 import 'silence_sheet.dart';
@@ -215,6 +217,7 @@ class _EditorPageState extends State<EditorPage>
                     controller: _c,
                     tab: ClipPanel.blurTab,
                   ),
+                  _Panel.erase => ErasePanel(controller: _c),
                   _Panel.area => AreaPanel(controller: _c),
                   _Panel.grade => GradePanel(controller: _c),
                   _Panel.text => TextPanel(controller: _c),
@@ -579,7 +582,7 @@ class _Transport extends StatelessWidget {
 }
 
 /// What is shown in place of the timeline.
-enum _Panel { adjust, mask, blur, area, grade, text }
+enum _Panel { adjust, mask, blur, erase, area, grade, text }
 
 class _Tools extends StatelessWidget {
   const _Tools({
@@ -757,6 +760,19 @@ class _Tools extends StatelessWidget {
           ToolItem(SceneIcons.mask, 'Mask', () => onPanel(_Panel.mask)),
         if (panel != _Panel.blur && canBlurBehind(c, track, clip))
           ToolItem(SceneIcons.focus, 'Blur behind', () => onPanel(_Panel.blur)),
+        if (panel != _Panel.erase && canErase(c, track, clip))
+          ToolItem(SceneIcons.erase, 'Erase object', () async {
+            if (await canStartErasing(context, c)) onPanel(_Panel.erase);
+          }),
+        if (canImprove(c, track, clip))
+          ToolItem(
+            SceneIcons.auto,
+            'Improve',
+            () => showModalBottomSheet<void>(
+              context: context,
+              builder: (_) => ImproveSheet(controller: c, page: context),
+            ),
+          ),
         if (!clip.isBuiltIn && track.kind == TrackKind.video)
           ToolItem(
             SceneIcons.people,

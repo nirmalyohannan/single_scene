@@ -113,6 +113,10 @@
 | Selecting and following an object | `android/app/src/main/kotlin/com/example/single_scene/engine/ObjectFinder.kt`, `lib/editor/object_picker.dart` | `ObjectFinder`, `ObjectPicker` |
 | Depth, and files of what was found | `android/app/src/main/kotlin/com/example/single_scene/engine/Finding.kt` | `DepthFinder`, `FindingReader` |
 | Blur by depth | `android/app/src/main/kotlin/com/example/single_scene/engine/Lens.kt`, `lib/editor/depth_tools.dart` | `Lens`, `DepthTools` |
+| Improved copies of footage | `android/app/src/main/kotlin/com/example/single_scene/engine/Remake.kt`, `lib/editor/improver.dart` | `Remake`, `Change`, `improve` |
+| Removing objects | `android/app/src/main/kotlin/com/example/single_scene/engine/ObjectEraser.kt` | `ObjectEraser` |
+| Movement of the camera | `android/app/src/main/kotlin/com/example/single_scene/engine/Movement.kt` | `Grey.findIn` |
+| Less noise, enlarging | `android/app/src/main/kotlin/com/example/single_scene/engine/Improve.kt` | `NoiseEraser`, `TiledModel` |
 | Downloading models | `lib/smart/smart_models.dart` | `SmartModels` |
 | Media facts | `android/app/src/main/kotlin/com/example/single_scene/engine/MediaProbe.kt` | `probeMedia()` |
 | Dependencies | `pubspec.yaml` | |

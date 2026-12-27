@@ -142,16 +142,40 @@ Edits has only "Add version" in the project menu (S).
 - [ ] P6 Internet access away from home through the Mac. Needs Tailscale on both devices
 - [ ] P9 Other services with an API key, such as Gemini
 
-## 10. Tracking, stabilisation and removal (planned, P9)
+## 10. Smart tools (P9)
 
-In this order, because each step uses the one before.
+Shown only on phones whose graphics chip can run the models (ADR 0010).
 
-- [ ] P9 Motion analysis: follow points through a clip once, and keep the result with the project. `SmoothMotion.kt` already finds motion between two frames, but at low detail
-- [ ] P9 Stabilisation: smooth the camera's path, crop as little as needed, with a strength. Works on any clip
-- [ ] P9 Object tracking: tap something, and a mask, text, sticker or blur follows it. Written as keyframes, so it can be corrected by hand
-- [ ] P9 Subject-based stabilisation: keep the tracked person or thing in one place of the picture
-- [ ] P9 Gyro stabilisation, for files that contain gyro data (GoPro, Sony, Insta360, DJI). First check whether the Find X9 writes any into its recordings; if not, only a camera screen of our own could record it. Gyroflow's code is GPL too, so parts could be used; check its licence first
-- [ ] P9 Object removal: first small, still things, filled from the frames before and after. Filling with invented picture needs a model; check the size and speed of those that may be passed on
+- [x] P9 Select any object by touching it, follow it through the clip, and use it as a mask or selection
+- [x] P9 Background blur by depth, with a tap for what is sharp
+- [x] P9 Remove an object from a video or photo: the background comes from other moments, and a model fills only what is never seen
+- [x] P9 Less noise: videos on every phone, photos with a model
+- [x] P9 Enlarge photos 2 or 4 times and videos 2 times
+- [x] P9 The AI can use all of these. Tested without a real AI
+
+## 11. Stabilisation and tracking (planned, P10)
+
+In this order, because each step uses the one before. The finding files, the object tracker and the camera movement search (`Movement.kt`) exist already.
+
+- [ ] P10 Camera path: find the movement of the camera in every frame of a clip once, and keep it as a finding. Moving objects must not mislead it. Check: a made-up shaky clip, compared with the known movement
+- [ ] P10 Stabilisation: smooth that path, with a strength and "Tripod" for no movement at all. Crops as little as needed and shows how much. The renderer moves each frame, so no new file is made and quality stays. Check: remaining shake measured, and by eye on a walking shot
+- [ ] P10 Rolling shutter: correct pictures that lean during fast turns, only if the step before shows that it is needed
+- [ ] P10 Attach to an object: text, stickers and overlays follow a selected object's place, and its size if wanted. Written as keyframes, with fewer of them where the movement is even, so that they can be corrected by hand
+- [ ] P10 Attach to the camera: text that seems to stand in the scene, from the camera path
+- [ ] P10 Keep in the middle: crop and move the frame so that the selected person or thing stays in place, also to turn wide clips into upright ones
+- [ ] P10 Blur or pixelate a followed face or number plate in one step
+- [ ] P10 AI tools for all of these
+- [ ] P10 Gyro stabilisation, for files that contain gyro data (GoPro, Sony, Insta360, DJI). First check whether the Find X9 writes any into its recordings. Gyroflow's code is GPL too, so parts could be used; check its licence first
+
+## 12. Ideas with other small models (not planned yet)
+
+Each needs a trial on the phone first, for speed and quality.
+
+- [ ] Brighten dark clips (CPGA-Net), remove haze (DehazeFormer)
+- [ ] Speech clean-up better than the current noise removal (CMGAN), and separate speech, music and effects (TIGER-DnR)
+- [ ] Hair, skin and clothes as ready selections for grading (Selfie multiclass)
+- [ ] Better made-up frames for slow motion (RIFE)
+- [ ] Finer edges when cutting out people (MODNet)
 
 ## Left out on purpose
 

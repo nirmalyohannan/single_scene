@@ -1110,6 +1110,9 @@ class EditorController extends ChangeNotifier {
     ]);
   }
 
+  /// A place for a new file of this project.
+  Future<String> newFile(String ending) => _store.newFile(project.id, ending);
+
   /// Never disposed, because a closing panel still resets it.
   final touch = ValueNotifier(PreviewTouch.clip);
   Object? _touchOwner;

@@ -28,18 +28,22 @@ import com.example.single_scene.engine.GlContext
 import com.example.single_scene.engine.GpuModel
 import com.example.single_scene.engine.Loudness
 import com.example.single_scene.engine.Lut
+import com.example.single_scene.engine.NoiseEraser
 import com.example.single_scene.engine.NoiseProfile
+import com.example.single_scene.engine.ObjectEraser
 import com.example.single_scene.engine.ObjectFinder
 import com.example.single_scene.engine.Onsets
 import com.example.single_scene.engine.OriginalCopy
 import com.example.single_scene.engine.PdfPages
 import com.example.single_scene.engine.PreviewPlayer
 import com.example.single_scene.engine.Proxy
+import com.example.single_scene.engine.Remake
 import com.example.single_scene.engine.Scene
 import com.example.single_scene.engine.SceneClip
 import com.example.single_scene.engine.SceneRenderer
 import com.example.single_scene.engine.TextLayout
 import com.example.single_scene.engine.TextStyle
+import com.example.single_scene.engine.TiledModel
 import com.example.single_scene.engine.Touch
 import com.example.single_scene.engine.Waveform
 import com.example.single_scene.engine.contactSheetOf
@@ -334,6 +338,22 @@ class EngineChannel(
                     onProgress,
                 )
                 null
+            }
+            "remake" -> keepRunning("Improving the clip", result) { onProgress ->
+                val model = call.argument<String>("model")?.let { File(it, "model.tflite") }
+                Remake.make(
+                    footing(call), call.argument<String>("target")!!, call.argument<Boolean>("isLog")!!, onProgress,
+                ) { width, height ->
+                    when (val kind = call.argument<String>("kind")) {
+                        "erase" -> ObjectEraser(
+                            width, height, model!!, call.argument<String>("finding")!!,
+                            call.argument<Number>("findingOffsetUs")!!.toLong(),
+                        )
+                        "denoise" -> if (model == null) NoiseEraser(width, height, 1f) else TiledModel.denoiser(width, height, model)
+                        "enlarge" -> TiledModel.enlarger(width, height, call.argument<Int>("scale")!!, model!!)
+                        else -> error("Unknown kind $kind")
+                    }
+                }
             }
             "depthAt" -> background(files, result) {
                 FindingReader(call.argument<String>("path")!!).use {

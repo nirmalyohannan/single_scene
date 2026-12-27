@@ -143,7 +143,8 @@ Each phase ends with a working app and its exit check met.
 | **6. AI bridge** | Bridge, chat, history, tools, background service | Prompt, lock the phone, AI finishes, one undo reverts |
 | **7. Extras** | Cutout, nested timelines, camera, batch export | Per feature |
 | **8. Second round** | Hand-drawn masks, fonts and text effects, smooth slow motion, proxies, backup, API key | Per feature |
-| **9. Tracking** | Motion analysis, stabilisation, object tracking, gyro data, object removal | Per feature; see section 10 of FEATURE_TASKS.md |
+| **9. Smart tools** | Selecting and following objects, background blur, removing objects, less noise, enlarging | Per feature; see section 10 of FEATURE_TASKS.md |
+| **10. Stabilisation and tracking** | Camera path, stabilisation, text and stickers that follow, keeping a subject in place, gyro data | Shake and place measured on made-up clips with known movement; see section 11 of FEATURE_TASKS.md |
 
 Phase 6 depends only on Phase 1, so it can move ahead of 3 to 5 if AI matters more to you.
 

@@ -18,6 +18,8 @@ class MediaWriter(
     hasAudio: Boolean,
     /** Seconds between frames that can be decoded on their own. */
     keyFrames: Float = 1f,
+    /** Says that the colours are normal ones, even with ten bits. */
+    plain: Boolean = !encoder.hdr,
 ) : AutoCloseable {
     private class Encoder(val codec: MediaCodec) {
         var track = -1
@@ -50,6 +52,8 @@ class MediaWriter(
             setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
             if (encoder.hdr) {
                 setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10)
+            }
+            if (!plain) {
                 setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
                 setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_HLG)
             } else {

@@ -10,8 +10,10 @@ import 'package:scene_core/scene_core.dart';
 
 import '../editor/editor_controller.dart';
 import '../editor/depth_tools.dart' show blurBehind;
+import '../editor/improver.dart';
 import '../editor/object_picker.dart';
 import '../editor/placement.dart';
+import '../engine/media_engine.dart';
 import '../editor/sounds_sheet.dart' show soundEffects;
 import '../smart/smart_models.dart';
 import 'attachment.dart';
@@ -734,6 +736,8 @@ class AiSession extends ChangeNotifier {
       ToolHost.attachmentToProject => await _useAttachment(turn, args),
       ToolHost.findObject => await _findObject(turn, args),
       ToolHost.findDepth => await _findDepth(turn, args),
+      ToolHost.removeObject => await _removeObject(turn, args),
+      ToolHost.improveClip => await _improveClip(turn, args),
       _ => turn.host.call(name, args, turnId: turn.group, callId: callId),
     };
     if (c.editor.revision != before) {
@@ -1011,17 +1015,89 @@ class AiSession extends ChangeNotifier {
     return {'revision': c.editor.revision, 'depthId': id};
   }
 
-  /// Runs [work], which needs [model], and stops it when the turn ends.
-  static Future<String> _search(
+  static Future<Map<String, Object?>> _removeObject(
     _Turn turn,
-    SmartModel model,
-    Future<String> Function() work,
+    Map<String, Object?> args,
+  ) {
+    final (_, _, clip) = turn.host.clipToSearch(args);
+    final project = turn.controller.project;
+    final object = project.findings
+        .where((f) => f.id == args['objectId'] && f.kind == FindingKind.object)
+        .firstOrNull;
+    if (object == null ||
+        object.mediaId != clip.mediaId ||
+        !object.covers(clip, project.mediaById(clip.mediaId))) {
+      throw const EditException(
+        'That object is not known in this whole clip. Use object_find first',
+      );
+    }
+    return _improve(turn, args, Improvement.erase, object: object);
+  }
+
+  static Future<Map<String, Object?>> _improveClip(
+    _Turn turn,
+    Map<String, Object?> args,
+  ) {
+    final (timeline, track, clip) = turn.host.clipToSearch(args);
+    switch (args['what']) {
+      case 'less_noise':
+        return _improve(turn, args, Improvement.denoise);
+      case 'more_pixels':
+        final part = footageOf(turn.controller.project, track, clip);
+        if (!scalesFor(part.media).contains(2)) {
+          throw const EditException('Its footage is large enough already');
+        }
+        // The computer does not wait for longer than ten minutes.
+        final time = enlargingTime(part, timeline);
+        if (time.inMinutes >= 8) {
+          throw EditException(
+            'This would take about ${time.inMinutes} minutes. The user can '
+            'start it with "Improve" below the clip, or use a shorter clip',
+          );
+        }
+        return _improve(turn, args, Improvement.enlarge, scale: 2);
+    }
+    throw const EditException('"what" is less_noise or more_pixels');
+  }
+
+  static Future<Map<String, Object?>> _improve(
+    _Turn turn,
+    Map<String, Object?> args,
+    Improvement kind, {
+    Finding? object,
+    int scale = 1,
+  }) async {
+    final c = turn.controller;
+    final (timeline, track, clip) = turn.host.clipToSearch(args);
+    final (edits, id) = await _search(
+      turn,
+      modelFor(kind, c.project.mediaById(clip.mediaId)),
+      () => improve(
+        c,
+        timeline,
+        track,
+        clip,
+        kind,
+        group: turn.group,
+        object: object,
+        scale: scale,
+      ),
+    );
+    c.editor.apply(edits, group: turn.group);
+    return {'revision': c.editor.revision, 'mediaId': id};
+  }
+
+  /// Runs [work], which can need a [model], and stops it when the turn ends.
+  static Future<T> _search<T>(
+    _Turn turn,
+    SmartModel? model,
+    Future<T> Function() work,
   ) async {
     final c = turn.controller;
-    if (!c.models.possible) {
+    if (model != null && !c.models.possible) {
       throw const EditException('This phone cannot run that model');
     }
-    if (!c.models.has(model)) {
+    if (model != null && !c.models.has(model)) {
       throw EditException(
         'The model is not on the phone yet. Ask the user to download '
         '"${model.title}" (${model.size}): list of projects, menu at the top '
@@ -1035,6 +1111,8 @@ class AiSession extends ChangeNotifier {
       throw EditException(
         e.code == 'cancelled' ? 'It was stopped' : 'It failed: ${e.message}',
       );
+    } on FormatException catch (e) {
+      throw EditException(e.message);
     } finally {
       turn.searching = false;
       if (model == SmartModel.tracker) c.objects.close();

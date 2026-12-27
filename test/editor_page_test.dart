@@ -35,6 +35,9 @@ void main() {
         if (call.method == 'openPreview') return 1;
         if (call.method == 'canRunModels') return smart;
         if (call.method == 'touchObject') return Uint8List(16);
+        if (call.method == 'remake') {
+          throw PlatformException(code: 'failed', message: 'No room');
+        }
         if (call.method == 'speechLanguages') return <String>[];
         if (call.method == 'resizePreview') {
           sizes.add((call.arguments as Map)['width']);
@@ -419,6 +422,58 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('an object is erased by touching it', (t) async {
+    await open(t, smart: true);
+    await t.tapAt(
+      t.getTopLeft(find.bySemanticsLabel('Clip Photo')) + const Offset(60, 20),
+    );
+    await t.pumpAndSettle();
+    final row = t.element(
+      find
+          .ancestor(of: find.text('Split'), matching: find.byType(Scrollable))
+          .first,
+    );
+    await t.scrollUntilVisible(
+      find.text('Improve'),
+      80,
+      scrollable: find.byElementPredicate((e) => e == row),
+    );
+    await Scrollable.ensureVisible(
+      t.element(find.text('Improve')),
+      alignment: 0.5,
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('Improve'));
+    await t.pumpAndSettle();
+    expect(find.text('Less noise'), findsOneWidget);
+    expect(find.text('2× the size'), findsOneWidget);
+    expect(find.text('4× the size'), findsNothing);
+    await t.tapAt(const Offset(20, 20));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Erase object'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Tap the object'), findsOneWidget);
+    expect(find.text('Other shapes'), findsNothing);
+    Future<void> wait() async {
+      for (var i = 0; i < 12; i++) {
+        await t.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      await t.pumpAndSettle();
+    }
+
+    await t.tapAt(t.getCenter(find.byType(PreviewView)));
+    await wait();
+    await t.tap(find.text('Remove it'));
+    await wait();
+    // It did not work, but the object stays known to try again.
+    expect(find.text('No room'), findsOneWidget);
+    expect(find.text('Remove Object 1'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('smart tools are hidden where they cannot run', (t) async {
     await open(t);
     await t.tapAt(
@@ -429,5 +484,6 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Mask', skipOffstage: false), findsWidgets);
     expect(find.text('Background blur', skipOffstage: false), findsNothing);
+    expect(find.text('Erase object', skipOffstage: false), findsNothing);
   });
 }

@@ -40,6 +40,37 @@ enum SmartModel {
         'midas_small_256_fp16.tflite',
     'bec9bce704789e504ec306196fcb0aabe90fd25c2b9d7db382339741950890ca',
     33507904,
+  ),
+
+  /// MI-GAN by Picsart, MIT.
+  eraser(
+    'Eraser',
+    'Fills the place of an object that is removed',
+    'MI-GAN-512-Places2-LiteRT/resolve/'
+        '75d4375ae01baaf0451bd97a9034bd0c2ba1e6de/migan_fp16.tflite',
+    'ef53f8dca69e5ce29629441128322c4d9a0a527b2a043703e0ab497f2463c25f',
+    16312640,
+  ),
+
+  /// Real-ESRGAN general x4v3, BSD 3-Clause.
+  enlarger(
+    'Enlarger',
+    'Gives small footage more pixels and clearer edges',
+    'real-esrgan-x4v3-litert/resolve/'
+        'f24ebc5ffa5c4b3320322415e8e2e145fea8d9db/realesr_general_x4v3.tflite',
+    '6d597b46d812ada42bdde641ec6e78c0ef0b78ff5a825fcfd74b9a1b3bcbe9a4',
+    3549456,
+  ),
+
+  /// NAFNet by Megvii, trained on phone photos, MIT.
+  denoiser(
+    'Photo cleaner',
+    'Takes noise out of photos. Videos need no download for this',
+    'NAFNet-SIDD-width32-LiteRT/resolve/'
+        '8e6debf6dd82f56c1973fcadd41e3bd29fe2f785/'
+        'nafnet_sidd_width32_fp16.tflite',
+    'f8fbaa422411683c53e802cf7cc7cf9be0a0de00886ad4af057232e26b172a0c',
+    62454048,
   );
 
   const SmartModel(

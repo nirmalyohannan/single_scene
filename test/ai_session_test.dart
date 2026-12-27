@@ -427,7 +427,19 @@ void main() {
           call,
         ) async {
           engine.add(call);
-          return call.method == 'canRunModels' ? true : null;
+          return switch (call.method) {
+            'canRunModels' => true,
+            'remake' => 0,
+            'probe' => {
+              'kind': 'video',
+              'durationUs': 4000000,
+              'width': 1920,
+              'height': 1080,
+              'hasAudio': false,
+              'isHdr': false,
+            },
+            _ => null,
+          };
         });
     await c.models.check();
     final media = c
@@ -468,6 +480,11 @@ void main() {
       await run('object_find', {...at, 'atFrame': 100000});
       await run('object_find', at);
       await run('find_depth');
+      await run('object_remove', {'objectId': 'nothing'});
+      await run('object_remove', {'objectId': c.project.findings.first.id});
+      await run('clip_improve', {'what': 'less_noise'});
+      // Four seconds of this size take too long to wait for.
+      await run('clip_improve', {'what': 'more_pixels'});
       return 'Done';
     };
     addTearDown(() => c.models.folder.deleteSync(recursive: true));
@@ -477,17 +494,40 @@ void main() {
       true,
       false,
       false,
+      true,
+      false,
+      false,
+      true,
     ]);
+    expect('${results.last}', contains('minutes'));
+    expect(
+      [
+        for (final call in engine)
+          if (call.method == 'remake') (call.arguments as Map)['kind'],
+      ],
+      ['erase', 'denoise'],
+    );
     expect('${results.first}', contains('Smart tools'));
     final followed =
         engine.singleWhere((c) => c.method == 'followObject').arguments as Map;
     expect(followed['touches'], [0.5, 0.5, 1]);
     expect(followed['atUs'], 1000000);
-    final [object, depth] = c.project.findings;
+    final [object, depth] = [
+      for (final f in c.project.findings)
+        if (f.mediaId == media) f,
+    ];
     expect(object.name, 'Red car');
     expect('${results[2]}', contains(object.id));
     final edited = c.mainTrack.clips.last;
-    expect(edited.depthId, depth.id);
+    // Without the car the distances are others.
+    expect(
+      c.project.findings.firstWhere((f) => f.id == edited.depthId).path,
+      isNot(depth.path),
+    );
+    expect(
+      c.project.mediaById(edited.mediaId).name,
+      'v without Red car, less noise',
+    );
     expect(edited.valueAt(ClipProp.focusBlur, edited.start), 0.5);
   });
 

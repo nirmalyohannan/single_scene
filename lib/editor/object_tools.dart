@@ -3,11 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:scene_core/scene_core.dart';
 
+import '../engine/media_engine.dart';
 import '../smart/model_dialogs.dart';
 import '../smart/smart_models.dart';
 import '../widgets/progress_dialog.dart';
 import '../widgets/scene_icons.dart';
 import 'editor_controller.dart';
+import 'improver.dart';
 
 /// Lets the next touch of the preview select an object.
 Future<void> pickObject(BuildContext context, EditorController c) async {
@@ -32,10 +34,67 @@ void _use(EditorController c, String objectId, {String? group}) {
   c.touch.value = PreviewTouch.mask;
 }
 
+/// Whether objects can be taken out of [clip] on this phone.
+bool canErase(EditorController c, Track track, Clip clip) =>
+    track.kind == TrackKind.video && !clip.isBuiltIn && c.models.possible;
+
+/// Makes sure that both models for removing objects are there.
+Future<bool> canStartErasing(BuildContext context, EditorController c) async =>
+    await needModel(context, c.models, SmartModel.tracker) &&
+    context.mounted &&
+    await needModel(context, c.models, SmartModel.eraser);
+
+/// Takes an object out of the chosen clip.
+class ErasePanel extends StatefulWidget {
+  const ErasePanel({super.key, required this.controller});
+  final EditorController controller;
+
+  @override
+  State<ErasePanel> createState() => _ErasePanelState();
+}
+
+class _ErasePanelState extends State<ErasePanel> {
+  @override
+  void initState() {
+    super.initState();
+    // The preview cannot rebuild while this is being built.
+    scheduleMicrotask(() {
+      if (mounted) widget.controller.useTouch(this, PreviewTouch.object);
+    });
+  }
+
+  @override
+  void dispose() {
+    final c = widget.controller;
+    scheduleMicrotask(() => c.releaseTouch(this));
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.controller,
+    builder: (_, _) => ListView(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      children: [
+        ObjectTools(controller: widget.controller, erases: true),
+        const SizedBox(height: 12),
+        const Text(
+          'What is behind it comes from other moments of the clip, and is '
+          'made up where it is never seen. It works best when the camera '
+          'stays or turns. A shadow has to be tapped too.',
+        ),
+      ],
+    ),
+  );
+}
+
 /// Selects an object by touches, then follows it through the clip.
 class ObjectTools extends StatefulWidget {
-  const ObjectTools({super.key, required this.controller});
+  const ObjectTools({super.key, required this.controller, this.erases = false});
   final EditorController controller;
+
+  /// Whether the object is taken out, instead of becoming a shape.
+  final bool erases;
 
   @override
   State<ObjectTools> createState() => _ObjectToolsState();
@@ -67,7 +126,25 @@ class _ObjectToolsState extends State<ObjectTools> {
       () => _c.objects.follow(group: group),
       say: _c.report,
     );
-    if (id != null) _use(_c, id, group: group);
+    if (id == null) return;
+    if (!widget.erases) return _use(_c, id, group: group);
+    await _erase(
+      _c.project.findings.firstWhere((f) => f.id == id),
+      group: group,
+    );
+  }
+
+  Future<void> _erase(Finding object, {String? group}) async {
+    if (!mounted) return;
+    final done = await improveSelected(
+      context,
+      _c,
+      Improvement.erase,
+      'Removing the object',
+      group: group,
+      object: object,
+    );
+    if (done) _c.report('${object.name} is gone. Undo brings it back');
   }
 
   @override
@@ -103,7 +180,13 @@ class _ObjectToolsState extends State<ObjectTools> {
                     onPressed: objects.busy || objects.picture == null
                         ? null
                         : _follow,
-                    child: Text(still ? 'Use it' : 'Follow it'),
+                    child: Text(
+                      widget.erases
+                          ? 'Remove it'
+                          : still
+                          ? 'Use it'
+                          : 'Follow it',
+                    ),
                   ),
                   for (final (label, adds) in const [
                     ('Add', true),
@@ -123,14 +206,16 @@ class _ObjectToolsState extends State<ObjectTools> {
                 ] else ...[
                   for (final f in _known(_c, clip))
                     ActionChip(
-                      label: Text(f.name),
-                      onPressed: () => _use(_c, f.id),
+                      label: Text(widget.erases ? 'Remove ${f.name}' : f.name),
+                      onPressed: () =>
+                          widget.erases ? _erase(f) : _use(_c, f.id),
                     ),
-                  ActionChip(
-                    avatar: const Icon(SceneIcons.back, size: 18),
-                    label: const Text('Other shapes'),
-                    onPressed: () => _c.touch.value = PreviewTouch.mask,
-                  ),
+                  if (!widget.erases)
+                    ActionChip(
+                      avatar: const Icon(SceneIcons.back, size: 18),
+                      label: const Text('Other shapes'),
+                      onPressed: () => _c.touch.value = PreviewTouch.mask,
+                    ),
                 ],
               ],
             ),

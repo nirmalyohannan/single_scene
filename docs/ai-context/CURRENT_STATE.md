@@ -1,6 +1,6 @@
 # Current State
 
-> **Last updated:** 2026-12-27 · **Observed at commit:** `b82044a` and the commit after it · **Updated by:** Find X9 session
+> **Last updated:** 2026-12-27 · **Observed at commit:** `2a4366d` and the commits after it · **Updated by:** Find X9 session
 
 ## Snapshot
 
@@ -112,6 +112,17 @@ Built on 2026-12-27, asked for by the owner. Checked by hand on the Find X9 on a
 - Dragging a clip to a new track, a colour layer to an empty one, and adding an empty track were tried by hand. Dragging between audio tracks was only tested without a phone.
 - The computer can only be reached from outside through Tailscale, an open port or an API key instead: the owner's router answers neither NAT-PMP nor UPnP.
 
+## Smart tools
+
+Built on 2026-12-27, asked for by the owner. Measured on the Find X9 with made-up clips, because the owner's footage is private. No Snapdragon phone was available.
+
+- Selecting: first touch 0.3 s, following 60 frames 5 s.
+- Removing a ball in front of a detailed wall: 0.4 to 1.1 of 255 levels from the true background, with a still and with a turning camera. About 130 ms a frame at 720p and 230 ms in 4K. HDR and camera log keep their levels in all improved copies (`ColorTest`). It finds the camera's movement as one plane, so a camera that walks past things at different distances gives worse results; that was not measured. Shadows stay.
+- Less noise in videos: the difference from the clean picture falls from about 5.3 to 1.9 levels, and clean clips change by 0.3. About 25 ms a frame at 720p.
+- Less noise in photos: from 14.1 to 2.6 levels.
+- Enlarging: 46 ms for each square of 128 pixels, so 2 s of 720 × 720 take 2 minutes. Edges get clearer than with plain scaling, but not truer; at 4 times they are sharper than the original's.
+- After an object is removed, the depth of the clip is found again. Otherwise the background blur keeps the object's outline.
+
 ## Look, large picture and hand checks
 
 Built on 2026-12-26, after Phase 7.
@@ -151,7 +162,7 @@ Built on 2026-12-26, after Phase 7.
 ## Next steps
 
 1. With the owner: a request with a real API key, and Tailscale.
-2. Section 10 of `docs/FEATURE_TASKS.md`: motion analysis first.
+2. Section 11 of `docs/FEATURE_TASKS.md`: the camera path first.
 
 ## Handover history
 
