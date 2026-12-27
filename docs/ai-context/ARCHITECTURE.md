@@ -14,6 +14,7 @@ The design lives in the [implementation plan](../IMPLEMENTATION_PLAN.md). In sho
 - UI and AI both change projects only through those commands.
 - A Kotlin media engine does decoding, GPU compositing and encoding; preview and export share shaders.
 - A Dart bridge on the Mac runs `claude` or `agy` and exposes a localhost MCP server. The phone keeps the project and executes the tools. The Mac app in `desktop/` contains the bridge, runs it and shows its status (ADR 0008).
+- Without a Mac, the phone can talk to Anthropic itself, with the user's key and the same tools (ADR 0009).
 - Foreground services: `connectedDevice` for AI sessions, `mediaProcessing` for export.
 
 Reasons are in [decisions](decisions/README.md). The owner accepted them on 2026-12-25; none is built yet.

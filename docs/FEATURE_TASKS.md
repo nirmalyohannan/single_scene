@@ -10,7 +10,8 @@ Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator o
 - [x] P1 Project list: create, rename, sort, delete (S); duplicate (+)
 - [x] P1 Import video and photos: multi-select, ordered, from gallery or files (S)
 - [x] P1 Work with Android limited media access (S). The system photo picker needs no access at all
-- [ ] P1 Background preview proxies, skippable, never used for export (S: "Optimizing media… / Skip"). Not built: the Find X9 plays three 4K60 clips at once without them
+- [x] P8 Preview proxies, made in the background, off by default, never used for export (S). The preview says "Proxy" where it shows one
+- [x] P8 Back up one or all projects to a file, and restore them, with chats and undo (+)
 - [x] P1 Autosave and crash recovery (+). Nothing to relink: media is copied into the project
 - [x] P1 Project settings: aspect ratio 9:16, 3:4, 1:1, 16:9 (S); 4:5, custom (+)
 - [x] P1 Frame rate 24, 30, 60 (S); 23.976, 25, 29.97, 50, 59.94 (+)
@@ -28,6 +29,7 @@ Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator o
 - [x] P2 Slip (S); ripple, roll and slide trims (+)
 - [x] P2 Freeze frame, reverse (S)
 - [x] P2 Speed: constant and curve (S)
+- [x] P8 Smooth slow motion: makes the pictures between the frames (+)
 - [x] P2 Named, coloured markers (+)
 - [x] P7 Reorderable toolbar and tool search (S)
 - [x] P7 Large picture to watch, by an arrow or a swipe, with a one-row timeline (S)
@@ -51,8 +53,9 @@ Edits has only "Add version" in the project menu (S).
 - [x] P2 Keyframes on every animatable value (S for the button); easing editor (+)
 - [x] P2 Transitions between clips (W)
 - [x] P4 Masks (S), also on colour layers (+)
+- [x] P8 Heart, star and hand-drawn masks (+)
 - [x] P4 Green screen (S)
-- [ ] P7 Cutout: on-device subject segmentation (S). Built for people only (ADR 0007), and tested with a drawn person. To check with a real person
+- [x] P7 Cutout of people (S), on the phone (ADR 0007). Tried with a real person: clean edges, no flicker. Someone behind stays visible while they touch the outline of the main person
 - [x] P4 Effects (S), 11 to start with: blur, glow, pixels, wave, glitch, colour split, screen lines, grain, flicker, shake, pulse
 
 ## 5. Colour grading
@@ -101,6 +104,8 @@ Edits has only "Add version" in the project menu (S).
 - [x] P4 SRT and WebVTT import, SRT export (+)
 - [x] P4 Stickers and doodles (S)
 - [x] P4 Custom font import (W for the Mac app)
+- [x] P8 32 bundled fonts, for many Indian scripts, Arabic and others (+)
+- [x] P8 Text effects for appearing and leaving, each with its length; words that light up as they are said (S)
 
 ## 8. Export
 
@@ -129,7 +134,20 @@ Edits has only "Add version" in the project menu (S).
 - [x] P6 No leftovers: conversations on the Mac are deleted with the chat or after 30 days, logs daily
 - [x] P6 Mac app with a menu bar icon: status, phones, running jobs with Stop, AI usage and plan limits, start at login
 - [x] P6 Several phones at one Mac at the same time
-- [ ] P6 Internet access away from home
+- [x] P8 Claude with the user's own API key, without a computer (ADR 0009). Tried on the phone with a stand-in server, and with the real service only up to a rejected key
+- [ ] P6 Internet access away from home through the Mac. Needs Tailscale on both devices
+- [ ] P9 Other services with an API key, such as Gemini
+
+## 10. Tracking, stabilisation and removal (planned, P9)
+
+In this order, because each step uses the one before.
+
+- [ ] P9 Motion analysis: follow points through a clip once, and keep the result with the project. `SmoothMotion.kt` already finds motion between two frames, but at low detail
+- [ ] P9 Stabilisation: smooth the camera's path, crop as little as needed, with a strength. Works on any clip
+- [ ] P9 Object tracking: tap something, and a mask, text, sticker or blur follows it. Written as keyframes, so it can be corrected by hand
+- [ ] P9 Subject-based stabilisation: keep the tracked person or thing in one place of the picture
+- [ ] P9 Gyro stabilisation, for files that contain gyro data (GoPro, Sony, Insta360, DJI). First check whether the Find X9 writes any into its recordings; if not, only a camera screen of our own could record it. Gyroflow's code is GPL too, so parts could be used; check its licence first
+- [ ] P9 Object removal: first small, still things, filled from the frames before and after. Filling with invented picture needs a model; check the size and speed of those that may be passed on
 
 ## Left out on purpose
 

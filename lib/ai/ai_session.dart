@@ -337,6 +337,8 @@ class AiSession extends ChangeNotifier {
     await _secrets.delete(_keyName);
     _api?.close();
     _api = null;
+    // They have pictures of the footage, and only this key could go on.
+    if (_memories.existsSync()) await _memories.delete(recursive: true);
     if (_provider == apiProvider) _provider = null;
     await _saveChoices();
   }

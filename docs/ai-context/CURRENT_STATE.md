@@ -1,6 +1,6 @@
 # Current State
 
-> **Last updated:** 2026-12-26 · **Observed at commit:** `0a36988` and the commit after it · **Updated by:** Find X9 session
+> **Last updated:** 2026-12-27 · **Observed at commit:** `dd7a6ee` and the commit after it · **Updated by:** Find X9 session
 
 ## Snapshot
 
@@ -56,7 +56,7 @@ Every phase in order. The Find X9 is available since 2026-12-26 and may be used 
 
 ## Phase 7
 
-Built on 2026-12-26: exporting several timelines, comparing timelines, tool search and order, grading only some colours, nested timelines, the camera button, cutting people out.
+Built on 2026-12-26 ("Only people" is now called "Cut out"): exporting several timelines, comparing timelines, tool search and order, grading only some colours, nested timelines, the camera button, cutting people out.
 
 - On the Find X9: 68 engine tests pass, and one does not apply because the phone has a speech model. Finding people takes 7 ms per frame.
 - The camera button gave a 4K clip that was identical to the recording. The small camera that Android lends to apps (`ACTION_VIDEO_CAPTURE`, also used by `image_picker`) recorded only 640 × 480 there, so it is not used.
@@ -92,6 +92,17 @@ Built on 2026-12-26, asked for by the owner. Installed in `/Applications` on the
 - When an app enters the Dock while a full-screen app is in front, macOS moves its window to another desktop space. `DesktopApp.open()` fetches it.
 - `agy` writes a log for each command unless told otherwise; `agy conversations list` shows only 20 unless given `--limit 0`.
 
+## Phase 8: masks, text, slow motion, proxies, backup, API key
+
+Built on 2026-12-27, asked for by the owner. Checked on the Find X9 over mobile data.
+
+- Cutting out a real person: clean edges, no flicker in 12 frames, no gap over 45 ms while playing. `MainPeople` drops small people that stand apart; one behind stays while touching the main person's outline.
+- Smooth slow motion: made frames are 35.7 dB from the real ones, against 20.9 dB for repeated ones. About 20 ms a frame, 58 ms at worst.
+- Small copies: 4 s of 4K60 HDR in 1.5 to 2 s, 32 MB to 1.4 MB.
+- Backup: a project was saved, deleted and restored by hand; the other projects did not change by a byte. Copies for the preview are not in backups.
+- API key: the real service rejected a made-up key over mobile data. A stand-in server on the Mac then led the phone through reading, a contact sheet, a wrong call and an edit. `--dart-define=CLAUDE_API=http://127.0.0.1:PORT` with `adb reverse` does that.
+- The phone's Back now closes a panel, then the selection, and only then the project.
+
 ## Look, large picture and hand checks
 
 Built on 2026-12-26, after Phase 7.
@@ -105,8 +116,8 @@ Built on 2026-12-26, after Phase 7.
 
 ## Still open on the Find X9
 
-- Cutting out a real person: quality of the edges, flicker, and how smoothly it plays.
-- The AI over Tailscale. The hour of background work ran over Wi-Fi.
+- A real request with a real API key. The owner has to enter it.
+- The AI over Tailscale, which is on neither device yet. The hour of background work ran over Wi-Fi.
 - Our test projects and files were removed. The project that is left on the phone belongs to the owner: do not change or delete it.
 
 - Playing with pitch and noise tools on several clips at once.
@@ -130,7 +141,8 @@ Built on 2026-12-26, after Phase 7.
 
 ## Next steps
 
-1. Try the cutout with a real person, and Tailscale, with the owner. Preview proxies only if a phone turns out to be too slow without them.
+1. With the owner: a request with a real API key, and Tailscale.
+2. Section 10 of `docs/FEATURE_TASKS.md`: motion analysis first.
 
 ## Handover history
 

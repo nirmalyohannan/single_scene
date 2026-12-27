@@ -8,6 +8,8 @@
 | Command core | Built and tested | `packages/scene_core/test/` |
 | AI bridge | Built; tested with a stand-in for the phone | `packages/scene_bridge/test/` |
 | Mac app | Built; used with the Find X9 and both AIs | `desktop/Tests/DesktopTests/DesktopTests.swift` |
+| Claude with an API key | Full request on the Find X9 with a stand-in server; the real service only up to a rejected key | `test/claude_api_test.dart` |
+| Backup, proxies, smooth slow motion | Built; tried on the Find X9 | `test/backup_test.dart`, `test/proxies_test.dart`, `MotionTest.kt`, `BackupTest.kt` |
 | Auto Edit (AI) in the app | Pairing, chat, history, files of any kind, instructions, changing AI, model and effort, copy by default, background service; run with both real AIs | `test/ai_session_test.dart`, `test/auto_edit_page_test.dart` |
 | Media engine | Layers, cuts, images, rotation, sound, preview and export, in normal colours and HDR (HLG) | `android/app/src/androidTest/kotlin/com/example/single_scene/engine/` |
 | YouTube audio | Spike: update, search and fetch work on the emulator | `android/app/src/androidTest/kotlin/com/example/single_scene/youtube/YoutubeTest.kt` |

@@ -11,8 +11,10 @@
 **Editing**
 - Main track with overlay, sound and text tracks; trim, split, ripple, roll, slip and slide; speed curves, reverse, freeze frames
 - Several timelines per project: clone, compare, nest, and change the shape for another platform
-- Keyframes, transitions, masks, blend modes, green screen, cutting out people, effects, stickers and drawings
-- Undo that survives closing the app
+- Smooth slow motion that makes the missing pictures
+- Keyframes, transitions, masks (also drawn by hand), blend modes, green screen, cutting out people, effects, stickers and drawings
+- Undo that survives closing the app; backups of projects in one file
+- Small copies of large videos for the preview, if you want them. Exports always use the originals
 
 **Colour**
 - Wheels, curves, HSL, white balance, filters, `.cube` looks, adjustment layers, and grading of a chosen colour range
@@ -20,6 +22,7 @@
 - Camera log footage (O-Log, S-Log3, V-Log, C-Log3, LogC and others), HLG, HDR10 and Dolby Vision recordings that are HLG based
 
 **Sound and text**
+- 32 fonts for many scripts, your own fonts, and text effects
 - Voice-over, noise reduction, ducking, beat markers, cutting silences, sound effects
 - Finding and importing sound from YouTube
 - Captions made on the phone, with the phone's own speech model; SRT and WebVTT files
@@ -34,7 +37,12 @@ The full list, with what is still open, is in [docs/FEATURE_TASKS.md](docs/FEATU
 
 Ask for an edit in the app's chat, "Auto Edit". The AI looks at pictures of your footage, reads the words said in it, and edits the timeline with the same commands as you. By default it works on a copy, and one undo takes back a whole request.
 
-There is no server and no API key in the app. The AI runs on your own Mac, through tools you have installed and signed in to: [Claude Code](https://claude.com/claude-code) or Antigravity. A small Mac app in the menu bar links them to your phone. AI apps that support MCP can also edit the project that is open on the phone.
+There is no server of ours. You can choose between two ways:
+
+- **Your Mac:** the AI runs through tools you have installed and signed in to there: [Claude Code](https://claude.com/claude-code) or Antigravity. A small Mac app in the menu bar links them to your phone.
+- **Your own API key** from Anthropic: Claude works without a computer, wherever the phone is online. Each request is billed to your account, and each answer shows about what it cost. The key is kept encrypted on the phone.
+
+AI apps that support MCP can also edit the project that is open on the phone.
 
 <p align="center">
   <img src="docs/images/mac-menu.png" width="260" alt="The Mac app's menu: a running job, a connected phone and the use of the Claude plan">
@@ -42,7 +50,7 @@ There is no server and no API key in the app. The AI runs on your own Mac, throu
 </p>
 <p align="center"><sub>The Mac app, with example data</sub></p>
 
-**What leaves the phone:** your request, the layout of the project, small pictures of the footage, the words said in it and files that you attach go to your Mac, and from there to the AI service that you chose. The video files themselves stay on the phone, unless you attach one. Without Auto Edit, the app only goes online for YouTube: to search, to fetch sound and to update yt-dlp. More in [docs/DESKTOP_AI.md](docs/DESKTOP_AI.md).
+**What leaves the phone:** your request, the layout of the project, small pictures of the footage, the words said in it and files that you attach go to the AI service that you chose, through your Mac or, with an API key, directly. The video files themselves stay on the phone, unless you attach one. Without Auto Edit, the app only goes online for YouTube: to search, to fetch sound and to update yt-dlp. More in [docs/DESKTOP_AI.md](docs/DESKTOP_AI.md).
 
 ## Install
 

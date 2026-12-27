@@ -10,7 +10,7 @@ Single Scene is a mobile video editor and colour-grading app. The reference is I
 2. Exports must not lose quality the way cheap editors do. Rust or Kotlin may be used.
 3. Search YouTube audio in the app and import it.
 4. Several timelines per project, as in Premiere Pro or DaVinci Resolve, including cloning.
-5. AI editing by chat, using AI tools on a Mac through a bridge, over the internet, with per-project history. AI work continues in the background through a foreground service.
+5. AI editing by chat, using AI tools on a Mac through a bridge or an API key on the phone, over the internet, with per-project history. AI work continues in the background through a foreground service.
 6. Persistent project context for AI sessions.
 
 Details: [feature tasks](../FEATURE_TASKS.md), [implementation plan](../IMPLEMENTATION_PLAN.md).

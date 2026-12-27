@@ -384,6 +384,12 @@ void main() {
     expect(memories.listSync(), hasLength(1));
     await ai.deleteChat(c.project.id, chat);
     await until(() => memories.listSync().isEmpty);
+
+    // Nothing stays without the key.
+    await ask('Once more');
+    expect(memories.listSync(), hasLength(1));
+    await ai.removeKey();
+    expect(memories.existsSync(), isFalse);
   });
 
   test('a failing network is tried again, a refusal is not', () async {

@@ -53,7 +53,7 @@
 | Finding and ordering tools | `lib/editor/tool_search.dart` | `ToolSearch`, `arranged` |
 | Grading only some colours | `packages/scene_core/lib/src/grade.dart`, `lib/grading/grade_panel.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Compositor.kt` | `ColorRange`, `pickRange`, shader `ranged` |
 | Nested timelines | `packages/scene_core/lib/src/model.dart`, `lib/engine/media_engine.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/NestedTimeline.kt` | `Timeline.asMedia`, `sceneOf`, `NestedPicture`, `NestedSound` |
-| Cutting people out | `android/app/src/main/kotlin/com/example/single_scene/engine/PersonFinder.kt`, `tool/person_model/README.md` | `PersonFinder`, `PersonMask`, shader `person` |
+| Cutting people out ("Cut out") | `android/app/src/main/kotlin/com/example/single_scene/engine/PersonFinder.kt`, `tool/person_model/README.md` | `PersonFinder`, `PersonMask`, shader `person` |
 | Dart side of the engine | `lib/engine/media_engine.dart` | `MediaEngine`, `sceneOf()` |
 | Kotlin side of the channel, gallery | `android/app/src/main/kotlin/com/example/single_scene/EngineChannel.kt` | `EngineChannel` |
 | Android entry | `android/app/src/main/kotlin/com/example/single_scene/MainActivity.kt` | `MainActivity` |
@@ -62,6 +62,12 @@
 | What every AI is told | `packages/scene_bridge/lib/src/instructions.dart` | `aiInstructions` |
 | Sound effects placed by the AI | `packages/scene_core/lib/src/tools.dart`, `lib/editor/editor_controller.dart` | `ToolHost.effectToAdd()`, `placeEffect()` |
 | What the AI sees and hears | `packages/scene_core/lib/src/tools.dart`, `lib/ai/ai_session.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Stills.kt` | `ToolHost.sheetToView()`, `contactSheetOf()`, `stillsOf()` |
+| Smooth slow motion | `android/app/src/main/kotlin/com/example/single_scene/engine/SmoothMotion.kt`, `android/app/src/main/kotlin/com/example/single_scene/engine/SceneRenderer.kt` | `SmoothMotion`, `Clip.smooth` |
+| Preview proxies | `lib/editor/proxies.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Proxy.kt` | `Proxies`, `showsProxy()`, `Proxy.make()` |
+| Backup and restore | `lib/data/backup.dart`, `android/app/src/main/kotlin/com/example/single_scene/Backup.kt`, `lib/projects/projects_page.dart` | `BackupStore`, `Backup` |
+| Bundled fonts | `packages/scene_core/lib/src/fonts.dart`, `lib/editor/font_sheet.dart`, `assets/fonts/LICENSE.txt` | `FontSheet` |
+| Claude with an API key | `lib/ai/claude_api.dart`, `lib/ai/api_key_page.dart` | `ClaudeApi`, `ApiKeyPage` |
+| Keeping the key | `lib/ai/secrets.dart`, `android/app/src/main/kotlin/com/example/single_scene/SecretChannel.kt` | `Secrets` |
 | AI requests, pairing, copies | `lib/ai/ai_session.dart` | `AiSession` |
 | Auto Edit screen, history | `lib/ai/auto_edit_page.dart`, `lib/ai/chat.dart` | `AutoEditPage`, `ChatStore` |
 | Going on with another AI | `lib/ai/ai_session.dart`, `lib/ai/chat.dart` | `AiSession._ask()`, `AiMemory` |

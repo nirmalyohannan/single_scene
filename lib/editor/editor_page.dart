@@ -144,9 +144,13 @@ class _EditorPageState extends State<EditorPage>
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _c,
     builder: (context, _) => PopScope(
-      canPop: _large.value == 0,
+      // Back first closes what is open.
+      canPop: _large.value == 0 && _c.selected == null,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) _setLarge(false);
+        if (popped) return;
+        if (_large.value > 0) return _setLarge(false);
+        if (_panel == null) return _c.select(null);
+        setState(() => _panel = null);
       },
       child: Scaffold(
         body: EditorLayout(
@@ -240,7 +244,12 @@ class _Header extends StatelessWidget {
         FadedPart(opacity: 1 - large.value * 2, child: child!),
     child: Row(
       children: [
-        const BackButton(),
+        BackButton(
+          // Leaves at once, unlike the phone's own Back.
+          onPressed: () => large.value > 0
+              ? Navigator.maybePop(context)
+              : Navigator.pop(context),
+        ),
         Expanded(
           child: Text(
             title,
