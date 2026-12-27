@@ -7,6 +7,7 @@ import '../widgets/choice_row.dart';
 import '../widgets/scene_icons.dart';
 import '../widgets/setting_slider.dart';
 import 'editor_controller.dart';
+import 'improver.dart';
 import 'depth_tools.dart';
 import 'mask_controls.dart';
 import 'speed_sheet.dart';
@@ -229,7 +230,23 @@ class _ClipPanelState extends State<ClipPanel> {
                   FilterChip(
                     label: const Text('Smooth slow motion'),
                     selected: clip.smooth,
-                    onSelected: (v) => _set(clip, {'smooth': v}),
+                    // There are two ways, each with its own advantages.
+                    onSelected: (v) {
+                      final problem = ImproveTool.slow.problem(_c);
+                      if (!v && problem != null) {
+                        return _set(clip, {'smooth': false});
+                      }
+                      if (problem != null) return _c.report(problem);
+                      showModalBottomSheet<void>(
+                        context: context,
+                        isScrollControlled: true,
+                        builder: (_) => ImproveSheet(
+                          controller: _c,
+                          page: context,
+                          tool: ImproveTool.slow,
+                        ),
+                      );
+                    },
                   ),
                 if (media.kind.isFile)
                   FilterChip(

@@ -42,6 +42,14 @@ class GpuModel(file: File, onProcessor: Boolean = false) : AutoCloseable {
         return outs[0].readFloat()
     }
 
+    /** For models with several inputs or outputs, in the model's own order. */
+    fun runAll(vararg input: FloatArray): List<FloatArray> {
+        val (ins, outs) = single.value
+        input.forEachIndexed { i, values -> ins[i].writeFloat(values) }
+        model.run(ins, outs)
+        return outs.map { it.readFloat() }
+    }
+
     operator fun set(input: String, values: FloatArray) =
         inputs.getOrPut(input) { model.createInputBuffer(input) }.writeFloat(values)
 

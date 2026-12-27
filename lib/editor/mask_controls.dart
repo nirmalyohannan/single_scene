@@ -5,6 +5,7 @@ import '../widgets/scene_icons.dart';
 import '../widgets/setting_slider.dart';
 import 'draw_panel.dart' show toolName;
 import 'editor_controller.dart';
+import 'object_picker.dart';
 import 'object_tools.dart';
 import 'placement.dart';
 
@@ -121,6 +122,11 @@ class ShapeChips extends StatelessWidget {
     final areas = c.choosingArea;
     // A new area has no shape yet, whatever the clip's own mask is.
     final mask = areas && c.area == null ? null : clip.mask;
+    // Hair, skin or clothes, if that is what the shape follows.
+    final body = c.project.findings
+        .where((f) => f.id == mask?.objectId && f.kind == FindingKind.body)
+        .firstOrNull
+        ?.name;
     Widget shape(String label, Mask? shape) => ChoiceChip(
       label: Text(label),
       showCheckmark: false,
@@ -202,9 +208,25 @@ class ShapeChips extends StatelessWidget {
                                 ),
                         ),
                         showCheckmark: false,
-                        selected: mask?.shape == MaskShape.object,
+                        selected:
+                            mask?.shape == MaskShape.object && body == null,
                         onSelected: (_) => pickObject(context, c),
                       ),
+                    if (!clip.isBuiltIn)
+                      for (final part in ObjectPicker.body)
+                        ChoiceChip(
+                          label: Text(
+                            part,
+                            style: c.models.possible
+                                ? null
+                                : TextStyle(
+                                    color: Theme.of(context).disabledColor,
+                                  ),
+                          ),
+                          showCheckmark: false,
+                          selected: body == part,
+                          onSelected: (_) => pickBody(context, c, part),
+                        ),
                     if (mask != null && mask.shape != MaskShape.people)
                       FilterChip(
                         label: Text(areas ? 'All but this' : 'Show outside'),

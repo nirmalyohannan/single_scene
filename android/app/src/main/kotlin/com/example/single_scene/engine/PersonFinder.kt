@@ -9,8 +9,14 @@ import org.tensorflow.lite.Interpreter
  * Where people or an object are in one picture: its colours, with the likelihood as alpha. Or how
  * near everything is.
  */
-class PersonMask : AutoCloseable {
+class PersonMask(val size: Int = SIZE) : AutoCloseable {
     val texture = IntArray(1)
+
+    /** Whether alpha is how much of a place is people, and no likelihood that wants a clear edge. */
+    var isSoft = false
+
+    /** Whether anything was found out about the moment that it is about. */
+    var isKnown = true
 
     /** The still picture that this was made from, which needs no second look. */
     var still: Any? = null
@@ -18,13 +24,13 @@ class PersonMask : AutoCloseable {
     init {
         GLES30.glGenTextures(1, texture, 0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])
-        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGBA8, SIZE, SIZE)
+        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGBA8, size, size)
         for (name in intArrayOf(GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_TEXTURE_MAG_FILTER)) {
             GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, name, GLES30.GL_NEAREST)
         }
     }
 
-    private val upload = ByteBuffer.allocateDirect(SIZE * SIZE * 4)
+    private val upload = ByteBuffer.allocateDirect(size * size * 4)
 
     fun upload(pixels: ByteArray) {
         upload.clear()
@@ -33,7 +39,7 @@ class PersonMask : AutoCloseable {
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
         GLES30.glTexSubImage2D(
-            GLES30.GL_TEXTURE_2D, 0, 0, 0, SIZE, SIZE, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, upload,
+            GLES30.GL_TEXTURE_2D, 0, 0, 0, size, size, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, upload,
         )
     }
 

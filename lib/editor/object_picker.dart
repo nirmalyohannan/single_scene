@@ -183,13 +183,9 @@ class ObjectPicker extends ChangeNotifier {
     required String group,
   }) async {
     final part = footageOf(project, track, clip);
-    final known = _c.project.findings.where(
-      (f) =>
-          f.kind == FindingKind.depth &&
-          f.mediaId == clip.mediaId &&
-          f.covers(clip, part.media),
-    );
-    if (known.isNotEmpty) return known.first.id;
+    if (known(clip, FindingKind.depth).firstOrNull case final old?) {
+      return old.id;
+    }
     return depthOf(part, group: group);
   }
 
@@ -202,6 +198,75 @@ class ObjectPicker extends ChangeNotifier {
     (part, target) =>
         _engine.findDepth(models.path(SmartModel.depth), part, target),
   );
+
+  /// Finds exactly where the people in a clip are, unless it is known already.
+  Future<String> findEdges(
+    Project project,
+    Track track,
+    Clip clip, {
+    required String group,
+  }) async {
+    final part = footageOf(project, track, clip);
+    if (known(clip, FindingKind.people).firstOrNull case final old?) {
+      return old.id;
+    }
+    return _find(
+      FindingKind.people,
+      part,
+      'People',
+      group,
+      (part, target) =>
+          _engine.findEdges(models.path(SmartModel.cutter), part, target),
+    );
+  }
+
+  /// What is known about the whole [clip].
+  Iterable<Finding> known(Clip clip, FindingKind kind) =>
+      _c.project.findings.where(
+        (f) =>
+            f.kind == kind &&
+            f.mediaId == clip.mediaId &&
+            f.covers(clip, _c.project.mediaById(clip.mediaId)),
+      );
+
+  /// The parts of people that can be selected.
+  static const body = ['Hair', 'Skin', 'Clothes'];
+
+  /// Finds all of [body] at once, unless they are known, and returns their ids.
+  Future<Map<String, String>> findBody(
+    Project project,
+    Track track,
+    Clip clip, {
+    required String group,
+  }) async {
+    final old = {for (final f in known(clip, FindingKind.body)) f.name: f.id};
+    if (body.every(old.containsKey)) return old;
+    unawaited(_engine.pause());
+    final part = footageOf(project, track, clip);
+    final targets = [
+      for (final _ in body) await _store.newFile(_c.project.id, '.found'),
+    ];
+    await _engine.findBody(models.path(SmartModel.body), part, targets);
+    final ids = _c.editor.apply([
+      for (final (i, name) in body.indexed)
+        _finding(FindingKind.body, part, name, targets[i]),
+    ], group: group).createdIds;
+    return {for (final (i, name) in body.indexed) name: ids[i]};
+  }
+
+  static CommandCall _finding(
+    FindingKind kind,
+    FootagePart part,
+    String name,
+    String path,
+  ) => CommandCall('finding_add', {
+    'kind': kind.name,
+    'mediaId': part.media.id,
+    'path': path,
+    'name': name,
+    'fromTicks': part.from,
+    'toTicks': part.to,
+  });
 
   Future<String> _find(
     FindingKind kind,
@@ -217,14 +282,7 @@ class ObjectPicker extends ChangeNotifier {
     // Someone may have edited meanwhile, so the project is the one of now.
     return _c.editor
         .apply([
-          CommandCall('finding_add', {
-            'kind': kind.name,
-            'mediaId': part.media.id,
-            'path': target,
-            'name': name ?? 'Object ${same + 1}',
-            'fromTicks': part.from,
-            'toTicks': part.to,
-          }),
+          _finding(kind, part, name ?? 'Object ${same + 1}', target),
         ], group: group)
         .createdIds
         .single;

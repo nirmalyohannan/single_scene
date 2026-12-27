@@ -15,9 +15,12 @@ import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
+import com.example.single_scene.engine.BodyFinder
+import com.example.single_scene.engine.Brightener
 import com.example.single_scene.engine.Compositor
 import com.example.single_scene.engine.DepthFinder
 import com.example.single_scene.engine.DocumentText
+import com.example.single_scene.engine.EdgeFinder
 import com.example.single_scene.engine.EncoderChoice
 import com.example.single_scene.engine.ExportSettings
 import com.example.single_scene.engine.Exporter
@@ -26,8 +29,11 @@ import com.example.single_scene.engine.Footage
 import com.example.single_scene.engine.Footing
 import com.example.single_scene.engine.GlContext
 import com.example.single_scene.engine.GpuModel
+import com.example.single_scene.engine.HazeRemover
+import com.example.single_scene.engine.InBetween
 import com.example.single_scene.engine.Loudness
 import com.example.single_scene.engine.Lut
+import com.example.single_scene.engine.NewSound
 import com.example.single_scene.engine.NoiseEraser
 import com.example.single_scene.engine.NoiseProfile
 import com.example.single_scene.engine.ObjectEraser
@@ -41,6 +47,8 @@ import com.example.single_scene.engine.Remake
 import com.example.single_scene.engine.Scene
 import com.example.single_scene.engine.SceneClip
 import com.example.single_scene.engine.SceneRenderer
+import com.example.single_scene.engine.SoundSplitter
+import com.example.single_scene.engine.SpeechCleaner
 import com.example.single_scene.engine.TextLayout
 import com.example.single_scene.engine.TextStyle
 import com.example.single_scene.engine.TiledModel
@@ -344,11 +352,40 @@ class EngineChannel(
                 )
                 null
             }
+            "findEdges" -> keepRunning("Finding the people", result) { onProgress ->
+                EdgeFinder.find(
+                    File(call.argument<String>("model")!!, "model.tflite"), footing(call), call.argument<String>("target")!!,
+                    onProgress,
+                )
+                null
+            }
+            "findBody" -> keepRunning("Finding hair, skin and clothes", result) { onProgress ->
+                BodyFinder.find(
+                    File(call.argument<String>("model")!!, "model.tflite"), footing(call), call.argument<List<String>>("targets")!!,
+                    onProgress,
+                )
+                null
+            }
+            "splitSound" -> keepRunning("Splitting the sound", result) { onProgress ->
+                val part = footing(call)
+                SoundSplitter.split(
+                    File(call.argument<String>("model")!!), part.path, part.fromUs, part.untilUs,
+                    call.argument<List<String>>("targets")!!, onProgress,
+                )
+                null
+            }
             "remake" -> keepRunning("Improving the clip", result) { onProgress ->
                 val model = call.argument<String>("model")?.let { File(it, "model.tflite") }
+                val strength = call.argument<Number>("strength")?.toFloat() ?: 1f
+                if (call.argument<String>("kind") == "speech") {
+                    val part = footing(call)
+                    return@keepRunning NewSound.make(part.path, part.fromUs, part.untilUs, call.argument<String>("target")!!) { from, until, to ->
+                        SpeechCleaner.clean(model!!, part.path, from, until, to, onProgress)
+                    }
+                }
                 Remake.make(
                     footing(call), call.argument<String>("target")!!, call.argument<Boolean>("isLog")!!, onProgress,
-                ) { width, height ->
+                ) { width, height, fps ->
                     when (val kind = call.argument<String>("kind")) {
                         "erase" -> ObjectEraser(
                             width, height, model!!, call.argument<String>("finding")!!,
@@ -356,6 +393,13 @@ class EngineChannel(
                         )
                         "denoise" -> if (model == null) NoiseEraser(width, height, 1f) else TiledModel.denoiser(width, height, model)
                         "enlarge" -> TiledModel.enlarger(width, height, call.argument<Int>("scale")!!, model!!)
+                        "brighten" -> Brightener(width, height, model!!, strength)
+                        "clear" -> HazeRemover(width, height, model!!, strength)
+                        "smooth" -> {
+                            val times = InBetween.timesFor(fps, call.argument<Number>("fps")!!.toFloat())
+                            check(times > 1) { "This footage has enough pictures for its speed already" }
+                            InBetween(width, height, model!!, times)
+                        }
                         else -> error("Unknown kind $kind")
                     }
                 }

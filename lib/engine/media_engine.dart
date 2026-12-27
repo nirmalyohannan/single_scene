@@ -473,7 +473,8 @@ class MediaEngine {
       });
 
   /// Writes an improved copy of [part] to [target]. Returns the moment of the
-  /// original, in ticks, at which it starts.
+  /// original, in ticks, at which it starts. [fps] is how many pictures a second
+  /// slow motion needs.
   Future<int> remake(
     Improvement kind,
     FootagePart part,
@@ -481,6 +482,8 @@ class MediaEngine {
     String? model,
     Finding? object,
     int scale = 1,
+    double strength = 1,
+    double? fps,
   }) async => microsToTicks(
     (await _channel.invokeMethod<int>('remake', {
       'kind': kind.name,
@@ -493,8 +496,39 @@ class MediaEngine {
         'findingOffsetUs': ticksToMicros(object.offset),
       },
       'scale': scale,
+      'strength': strength,
+      'fps': ?fps,
     }))!,
   );
+
+  /// Writes to [target] exactly where the people are in every frame of [part].
+  Future<void> findEdges(String model, FootagePart part, String target) =>
+      _channel.invokeMethod('findEdges', {
+        'model': model,
+        ...part.toMap(),
+        'target': target,
+      });
+
+  /// Writes where the hair, the skin and the clothes are, to one of [targets]
+  /// each, in this order.
+  Future<void> findBody(String model, FootagePart part, List<String> targets) =>
+      _channel.invokeMethod('findBody', {
+        'model': model,
+        ...part.toMap(),
+        'targets': targets,
+      });
+
+  /// Writes the speech, the music and all other sounds of [part] to one of
+  /// [targets] each, in this order.
+  Future<void> splitSound(
+    String model,
+    FootagePart part,
+    List<String> targets,
+  ) => _channel.invokeMethod('splitSound', {
+    'model': model,
+    ...part.toMap(),
+    'targets': targets,
+  });
 
   /// How near a place is, from 0 to 1, in a file of [findDepth].
   Future<double> depthAt(String path, int ticks, Offset at) async =>
@@ -520,7 +554,7 @@ class MediaEngine {
 enum ModelSupport { yes, memory, graphics }
 
 /// What can be made better in a new copy of a clip's footage.
-enum Improvement { erase, denoise, enlarge }
+enum Improvement { erase, denoise, enlarge, brighten, clear, smooth, speech }
 
 /// A part of a file that a model looks at, in ticks.
 class FootagePart {
@@ -731,6 +765,7 @@ Map<String, Object?> sceneOf(
       if (c.text case final text?) 'text': textOf(text, project),
       if (c.drawing case final drawing?) 'drawing': drawingOf(drawing),
       if (c.onlyPeople) 'onlyPeople': true,
+      if (picture && c.peopleId != null) 'people': found(c.peopleId!),
       if (c.smooth) 'smooth': true,
       if (c.mask != null) 'mask': mask(c.mask!),
       if (picture && c.depthId != null) 'depth': found(c.depthId!),

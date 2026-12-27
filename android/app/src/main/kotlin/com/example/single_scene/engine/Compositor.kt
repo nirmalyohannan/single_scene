@@ -267,6 +267,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glUniform1i(at("uShowNear"), if (isDepth) 1 else 0)
         val inverted = look.people != null && look.mask?.shape?.let { it.isFound && it.inverted } == true
         GLES30.glUniform1i(at("uNoPeople"), if (inverted) 1 else 0)
+        GLES30.glUniform1i(at("uSoftPeople"), if (look.people?.isSoft == true) 1 else 0)
         GLES30.glUniform1i(at("uIsArea"), if (over == null) 0 else 1)
         GLES30.glUniform2f(at("uFrame"), 1f / width, 1f / height)
         for ((unit, name, surface) in listOf(Triple(9, "uBefore", over?.first), Triple(10, "uAfter", over?.second))) {
@@ -613,6 +614,7 @@ uniform float uMaskGrown;
 uniform bool uOnlyPeople;
 uniform sampler2D uPeople;
 uniform bool uNoPeople;
+uniform bool uSoftPeople;
 uniform bool uShowNear;
 uniform bool uIsArea;
 uniform sampler2D uBefore;
@@ -893,7 +895,8 @@ void main() {
     return;
   }
   if (uOnlyPeople && sum.a > 0.0) {
-    float part = smoothstep(0.2, 0.8, found(sum.rgb / sum.a));
+    float part = found(sum.rgb / sum.a);
+    if (!uSoftPeople) part = smoothstep(0.2, 0.8, part);
     cover *= uNoPeople ? 1.0 - part : part;
   }
   if (uIsArea) {

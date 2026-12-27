@@ -20,12 +20,29 @@ Future<void> pickObject(BuildContext context, EditorController c) async {
 
 /// The objects of the project that are known in the file of [clip].
 Iterable<Finding> _known(EditorController c, Clip clip) =>
-    c.project.findings.where(
-      (f) =>
-          f.kind == FindingKind.object &&
-          f.mediaId == clip.mediaId &&
-          f.covers(clip, c.project.mediaById(clip.mediaId)),
-    );
+    c.objects.known(clip, FindingKind.object);
+
+/// Selects the hair, skin or clothes of the people in the chosen clip.
+Future<void> pickBody(
+  BuildContext context,
+  EditorController c,
+  String part,
+) async {
+  if (c.models.problem case final problem?) return c.report(problem);
+  final (track, clip) = c.selected ?? (null, null);
+  if (track == null || clip == null) return;
+  if (!await needModel(context, c.models, SmartModel.body)) return;
+  if (!context.mounted) return;
+  final group = randomId();
+  final ids = await withProgress(
+    context,
+    c.engine,
+    'Looking for hair, skin and clothes',
+    () => c.objects.findBody(c.project, track, clip, group: group),
+    say: c.report,
+  );
+  if (ids != null) _use(c, ids[part]!, group: group);
+}
 
 void _use(EditorController c, String objectId, {String? group}) {
   c.setShape({
@@ -244,10 +261,13 @@ class ObjectNote extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Text(
         whole
-            ? '${found.name}, followed in every frame. Tap "Object" to choose '
-                  'another.'
+            ? found.kind == FindingKind.body
+                  ? '${found.name} of the people, in every frame.'
+                  : '${found.name}, followed in every frame. Tap "Object" to '
+                        'choose another.'
             : 'The clip is longer now than when "${found.name}" was followed. '
-                  'Tap "Object" and select it again to have it everywhere.',
+                  '${found.kind == FindingKind.body ? 'Tap "${found.name}"' : 'Tap "Object" and select it'} '
+                  'again to have it everywhere.',
       ),
     );
   }

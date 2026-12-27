@@ -345,6 +345,85 @@ void main() {
         expect(clips().single.mask!.objectId, isNull);
       });
 
+      test('hair, skin and clothes can be areas', () {
+        final hair = found('body');
+        run('area_set', on({'shape': 'object', 'objectId': hair}));
+        expect(clips().single.areas.single.mask.objectId, hair);
+      });
+
+      test('people can be cut out with exact edges', () {
+        final edges = found('people');
+        run('clip_only_people', on({'on': true, 'peopleId': edges}));
+        expect(clips().single.peopleId, edges);
+        final c = clips().single;
+        expect(
+          Clip.fromJson((jsonDecode(jsonEncode(c.toJson())) as Map).cast())
+              .peopleId,
+          edges,
+        );
+        // The quick way again.
+        run('clip_only_people', on({'on': true}));
+        expect(clips().single.onlyPeople, isTrue);
+        expect(clips().single.peopleId, isNull);
+        expect(
+          () => run('clip_only_people', on({'on': true, 'peopleId': object})),
+          throwsA(isA<EditException>()),
+        );
+        expect(
+          () => run('area_set', on({'shape': 'object', 'objectId': edges})),
+          throwsA(isA<EditException>()),
+        );
+      });
+
+      test('a sound is split into parts that play in its place', () {
+        String part(String name) => run('media_add', {
+          'kind': 'audio',
+          'path': '/$name.m4a',
+          'name': name,
+          'durationTicks': 2 * ticksPerSecond,
+          'hasAudio': true,
+        }).createdIds.single;
+        final parts = [part('speech'), part('music'), part('rest')];
+        final before = clips().single;
+        run('clip_set', on({'volume': 0.5}));
+        void split() => run(
+          'clip_split_audio',
+          on({
+            'speechId': parts[0],
+            'musicId': parts[1],
+            'effectsId': parts[2],
+            'offsetTicks': before.sourceIn,
+          }),
+        );
+        split();
+        // The picture stays, without its sound.
+        expect(clips().single.mediaId, media);
+        expect(clips().single.valueAt(ClipProp.volume, 0), 0);
+        final sounds = [
+          for (final t in editor.project.timelineById(timeline).tracks)
+            if (t.kind == TrackKind.audio) ...t.clips,
+        ];
+        expect(sounds.map((c) => c.mediaId).toSet(), parts.toSet());
+        for (final c in sounds) {
+          expect((c.start, c.end), (before.start, before.end));
+          expect(c.sourceIn, 0);
+          expect(c.valueAt(ClipProp.volume, 0), 0.5);
+        }
+
+        // A clip that is only sound can be cleaned.
+        final voice = sounds.firstWhere((c) => c.mediaId == parts[0]);
+        run('clip_use_media', {
+          'timelineId': timeline,
+          'clipId': voice.id,
+          'mediaId': parts[1],
+          'offsetTicks': 0,
+        });
+        editor.undo();
+        editor.undo();
+        expect(clips().single.mediaId, media);
+        expect(clips().single.valueAt(ClipProp.volume, 0), 0.5);
+      });
+
       test('an improved file keeps everything in its place', () {
         run('area_set', on({'shape': 'object', 'objectId': object}));
         run('clip_set_depth', on({'depthId': depth}));

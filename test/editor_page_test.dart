@@ -449,6 +449,24 @@ void main() {
     Future<void> aiTool(String name) async {
       await t.tap(find.text('AI tools'));
       await t.pumpAndSettle();
+      // The row stays where it was scrolled to, and only builds what is near.
+      final tools = t.state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byKey(const PageStorageKey('AI tools row')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      tools.position.jumpTo(0);
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(
+        find.text(name),
+        80,
+        scrollable: find.byElementPredicate((e) => e == tools.context),
+      );
+      await Scrollable.ensureVisible(t.element(find.text(name)));
+      await t.pumpAndSettle();
       await t.tap(find.text(name));
       await t.pumpAndSettle();
     }
@@ -518,6 +536,11 @@ void main() {
     await t.tap(find.text('Cut out'));
     await t.pumpAndSettle();
     expect(find.text('Cut out people'), findsOneWidget);
+    // Its better way needs the model, so only that one is grey.
+    expect(find.textContaining('needs more memory'), findsNWidgets(2));
+    await t.tap(find.text('Quick'));
+    await t.pumpAndSettle();
+    expect(t.widget<Switch>(find.byType(Switch)).value, isTrue);
     expect(t.takeException(), isNull);
   });
 

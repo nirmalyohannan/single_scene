@@ -20,7 +20,7 @@ void main() {
     models = SmartModels(
       Directory('${dir.path}/models'),
       MediaEngine(),
-      addressOf: (m) => Uri.parse('http://127.0.0.1:${server.port}/${m.name}'),
+      addressOf: (f) => Uri.parse('http://127.0.0.1:${server.port}/${f.name}'),
     );
   });
   tearDown(() async {
@@ -35,12 +35,15 @@ void main() {
   );
 
   test('every model has an exact address and parts inside of its file', () {
-    for (final m in SmartModel.values) {
+    for (final m in SmartModel.values.expand((m) => m.files)) {
       expect(m.address.isScheme('https'), isTrue);
       expect(m.address.path, matches(RegExp('/resolve/[0-9a-f]{40}/')));
       expect(m.sha256, matches(RegExp(r'^[0-9a-f]{64}$')));
       for (final p in m.parts) {
         expect(p.start + p.length, lessThanOrEqualTo(m.bytes));
+      }
+      for (final at in m.changes.keys) {
+        expect(at + 4, lessThan(m.bytes));
       }
     }
   });

@@ -15,6 +15,7 @@
 - Keyframes, transitions, masks (also drawn by hand), selections with colours and effects of their own, blend modes, green screen, cutting out people, effects, stickers and drawings
 - On phones with a strong graphics chip: select any object with a tap and follow it, blur the background by distance, remove objects, take noise out of photos, and enlarge small footage. It all happens on the phone, after downloading each model once
 - Less noise in videos, on every phone
+- With a small download each: brighten dark footage, clear haze, slow motion that understands movement, fine edges when cutting out people, and hair, skin or clothes as a selection for colours
 - Undo that survives closing the app; backups of projects in one file
 - Small copies of large videos for the preview, if you want them. Exports always use the originals
 
@@ -26,6 +27,7 @@
 **Sound and text**
 - 32 fonts for many scripts, your own fonts, and text effects
 - Voice-over, noise reduction, ducking, beat markers, cutting silences, sound effects
+- Speech cleaned of everything else, and any sound split into speech, music and other sounds, on the phone
 - Finding and importing sound from YouTube
 - Captions made on the phone, with the phone's own speech model; SRT and WebVTT files
 
@@ -119,7 +121,7 @@ It contains or uses, among others:
 
 - [youtubedl-android](https://github.com/JunkFood02/youtubedl-android) (GPL-3.0), with [yt-dlp](https://github.com/yt-dlp/yt-dlp)
 - MediaPipe's selfie segmentation model ([Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)), converted by `tool/person_model/convert.py`
-- When the user downloads them: [EdgeTAM](https://huggingface.co/litert-community/MediaPipe-MaskTracker-EdgeTAM) (Apache-2.0), [MiDaS small](https://huggingface.co/litert-community/MiDaS-small) (MIT), [MI-GAN](https://huggingface.co/litert-community/MI-GAN-512-Places2-LiteRT) (MIT), [Real-ESRGAN general x4v3](https://huggingface.co/litert-community/real-esrgan-x4v3-litert) (BSD-3-Clause) and [NAFNet](https://huggingface.co/litert-community/NAFNet-SIDD-width32-LiteRT) (MIT)
+- When the user downloads them: [EdgeTAM](https://huggingface.co/litert-community/MediaPipe-MaskTracker-EdgeTAM) (Apache-2.0), [MiDaS small](https://huggingface.co/litert-community/MiDaS-small) (MIT), [MI-GAN](https://huggingface.co/litert-community/MI-GAN-512-Places2-LiteRT) (MIT), [Real-ESRGAN general x4v3](https://huggingface.co/litert-community/real-esrgan-x4v3-litert) (BSD-3-Clause), [NAFNet](https://huggingface.co/litert-community/NAFNet-SIDD-width32-LiteRT) (MIT), [CPGA-Net](https://huggingface.co/litert-community/CPGA-Net-LowLight-LiteRT) (MIT), [DehazeFormer-MCT](https://huggingface.co/litert-community/DehazeFormer-MCT-LiteRT) (MIT), [RIFE 4.25 lite](https://huggingface.co/litert-community/RIFE-4.25-Lite) (MIT, changed on the phone), [MODNet](https://huggingface.co/litert-community/MODNet-LiteRT) (Apache-2.0), [Selfie multiclass](https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Multiclass) (Apache-2.0), [CMGAN](https://huggingface.co/litert-community/CMGAN-LiteRT) (MIT) and [TIGER-DnR](https://huggingface.co/litert-community/TIGER-DnR-LiteRT) (Apache-2.0)
 - [LiteRT](https://github.com/google-ai-edge/LiteRT) (Apache-2.0)
 - [Phosphor icons](https://phosphoricons.com) ([MIT](assets/icons/LICENSE.txt))
 

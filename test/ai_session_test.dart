@@ -485,6 +485,18 @@ void main() {
       await run('clip_improve', {'what': 'less_noise'});
       // Four seconds of this size take too long to wait for.
       await run('clip_improve', {'what': 'more_pixels'});
+      await run('clip_improve', {'what': 'brighter', 'strength': 0.5});
+      await run('clip_improve', {'what': 'brighter', 'strength': 7});
+      // It is not slow.
+      await run('clip_improve', {'what': 'smooth_slow_motion'});
+      await run('clip_split_sounds');
+      await run('people_find', {'what': 'edges'});
+      await run('people_find', {'what': 'body'});
+      final body = c.project.findings.lastWhere(
+        (f) => f.kind == FindingKind.body,
+      );
+      // Parts of people are for colours only.
+      await run('object_remove', {'objectId': body.id});
       return 'Done';
     };
     addTearDown(() => c.models.folder.deleteSync(recursive: true));
@@ -498,14 +510,22 @@ void main() {
       false,
       false,
       true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
     ]);
-    expect('${results.last}', contains('minutes'));
+    expect('${results[7]}', contains('minutes'));
+    expect('${results[13]}', allOf(contains('hair'), contains('clothes')));
     expect(
       [
         for (final call in engine)
           if (call.method == 'remake') (call.arguments as Map)['kind'],
       ],
-      ['erase', 'denoise'],
+      ['erase', 'denoise', 'brighten'],
     );
     expect('${results.first}', contains('Smart tools'));
     final followed =
@@ -526,7 +546,7 @@ void main() {
     );
     expect(
       c.project.mediaById(edited.mediaId).name,
-      'v without Red car, less noise',
+      'v without Red car, less noise, brighter',
     );
     expect(edited.valueAt(ClipProp.focusBlur, edited.start), 0.5);
   });

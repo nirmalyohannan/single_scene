@@ -57,7 +57,7 @@ List<ToolItem> aiTools(
       'Cut out',
       whyNot(c, model: false) ??
           (clip!.isBuiltIn ? 'This is only for photos and videos' : null),
-      () => sheet((_) => CutOutSheet(controller: c)),
+      () => sheet((_) => CutOutSheet(controller: c, page: context)),
     ),
     tool(SceneIcons.erase, 'Erase object', whyNot(c), () async {
       if (await canStartErasing(context, c)) onErase();
@@ -69,22 +69,30 @@ List<ToolItem> aiTools(
       whyNot(c, model: clip?.depthId == null),
       onBlur,
     ),
-    for (final kind in [
-      (
-        SceneIcons.noise,
-        'Less noise',
-        ImproveTool.noise,
-        kind != MediaKind.video,
-      ),
-      (SceneIcons.enlarge, 'Enlarge', ImproveTool.size, true),
+    // Where a quick way needs no model, the sheet says what the other needs.
+    for (final (icon, way, model) in [
+      (SceneIcons.noise, ImproveTool.noise, kind != MediaKind.video),
+      (SceneIcons.brighten, ImproveTool.light, true),
+      (SceneIcons.haze, ImproveTool.haze, true),
+      (SceneIcons.enlarge, ImproveTool.size, true),
+      (SceneIcons.slow, ImproveTool.slow, false),
+      (SceneIcons.voice, ImproveTool.speech, false),
+      (SceneIcons.splitSound, ImproveTool.split, true),
     ])
       tool(
-        kind.$1,
-        kind.$2,
-        whyNot(c, model: kind.$4) ?? kind.$3.problem(c),
-        () => sheet(
-          (_) => ImproveSheet(controller: c, page: context, tool: kind.$3),
-        ),
+        icon,
+        way == ImproveTool.slow ? 'Slow motion' : way.title,
+        (way.isSound
+                ? null
+                : whyNot(
+                    c,
+                    model: false,
+                    videoOnly: way == ImproveTool.slow,
+                  )) ??
+            way.problem(c) ??
+            (model ? c.models.problem : null),
+        () =>
+            sheet((_) => ImproveSheet(controller: c, page: context, tool: way)),
       ),
   ];
 }

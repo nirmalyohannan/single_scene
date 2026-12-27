@@ -65,13 +65,7 @@ class MediaWriter(
         surface = video.codec.createInputSurface()
         video.codec.start()
         audio?.codec?.apply {
-            val sound =
-                MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, AudioMixer.RATE, 2)
-            sound.setInteger(MediaFormat.KEY_BIT_RATE, AUDIO_BIT_RATE)
-            sound.setInteger(
-                MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC,
-            )
-            configure(sound, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            configure(EncoderDelay.format(), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             start()
         }
     }
@@ -133,7 +127,7 @@ class MediaWriter(
             }
             if (index < 0) return
             val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
-            if (info.size > 0 && !config) {
+            if (info.size > 0 && !config && (encoder !== audio || EncoderDelay.correct(info))) {
                 val data = encoder.codec.getOutputBuffer(index)!!
                 if (muxing) muxer.writeSampleData(encoder.track, data, info) else hold(encoder, data)
             }
@@ -165,7 +159,6 @@ class MediaWriter(
     }
 
     private companion object {
-        const val AUDIO_BIT_RATE = 256_000
         const val STALL_NS = 30_000_000_000L
     }
 }

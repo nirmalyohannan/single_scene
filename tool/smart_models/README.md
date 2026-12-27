@@ -23,7 +23,7 @@ With another version of the file, all places have to be found again.
 
 ## The other models
 
-They have one input and one output, and the app keeps each as `model.tflite`:
+These have one input and one output, and the app keeps each as `model.tflite`:
 
 | Model | Input | Output |
 |---|---|---|
@@ -32,4 +32,19 @@ They have one input and one output, and the app keeps each as `model.tflite`:
 | Real-ESRGAN general x4v3 | 1 × 128 × 128 × 3, from 0 to 1 | 1 × 3 × 512 × 512 |
 | NAFNet, width 32 | 1 × 3 × 256 × 256, from 0 to 1 | The same |
 
-To run the model tests of `GpuTest` on a phone, copy each model's folder (`tracker`, `depth`, `eraser`, `enlarger`, `denoiser`) to the app's `files/models`. Without them those tests are skipped.
+`Light.kt`, `People.kt` and `SoundModels.kt` show what CPGA-Net, DehazeFormer, MODNet, Selfie multiclass, CMGAN and TIGER-DnR take and give. The models for light only see a small copy of the picture; what they change is carried over to the full size, so no detail is lost. TIGER-DnR has three files: `speech.tflite`, `music.tflite` and `effects.tflite`.
+
+## RIFE is changed after the download
+
+The file gives a finished picture of 512 × 256. The app needs the movement instead, to make pictures of any size, so it changes five numbers of the file (`changes` in `SmartModel.between`). The output then has 5 channels: the movement to the first picture (x, y) and to the second (x, y), in pixels of the small picture, and how much the first one counts.
+
+| Byte | Before | After | What it is |
+|---|---|---|---|
+| 2324 | 620 | 679 | The signature's output |
+| 7292 | 620 | 679 | The graph's output |
+| 2480 | 1201 | 1131 | How many operators run: the last ones make the picture |
+| 17604, 17608 | 897, 898 | 588, 113 | What operator 1130 joins into tensor 679: movement and weight |
+
+It runs on the processor with LiteRT's `Interpreter`, because the graphics chip of the Find X9 does not take it, and `CompiledModel` cannot run the changed file.
+
+To run the model tests of `GpuTest` on a phone, copy each model's folder (`tracker`, `depth`, `eraser`, `enlarger`, `denoiser`) to the app's `files/models`. `SmartTest` uses `brightener`, `clearer`, `between`, `cutter`, `body`, `speech` and `splitter`, and test files in `/data/local/tmp/trial`: `voice.wav`, `voice_only.wav`, `mix.wav` and `person.png`. Without them those tests are skipped.

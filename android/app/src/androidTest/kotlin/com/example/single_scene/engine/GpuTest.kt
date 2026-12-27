@@ -217,7 +217,7 @@ class GpuTest {
             }
             val target = File(files, "wall_erased.mp4").path
             val start = System.nanoTime()
-            assertEquals(0L, Remake.make(footing, target, false, { true }) { w, h -> ObjectEraser(w, h, eraser, found, 0) })
+            assertEquals(0L, Remake.make(footing, target, false, { true }) { w, h, _ -> ObjectEraser(w, h, eraser, found, 0) })
             val took = (System.nanoTime() - start) / 1_000_000
             fun frame(path: String, at: Long) =
                 still(Scene(720, 720, 30, 1, listOf(listOf(SceneClip(path, 0, 2_000_000, id = path, mediaDurationUs = 2_000_000))), emptyList()), at)
@@ -244,14 +244,14 @@ class GpuTest {
         val footing = Footing(large, false, 0, 300_000)
         ObjectFinder(File(models, "tracker")).use { it.follow(footing, 0, listOf(Touch(0.3f, 0.5f, true)), finding) { true } }
         val start = System.nanoTime()
-        Remake.make(footing, File(files, "wall_erased.mp4").path, false, { true }) { w, h -> ObjectEraser(w, h, eraser, finding, 0) }
+        Remake.make(footing, File(files, "wall_erased.mp4").path, false, { true }) { w, h, _ -> ObjectEraser(w, h, eraser, finding, 0) }
         report("erase in 4K: 9 frames in ${(System.nanoTime() - start) / 1_000_000} ms")
         // A photo has nothing but the model.
         val photo = File(files, "back.png").path
         val found = File(files, "photo.found").path
         FindingWriter(128).apply { add(0, ByteArray(128 * 128) { if (it % 128 in 50..70 && it / 128 in 50..70) -1 else 0 }) }.save(found)
         val target = File(files, "photo_erased.png").path
-        Remake.make(Footing(photo, true), target, false, { true }) { w, h -> ObjectEraser(w, h, eraser, found, 0) }
+        Remake.make(Footing(photo, true), target, false, { true }) { w, h, _ -> ObjectEraser(w, h, eraser, found, 0) }
         assertEquals(720, probeMedia(target)!!.width)
         assertFalse(File("$target.partial").exists())
     }
@@ -278,7 +278,7 @@ class GpuTest {
             val video = wall("noise.mp4", hasBall = true, moves, grain = 0.5)
             val target = File(files, "noise_less.mp4").path
             val start = System.nanoTime()
-            Remake.make(Footing(video, false, 0, 2_000_000), target, false, { true }) { w, h -> NoiseEraser(w, h, 1f) }
+            Remake.make(Footing(video, false, 0, 2_000_000), target, false, { true }) { w, h, _ -> NoiseEraser(w, h, 1f) }
             val took = (System.nanoTime() - start) / 1_000_000
             for (at in longArrayOf(0, 1_000_000, 1_900_000)) {
                 val right = shown(truth, at)
@@ -288,7 +288,7 @@ class GpuTest {
                 if (at > 0) assertTrue("$was to $now", now < was * 0.7)
             }
             // What has no noise stays as it is.
-            Remake.make(Footing(truth, false, 0, 500_000), target, false, { true }) { w, h -> NoiseEraser(w, h, 1f) }
+            Remake.make(Footing(truth, false, 0, 500_000), target, false, { true }) { w, h, _ -> NoiseEraser(w, h, 1f) }
             val changed = difference(shown(target, 400_000), shown(truth, 400_000))
             report("without noise it changes by ${"%.2f".format(changed)}")
             assertTrue("changed by $changed", changed < 1.5)
@@ -318,7 +318,7 @@ class GpuTest {
         val target = File(files, "wall_large.png").path
         for (scale in listOf(2, 4)) {
             val start = System.nanoTime()
-            Remake.make(Footing(small, true), target, false, { true }) { w, h -> TiledModel.enlarger(w, h, scale, large) }
+            Remake.make(Footing(small, true), target, false, { true }) { w, h, _ -> TiledModel.enlarger(w, h, scale, large) }
             assertEquals(400 * scale, probeMedia(target)!!.width)
             fun photo(path: String) = still(Scene(1600, 1600, 30, 1, listOf(listOf(SceneClip(path, 0, 1_000_000, id = path, isImage = true))), emptyList()), 0)
             val right = photo(File(files, "wall.png").path)
@@ -342,7 +342,7 @@ class GpuTest {
         wall("wall.mp4", hasBall = false, moves = true)
         val video = File(files, "wall_large.mp4").path
         val start = System.nanoTime()
-        Remake.make(Footing(File(files, "wall.mp4").path, false, 100_000, 300_000), video, false, { true }) { w, h ->
+        Remake.make(Footing(File(files, "wall.mp4").path, false, 100_000, 300_000), video, false, { true }) { w, h, _ ->
             TiledModel.enlarger(w, h, 2, large)
         }
         val squares = TiledModel.parts(720, 720, 128, 8).size
@@ -360,7 +360,7 @@ class GpuTest {
         }
         val path = save(noisy, "photo_noisy.png")
         val cleaning = System.nanoTime()
-        Remake.make(Footing(path, true), target, false, { true }) { w, h -> TiledModel.denoiser(w, h, clean) }
+        Remake.make(Footing(path, true), target, false, { true }) { w, h, _ -> TiledModel.denoiser(w, h, clean) }
         fun photo(p: String) = still(Scene(720, 720, 30, 1, listOf(listOf(SceneClip(p, 0, 1_000_000, id = p, isImage = true))), emptyList()), 0)
         val before = difference(photo(path), photo(right))
         val after = difference(photo(target), photo(right))

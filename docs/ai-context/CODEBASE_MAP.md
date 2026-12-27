@@ -102,7 +102,7 @@
 | Exact copy of an unchanged clip | `android/app/src/main/kotlin/com/example/single_scene/engine/OriginalCopy.kt`, `lib/engine/media_engine.dart` | `OriginalCopy`, `untouchedPart()` |
 | Warnings before an export loses quality | `lib/engine/media_engine.dart` | `exportLosses()` |
 | Drawing layers | `android/app/src/main/kotlin/com/example/single_scene/engine/Compositor.kt` | `Compositor`, `LayerLook` |
-| Encoding | `android/app/src/main/kotlin/com/example/single_scene/engine/MediaWriter.kt` | `MediaWriter` |
+| Encoding | `android/app/src/main/kotlin/com/example/single_scene/engine/MediaWriter.kt`, `android/app/src/main/kotlin/com/example/single_scene/engine/EncoderDelay.kt` | `MediaWriter`, `EncoderDelay` |
 | Which encoder, format and quality | `android/app/src/main/kotlin/com/example/single_scene/engine/EncoderChoice.kt` | `EncoderChoice` |
 | Scene passed from Dart | `android/app/src/main/kotlin/com/example/single_scene/engine/Scene.kt` | `Scene`, `SceneClip` |
 | Rendering a moment | `android/app/src/main/kotlin/com/example/single_scene/engine/SceneRenderer.kt` | `SceneRenderer` |
@@ -117,6 +117,10 @@
 | Removing objects | `android/app/src/main/kotlin/com/example/single_scene/engine/ObjectEraser.kt` | `ObjectEraser` |
 | Movement of the camera | `android/app/src/main/kotlin/com/example/single_scene/engine/Movement.kt` | `Grey.findIn` |
 | Less noise, enlarging | `android/app/src/main/kotlin/com/example/single_scene/engine/Improve.kt` | `NoiseEraser`, `TiledModel` |
+| Brightening, haze, best slow motion | `android/app/src/main/kotlin/com/example/single_scene/engine/Light.kt` | `Brightener`, `HazeRemover`, `InBetween` |
+| Fine cut out, hair, skin and clothes | `android/app/src/main/kotlin/com/example/single_scene/engine/People.kt`, `lib/editor/object_picker.dart` | `EdgeFinder`, `BodyFinder` |
+| Clean speech, splitting sounds | `android/app/src/main/kotlin/com/example/single_scene/engine/SoundModels.kt`, `android/app/src/main/kotlin/com/example/single_scene/engine/SoundWriter.kt` | `SpeechCleaner`, `SoundSplitter`, `NewSound` |
+| AI tools in the toolbar, and why one cannot be used | `lib/editor/ai_tools.dart` | `aiTools`, `whyNot` |
 | Downloading models | `lib/smart/smart_models.dart` | `SmartModels` |
 | Media facts | `android/app/src/main/kotlin/com/example/single_scene/engine/MediaProbe.kt` | `probeMedia()` |
 | Dependencies | `pubspec.yaml` | |

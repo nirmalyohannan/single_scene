@@ -30,17 +30,22 @@ class Pass(fragment: String) : AutoCloseable {
 
     /**
      * [values] are numbers, up to four together, or three rows of a matrix. Only [part] of the
-     * target changes: left, top, width and height in pixels.
+     * target changes: left, top, width and height in pixels. [layers] are pictures with several layers.
      */
     fun draw(
         target: Surface, pictures: Map<String, Int>, values: Map<String, FloatArray> = emptyMap(),
-        blend: Boolean = false, part: IntArray? = null,
+        blend: Boolean = false, part: IntArray? = null, layers: Map<String, Int> = emptyMap(),
     ) {
         GLES30.glUseProgram(program)
         for ((unit, picture) in pictures.entries.withIndex()) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, picture.value)
             GLES30.glUniform1i(at(picture.key), unit)
+        }
+        for ((i, picture) in layers.entries.withIndex()) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + pictures.size + i)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY, picture.value)
+            GLES30.glUniform1i(at(picture.key), pictures.size + i)
         }
         for ((name, v) in values) when (v.size) {
             1 -> GLES30.glUniform1f(at(name), v[0])
@@ -96,6 +101,12 @@ interface Change : AutoCloseable {
 
     fun ahead(picture: Surface, timeUs: Long) = Unit
 
+    /** How many pictures there are afterwards for each one now. */
+    val times: Int get() = 1
+
+    /** Gives [use] new pictures that come before [picture], with their moments. */
+    fun between(picture: Surface, timeUs: Long, use: (Surface, Long) -> Unit) = Unit
+
     /** The changed picture. Its first row is the top. [onPart] hears how much is done, if it takes long. */
     fun change(picture: Surface, timeUs: Long, onPart: (Float) -> Unit = {}): Surface
 }
@@ -114,7 +125,7 @@ object Remake {
         target: String,
         isLog: Boolean,
         onProgress: (Float) -> Boolean,
-        begin: (width: Int, height: Int) -> Change,
+        begin: (width: Int, height: Int, fps: Float) -> Change,
     ): Long {
         val facts = checkNotNull(probeMedia(footing.path)) { "The file cannot be read" }
         fun report(part: Float) {
@@ -137,13 +148,14 @@ object Remake {
     }
 
     private fun photo(
-        footing: Footing, facts: MediaFacts, target: File, report: (Float) -> Unit, begin: (Int, Int) -> Change,
+        footing: Footing, facts: MediaFacts, target: File, report: (Float) -> Unit,
+        begin: (Int, Int, Float) -> Change,
     ) = GlContext().use {
         val shrink = minOf(1f, LARGEST_PHOTO / maxOf(facts.width, facts.height))
         val width = Math.round(facts.width * shrink)
         val height = Math.round(facts.height * shrink)
         Frames(width, height, hdr = false).use { frames ->
-            begin(width, height).use { change ->
+            begin(width, height, 0f).use { change ->
                 val changed = ImagePicture(footing.path).use { change.change(frames.of(it), 0, report) }
                 val across = width * change.scale
                 val down = height * change.scale
@@ -161,7 +173,7 @@ object Remake {
 
     private fun video(
         footing: Footing, facts: MediaFacts, target: String, isLog: Boolean, report: (Float) -> Unit,
-        begin: (Int, Int) -> Change,
+        begin: (Int, Int, Float) -> Change,
     ): Long = GlContext(facts.isHdr || isLog).use { gl ->
         val times = footing.times(all = true)
         val lastUs = maxOf(footing.untilUs, times.last() + 1)
@@ -170,11 +182,11 @@ object Remake {
         val fps = if (times.size < 2) 30f else (times.size - 1) * 1e6f / (times.last() - times.first())
         Frames(facts.width, facts.height, facts.isHdr).use { frames ->
             VideoReader(footing.path).use { reader ->
-                begin(facts.width, facts.height).use { change ->
+                begin(facts.width, facts.height, fps).use { change ->
                     val across = facts.width * change.scale
                     val down = facts.height * change.scale
                     val settings = ExportSettings(quality = if (change.scale == 1) Quality.BEST else Quality.HIGH)
-                    val encoder = checkNotNull(EncoderChoice.find(across, down, fps, facts.isHdr || isLog, settings)) {
+                    val encoder = checkNotNull(EncoderChoice.find(across, down, fps * change.times, facts.isHdr || isLog, settings)) {
                         "This phone cannot make a video of $across × $down"
                     }
                     val before = minOf(change.looksAhead, times.size)
@@ -194,7 +206,7 @@ object Remake {
                     Compositor(across, down).use { out ->
                         out.hdr = facts.isHdr
                         AudioMixer(sound).use { mixer ->
-                            MediaWriter(target, across, down, fps, encoder, facts.hasAudio, plain = !facts.isHdr).use { writer ->
+                            MediaWriter(target, across, down, fps * change.times, encoder, facts.hasAudio, plain = !facts.isHdr).use { writer ->
                                 val window = gl.createWindow(writer.surface)
                                 gl.makeCurrent(window)
                                 var sample = 0L
@@ -202,13 +214,18 @@ object Remake {
                                     fun part(done: Float) = report(first + (1 - first) * (i + done) / times.size)
                                     part(0f)
                                     reader.seekTo(timeUs)
-                                    val changed = change.change(frames.of(reader), timeUs, ::part)
-                                    // A model may have used the chip in between.
-                                    gl.makeCurrent(window)
-                                    out.begin()
-                                    out.draw(changed, LayerLook(footage = if (facts.isHdr) Footage.HLG else Footage.SDR))
-                                    out.output(forScreen = false)
-                                    gl.present(window, (timeUs - startUs) * 1000)
+                                    fun write(changed: Surface, atUs: Long) {
+                                        // A model may have used the chip in between.
+                                        gl.makeCurrent(window)
+                                        out.begin()
+                                        out.draw(changed, LayerLook(footage = if (facts.isHdr) Footage.HLG else Footage.SDR))
+                                        out.output(forScreen = false)
+                                        gl.present(window, (atUs - startUs) * 1000)
+                                        writer.drain()
+                                    }
+                                    val picture = frames.of(reader)
+                                    change.between(picture, timeUs, ::write)
+                                    write(change.change(picture, timeUs, ::part), timeUs)
                                     val until = minOf(
                                         mixer.sampleCount,
                                         ((times.getOrNull(i + 1) ?: lastUs) - startUs) * AudioMixer.RATE / Scene.US,
@@ -219,7 +236,6 @@ object Remake {
                                         writer.writeAudio(samples, sample)
                                         sample = until
                                     }
-                                    writer.drain()
                                 }
                                 writer.finish(sample)
                                 gl.destroyWindow(window)

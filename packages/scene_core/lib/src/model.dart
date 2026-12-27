@@ -167,6 +167,7 @@ class Clip {
     this.mask,
     this.key,
     this.onlyPeople = false,
+    this.peopleId,
     this.smooth = false,
     this.depthId,
     this.areas = const [],
@@ -221,6 +222,10 @@ class Clip {
 
   /// Whether everything but the people in the picture is see-through.
   final bool onlyPeople;
+
+  /// The Finding that tells exactly where the people are. Without it they are
+  /// found while playing, less exactly.
+  final String? peopleId;
 
   /// Whether slow motion makes pictures between those of the footage.
   final bool smooth;
@@ -335,6 +340,7 @@ class Clip {
     Mask? Function()? mask,
     ChromaKey? Function()? key,
     bool? onlyPeople,
+    String? Function()? peopleId,
     bool? smooth,
     String? Function()? depthId,
     List<Area>? areas,
@@ -363,6 +369,7 @@ class Clip {
     mask: mask == null ? this.mask : mask(),
     key: key == null ? this.key : key(),
     onlyPeople: onlyPeople ?? this.onlyPeople,
+    peopleId: peopleId == null ? this.peopleId : peopleId(),
     smooth: smooth ?? this.smooth,
     depthId: depthId == null ? this.depthId : depthId(),
     areas: areas ?? this.areas,
@@ -401,6 +408,7 @@ class Clip {
     if (mask != null) 'mask': mask!.toJson(),
     if (key != null) 'key': key!.toJson(),
     if (onlyPeople) 'onlyPeople': true,
+    'peopleId': ?peopleId,
     if (smooth) 'smooth': true,
     'depthId': ?depthId,
     if (areas.isNotEmpty) 'areas': [for (final a in areas) a.toJson()],
@@ -449,6 +457,7 @@ class Clip {
           : Drawing.fromJson(j['drawing'] as List),
       mask: j['mask'] == null ? null : Mask.fromJson(j['mask'] as List),
       onlyPeople: j['onlyPeople'] as bool? ?? false,
+      peopleId: j['peopleId'] as String?,
       smooth: j['smooth'] as bool? ?? false,
       depthId: j['depthId'] as String?,
       areas: _list(j['areas'] ?? const [], Area.fromJson),
@@ -688,6 +697,13 @@ enum FindingKind {
 
   /// How near everything is in each frame.
   depth,
+
+  /// How much of each place is people, with soft edges.
+  people,
+
+  /// Where the hair, skin or clothes of people are. Like [object], but it can
+  /// not be taken out of the picture.
+  body,
 }
 
 /// What a model on the phone found in the pictures of a file. Only the part of
@@ -903,12 +919,17 @@ class Project {
           }
           for (final (kind, id) in [
             (FindingKind.depth, clip.depthId),
+            (FindingKind.people, clip.peopleId),
             (FindingKind.object, clip.mask?.objectId),
             for (final a in clip.areas) (FindingKind.object, a.mask.objectId),
           ]) {
             if (id == null) continue;
             final found = findings.where((f) => f.id == id).firstOrNull;
-            if (found == null || found.kind != kind) {
+            // An area can be a part of people too.
+            if (found == null ||
+                found.kind != kind &&
+                    !(kind == FindingKind.object &&
+                        found.kind == FindingKind.body)) {
               throw EditException('No ${kind.name} with id "$id"');
             }
             if (found.mediaId != clip.mediaId) {
@@ -1019,7 +1040,9 @@ class Project {
       fail('can show only its people or only an object, not both');
     }
     if (track.kind != TrackKind.video &&
-        (clip.depthId != null || clip.mask?.shape == MaskShape.object)) {
+        (clip.depthId != null ||
+            clip.peopleId != null ||
+            clip.mask?.shape == MaskShape.object)) {
       fail('has no picture');
     }
     if (clip.areas.isNotEmpty) {

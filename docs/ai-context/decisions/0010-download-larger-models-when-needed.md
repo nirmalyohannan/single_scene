@@ -12,9 +12,11 @@ The owner asked for tools such as selecting any object and a background blur by 
 ## Decision
 
 - LiteRT 2.5 runs the models on the graphics chip (`Accelerator.GPU`), without falling back to the processor. The same files work with every maker's chip.
-- A phone counts as able if it has about 8 GB of memory and the graphics chip runs the bundled person model rightly and in less than 40 ms. A driver that crashes counts as unable, also after a restart. Elsewhere the tools are not shown.
+- A phone counts as able if it has about 8 GB of memory and the graphics chip runs the bundled person model rightly and in less than 40 ms. A driver that crashes counts as unable, also after a restart. Elsewhere the tools are grey and say why when tapped (changed by the owner on 2026-12-27; before, they were hidden).
 - Each model is downloaded from Hugging Face when the user first needs it, after a question that names the size and the place. The address names one exact version, and the file is checked with SHA-256. Without a server of our own, this is the only place to get them.
 - Removing objects, less noise and enlarging write a new file at the best quality, which replaces the footage in the clip. The original stays in the project, and undo brings it back. They are too slow for playing.
+- Where a quick way without a download exists (cutting out people, slow motion, clean speech), both are offered with what speaks for each.
+- RIFE is the exception to the graphics chip: it runs on the processor, and the downloaded file is changed (`tool/smart_models/README.md`).
 - What a model finds is kept in a file of the project (a "finding"), so the preview and the export show the same, and playing needs no model.
 
 ## Consequences

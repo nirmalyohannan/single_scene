@@ -144,7 +144,7 @@ Edits has only "Add version" in the project menu (S).
 
 ## 10. Smart tools (P9)
 
-Shown only on phones whose graphics chip can run the models (ADR 0010).
+On phones whose graphics chip cannot run the models, these are grey and say why when tapped (ADR 0010).
 
 - [x] P9 Select any object by touching it, follow it through the clip, and use it as a mask or selection
 - [x] P9 Background blur by depth, with a tap for what is sharp
@@ -167,15 +167,16 @@ In this order, because each step uses the one before. The finding files, the obj
 - [ ] P10 AI tools for all of these
 - [ ] P10 Gyro stabilisation, for files that contain gyro data (GoPro, Sony, Insta360, DJI). First check whether the Find X9 writes any into its recordings. Gyroflow's code is GPL too, so parts could be used; check its licence first
 
-## 12. Ideas with other small models (not planned yet)
+## 12. More small models (P9)
 
-Each needs a trial on the phone first, for speed and quality.
+Where there is a quick way too, the user chooses between both. Tools that a phone cannot use are grey and say why when tapped.
 
-- [ ] Brighten dark clips (CPGA-Net), remove haze (DehazeFormer)
-- [ ] Speech clean-up better than the current noise removal (CMGAN), and separate speech, music and effects (TIGER-DnR)
-- [ ] Hair, skin and clothes as ready selections for grading (Selfie multiclass)
-- [ ] Better made-up frames for slow motion (RIFE)
-- [ ] Finer edges when cutting out people (MODNet)
+- [x] Brighten dark clips (CPGA-Net), remove haze (DehazeFormer), each fully or half as much
+- [x] Clean speech (CMGAN) next to the quick noise removal, and separate speech, music and effects (TIGER-DnR)
+- [x] Hair, skin and clothes as ready selections for grading (Selfie multiclass). They cannot be erased
+- [x] Better made-up frames for slow motion (RIFE) next to the quick way
+- [x] Finer edges when cutting out people (MODNet) next to the quick way
+- [x] The AI can use all of these. Tested without a real AI
 
 ## Left out on purpose
 

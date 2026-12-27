@@ -84,6 +84,9 @@ abstract final class SceneIcons {
   /// circle
   static const dot = IconData(0xe18a, fontFamily: _filled);
 
+  /// circle, empty
+  static const ring = IconData(0xe18a, fontFamily: _lines);
+
   /// caret-down
   static const down = IconData(0xe136, fontFamily: _lines);
 

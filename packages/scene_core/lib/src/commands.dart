@@ -371,6 +371,24 @@ final _specs = <CommandSpec>[
     _clipUseMedia,
   ),
 
+  CommandSpec._(
+    'clip_split_audio',
+    'Play the parts of a sound, such as speech and music, as clips of their '
+        'own instead of the sound of a clip',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'speechId': const Param(ParamType.string, 'The sound with the speech'),
+      'musicId': const Param(ParamType.string, 'The sound with the music'),
+      'effectsId': const Param(ParamType.string, 'The sound with the rest'),
+      'offsetTicks': _optional(
+        ParamType.integer,
+        'The moment of the old file at which the parts start. Default 0',
+      ),
+    },
+    _clipSplitAudio,
+  ),
+
   CommandSpec._('media_remove', 'Remove unused media. Keeps the file', {
     'mediaId': const Param(ParamType.string, 'Media id'),
   }, _mediaRemove),
@@ -1107,11 +1125,20 @@ final _specs = <CommandSpec>[
       'timelineId': _timelineId,
       'clipId': _clipId,
       'on': const Param(ParamType.boolean, 'False shows everything again'),
+      'peopleId': _optional(
+        ParamType.string,
+        'Finer edges, from people_find. Leave out for the quick way',
+      ),
     },
     (p, a, _) => _onClip(
       p,
       a,
-      (t, track, clip) => [clip.copyWith(onlyPeople: a.flag('on'))],
+      (t, track, clip) => [
+        clip.copyWith(
+          onlyPeople: a.flag('on'),
+          peopleId: () => a.flag('on') ? a.opt<String>('peopleId') : null,
+        ),
+      ],
     ),
   ),
 
@@ -1685,6 +1712,7 @@ Project _clipFreeze(Project p, _Args a, String Function() newId) => _onTimeline(
       mask: clip.mask,
       key: clip.key,
       onlyPeople: clip.onlyPeople,
+      peopleId: clip.peopleId,
       depthId: clip.depthId,
       areas: [
         for (final x in clip.areas)
@@ -1814,58 +1842,140 @@ Project _clipExtractAudio(Project p, _Args a, String Function() newId) =>
           clip.freezeAt != null) {
         throw const EditException('This clip has no sound to extract');
       }
-      final sound = clip.copyWith(
-        id: newId(),
-        props: {
-          for (final e in clip.props.entries)
-            if (e.key.isSound) e.key: e.value,
-        },
-        crop: const Crop(),
-        flipX: false,
-        flipY: false,
-        blend: Blend.normal,
-        grade: Grade.none,
-        mask: () => null,
-        key: () => null,
-        onlyPeople: false,
-        smooth: false,
-        depthId: () => null,
-        areas: const [],
-        transition: () => null,
-      );
-      final silenced = _replaceTrack(
-        t,
-        track.copyWith(
-          clips: [
-            for (final c in track.clips)
-              c.id == clip.id
-                  ? c.copyWith(
-                      props: {
-                        for (final e in c.props.entries)
-                          if (!e.key.isSound) e.key: e.value,
-                        ClipProp.volume: const Animated(0),
-                      },
-                      fadeIn: 0,
-                      fadeOut: 0,
-                    )
-                  : c,
-          ],
-        ),
-      );
-      final free = freeAudioTrack(t, clip.start, clip.end);
-      if (free != null) {
-        return _replaceTrack(
-          silenced,
-          free.copyWith(clips: [...free.clips, sound]),
-        );
-      }
-      return silenced.copyWith(
-        tracks: [
-          ...silenced.tracks,
-          Track(id: newId(), kind: TrackKind.audio, clips: [sound]),
-        ],
+      return _withSound(
+        _silenced(t, track, clip),
+        _soundOf(clip, newId()),
+        newId,
       );
     });
+
+/// Only what can be heard of [clip].
+Clip _soundOf(Clip clip, String id) => clip.copyWith(
+  id: id,
+  props: {
+    for (final e in clip.props.entries)
+      if (e.key.isSound) e.key: e.value,
+  },
+  crop: const Crop(),
+  flipX: false,
+  flipY: false,
+  blend: Blend.normal,
+  grade: Grade.none,
+  mask: () => null,
+  key: () => null,
+  onlyPeople: false,
+  peopleId: () => null,
+  smooth: false,
+  depthId: () => null,
+  areas: const [],
+  transition: () => null,
+);
+
+Timeline _silenced(Timeline t, Track track, Clip clip) => _replaceTrack(
+  t,
+  track.copyWith(
+    clips: [
+      for (final c in track.clips)
+        c.id == clip.id
+            ? c.copyWith(
+                props: {
+                  for (final e in c.props.entries)
+                    if (!e.key.isSound) e.key: e.value,
+                  ClipProp.volume: const Animated(0),
+                },
+                fadeIn: 0,
+                fadeOut: 0,
+              )
+            : c,
+    ],
+  ),
+);
+
+/// Puts [sound] on an audio track with room, or on a new one.
+Timeline _withSound(Timeline t, Clip sound, String Function() newId) {
+  final free = freeAudioTrack(t, sound.start, sound.end);
+  return free != null
+      ? _replaceTrack(t, free.copyWith(clips: [...free.clips, sound]))
+      : t.copyWith(
+          tracks: [
+            ...t.tracks,
+            Track(id: newId(), kind: TrackKind.audio, clips: [sound]),
+          ],
+        );
+}
+
+Project _clipSplitAudio(Project p, _Args a, String Function() newId) =>
+    _onTimeline(p, a, (t) {
+      final (track, clip) = _findClip(t, a.str('clipId'));
+      _unlocked(track);
+      final before = p.mediaById(clip.mediaId);
+      if (!before.hasAudio || clip.freezeAt != null) {
+        throw const EditException('This clip has no sound to split');
+      }
+      final offset = a.opt<int>('offsetTicks') ?? 0;
+      // An audio clip is replaced, and a video clip only becomes silent.
+      var next = track.kind == TrackKind.audio
+          ? _replaceTrack(
+              t,
+              track.copyWith(
+                clips: [
+                  for (final c in track.clips)
+                    if (c.id != clip.id) c,
+                ],
+              ),
+            )
+          : _silenced(t, track, clip);
+      for (final part in const ['speechId', 'musicId', 'effectsId']) {
+        final media = p.mediaById(a.str(part));
+        if (media.kind != MediaKind.audio) {
+          throw const EditException('The parts have to be sounds');
+        }
+        next = _withSound(
+          next,
+          _shifted(_soundOf(clip, newId()), before, media, offset),
+          newId,
+        );
+      }
+      return next;
+    });
+
+/// [clip] with the same moments from [next], which starts at [offset] of
+/// [before].
+Clip _shifted(Clip clip, MediaItem before, MediaItem next, int offset) {
+  // Backwards, the footage clock counts from the end.
+  final by = clip.isStill(before)
+      ? 0
+      : clip.reversed
+      ? before.duration - next.duration - offset
+      : offset;
+  return clip.copyWith(
+    mediaId: next.id,
+    sourceIn: clip.sourceIn - by,
+    freezeAt: clip.freezeAt == null ? null : max(0, clip.freezeAt! - offset),
+    speedCurve: [
+      for (final s in clip.speedCurve) SpeedPoint(s.at - by, s.speed),
+    ],
+    props: _movedKeys(clip.props, by),
+    areas: [
+      for (final x in clip.areas)
+        Area(
+          id: x.id,
+          mask: x.mask,
+          props: _movedKeys(x.props, by),
+          grade: x.grade,
+        ),
+    ],
+  );
+}
+
+Map<ClipProp, Animated> _movedKeys(Map<ClipProp, Animated> props, int by) => {
+  for (final MapEntry(:key, :value) in props.entries)
+    key: value.moves
+        ? Animated.keyed([
+            for (final k in value.keys) Keyframe(k.at - by, k.value, k.easing),
+          ])
+        : value,
+};
 
 /// The first audio track that can take a clip from [start] to [end].
 Track? freeAudioTrack(Timeline t, int start, int end) => t.tracks
@@ -2405,49 +2515,21 @@ Project _clipUseMedia(Project p, _Args a, String Function() newId) {
 
   final changed = _onClip(p, a, (t, track, clip) {
     final before = p.mediaById(clip.mediaId);
-    if (before.kind != next.kind ||
-        (next.kind != MediaKind.video && next.kind != MediaKind.image)) {
+    if (before.kind != next.kind || !next.kind.isFile) {
       throw const EditException('It is another kind of file');
     }
-    // Backwards, the footage clock counts from the end.
-    final by = clip.isStill(before)
-        ? 0
-        : clip.reversed
-        ? before.duration - next.duration - offset
-        : offset;
-    Map<ClipProp, Animated> moved(Map<ClipProp, Animated> props) => {
-      for (final MapEntry(:key, :value) in props.entries)
-        key: value.moves
-            ? Animated.keyed([
-                for (final k in value.keys)
-                  Keyframe(k.at - by, k.value, k.easing),
-              ])
-            : value,
-    };
+    final shown = _shifted(clip, before, next, offset);
     Mask mask(Mask m) => m.objectId == null
         ? m
         : Mask(m.shape, inverted: m.inverted, objectId: same(m.objectId));
     return [
-      clip.copyWith(
-        mediaId: next.id,
-        sourceIn: clip.sourceIn - by,
-        freezeAt: clip.freezeAt == null
-            ? null
-            : max(0, clip.freezeAt! - offset),
-        speedCurve: [
-          for (final s in clip.speedCurve) SpeedPoint(s.at - by, s.speed),
-        ],
-        props: moved(clip.props),
+      shown.copyWith(
         mask: () => clip.mask == null ? null : mask(clip.mask!),
         depthId: () => same(clip.depthId),
+        peopleId: () => same(clip.peopleId),
         areas: [
-          for (final x in clip.areas)
-            Area(
-              id: x.id,
-              mask: mask(x.mask),
-              props: moved(x.props),
-              grade: x.grade,
-            ),
+          for (final x in shown.areas)
+            Area(id: x.id, mask: mask(x.mask), props: x.props, grade: x.grade),
         ],
       ),
     ];

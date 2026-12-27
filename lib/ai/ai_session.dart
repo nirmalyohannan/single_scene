@@ -738,6 +738,8 @@ class AiSession extends ChangeNotifier {
       ToolHost.findDepth => await _findDepth(turn, args),
       ToolHost.removeObject => await _removeObject(turn, args),
       ToolHost.improveClip => await _improveClip(turn, args),
+      ToolHost.findPeople => await _findPeople(turn, args),
+      ToolHost.splitSound => await _splitSound(turn, args),
       _ => turn.host.call(name, args, turnId: turn.group, callId: callId),
     };
     if (c.editor.revision != before) {
@@ -1038,7 +1040,33 @@ class AiSession extends ChangeNotifier {
     _Turn turn,
     Map<String, Object?> args,
   ) {
-    final (timeline, track, clip) = turn.host.clipToSearch(args);
+    final (timeline, track, clip) = turn.host.clipToSearch(
+      args,
+      sound: args['what'] == 'clear_speech',
+    );
+    final kind = switch (args['what']) {
+      'brighter' => Improvement.brighten,
+      'no_haze' => Improvement.clear,
+      'smooth_slow_motion' => Improvement.smooth,
+      'clear_speech' => Improvement.speech,
+      _ => null,
+    };
+    if (kind != null) {
+      final part = footageOf(turn.controller.project, track, clip);
+      if (kind == Improvement.smooth) {
+        if (part.media.kind != MediaKind.video) {
+          throw const EditException('Only videos can be slow');
+        }
+        final problem = ImproveTool.slow.problemWith(part.media, clip);
+        if (problem != null) throw EditException(problem);
+      }
+      _checkTime(improvingTime(kind, part, timeline, clip));
+      final strength = args['strength'] ?? 1;
+      if (strength is! num || strength <= 0 || strength > 1) {
+        throw const EditException('"strength" is from 0.1 to 1');
+      }
+      return _improve(turn, args, kind, strength: strength.toDouble());
+    }
     switch (args['what']) {
       case 'less_noise':
         return _improve(turn, args, Improvement.denoise);
@@ -1047,17 +1075,83 @@ class AiSession extends ChangeNotifier {
         if (!scalesFor(part.media).contains(2)) {
           throw const EditException('Its footage is large enough already');
         }
-        // The computer does not wait for longer than ten minutes.
-        final time = enlargingTime(part, timeline);
-        if (time.inMinutes >= 8) {
-          throw EditException(
-            'This would take about ${time.inMinutes} minutes. The user can '
-            'start it with "Enlarge" under "AI tools", or use a shorter clip',
-          );
-        }
+        _checkTime(enlargingTime(part, timeline));
         return _improve(turn, args, Improvement.enlarge, scale: 2);
     }
-    throw const EditException('"what" is less_noise or more_pixels');
+    throw const EditException('"what" is not one of the possible values');
+  }
+
+  /// The computer does not wait for longer than ten minutes.
+  static void _checkTime(Duration time) {
+    if (time.inMinutes < 8) return;
+    throw EditException(
+      'This would take about ${time.inMinutes} minutes. The user can start it '
+      'under "AI tools" in the editor, or use a shorter clip',
+    );
+  }
+
+  static Future<Map<String, Object?>> _findPeople(
+    _Turn turn,
+    Map<String, Object?> args,
+  ) async {
+    final c = turn.controller;
+    final (timeline, track, clip) = turn.host.clipToSearch(args);
+    switch (args['what']) {
+      case 'edges':
+        final id = await _search(
+          turn,
+          SmartModel.cutter,
+          () => c.objects.findEdges(c.project, track, clip, group: turn.group),
+        );
+        c.editor.apply([
+          CommandCall('clip_only_people', {
+            'timelineId': timeline.id,
+            'clipId': clip.id,
+            'on': true,
+            'peopleId': id,
+          }),
+        ], group: turn.group);
+        return {'revision': c.editor.revision, 'peopleId': id};
+      case 'body':
+        final ids = await _search(
+          turn,
+          SmartModel.body,
+          () => c.objects.findBody(c.project, track, clip, group: turn.group),
+        );
+        return {
+          'revision': c.editor.revision,
+          'objectIds': {
+            for (final MapEntry(:key, :value) in ids.entries)
+              key.toLowerCase(): value,
+          },
+        };
+    }
+    throw const EditException('"what" is edges or body');
+  }
+
+  static Future<Map<String, Object?>> _splitSound(
+    _Turn turn,
+    Map<String, Object?> args,
+  ) async {
+    final c = turn.controller;
+    final (timeline, track, clip) = turn.host.clipToSearch(args, sound: true);
+    _checkTime(splittingTime(footageOf(c.project, track, clip)));
+    final edits = await _search(
+      turn,
+      SmartModel.splitter,
+      () => splitSound(c, timeline, track, clip, group: turn.group),
+    );
+    c.editor.apply(edits, group: turn.group);
+    final now = c.project.timelines.firstWhere((t) => t.id == timeline.id);
+    final clips = {
+      for (final t in now.tracks)
+        for (final x in t.clips) x.mediaId: x.id,
+    };
+    return {
+      'revision': c.editor.revision,
+      for (final part in const ['speech', 'music', 'effects'])
+        '${part}ClipId': clips[edits.single.args['${part}Id']],
+    };
   }
 
   static Future<Map<String, Object?>> _improve(
@@ -1066,9 +1160,13 @@ class AiSession extends ChangeNotifier {
     Improvement kind, {
     Finding? object,
     int scale = 1,
+    double strength = 1,
   }) async {
     final c = turn.controller;
-    final (timeline, track, clip) = turn.host.clipToSearch(args);
+    final (timeline, track, clip) = turn.host.clipToSearch(
+      args,
+      sound: kind == Improvement.speech,
+    );
     final (edits, id) = await _search(
       turn,
       modelFor(kind, c.project.mediaById(clip.mediaId)),
@@ -1081,6 +1179,7 @@ class AiSession extends ChangeNotifier {
         group: turn.group,
         object: object,
         scale: scale,
+        strength: strength,
       ),
     );
     c.editor.apply(edits, group: turn.group);

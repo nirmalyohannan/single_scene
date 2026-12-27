@@ -165,7 +165,7 @@ class ColorTest {
         assumeTrue("No HDR encoder", EncoderChoice.find(640, 480, 30f, hdr = true) != null)
         val target = File(files, "improved.mp4").path
         fun improve(name: String, isLog: Boolean = false): String {
-            Remake.make(Footing(clip(name), false, 0, 1_000_000), target, isLog, { true }) { w, h -> NoiseEraser(w, h, 1f) }
+            Remake.make(Footing(clip(name), false, 0, 1_000_000), target, isLog, { true }) { w, h, _ -> NoiseEraser(w, h, 1f) }
             return target
         }
         check("improved hlg", bars(SceneClip(improve("bars_hlg.mp4"), 0, 1_000_000), true), 0.5, 0.75, 1.0, 0.0)

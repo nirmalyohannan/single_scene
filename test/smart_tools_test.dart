@@ -31,6 +31,11 @@ void main() {
         if (call.arguments case {'target': final String target}) {
           File(target).writeAsStringSync('found');
         }
+        if (call.arguments case {'targets': final List<Object?> targets}) {
+          for (final t in targets) {
+            File('$t').writeAsStringSync('found');
+          }
+        }
         return switch (call.method) {
           'touchObject' => Uint8List(16)..[5] = 255,
           'depthAt' => 0.25,
@@ -258,6 +263,108 @@ void main() {
     );
     expect(last('remake').containsKey('model'), isFalse);
     expect(c.project, same(before));
+  });
+
+  test('people are cut out exactly, and quickly again', () async {
+    final (track, clip) = c.selected!;
+    final id = await c.objects.findEdges(c.project, track, clip, group: 'g');
+    expect(last('findEdges')['model'], c.models.path(SmartModel.cutter));
+    c.edit('clip_only_people', {'clipId': clip.id, 'on': true, 'peopleId': id});
+    Map<Object?, Object?> drawn() =>
+        ((sceneOf(c.project, c.timeline)['videoTracks']! as List).first as List)
+                .single
+            as Map;
+    expect(drawn()['people'], {
+      'path': c.project.findings.single.path,
+      'offsetUs': 0,
+    });
+    // Nobody has to wait twice.
+    expect(await c.objects.findEdges(c.project, track, clip, group: 'g'), id);
+    expect(calls.where((c) => c.method == 'findEdges'), hasLength(1));
+    c.edit('clip_only_people', {'clipId': clip.id, 'on': true});
+    expect(drawn()['onlyPeople'], isTrue);
+    expect(drawn().containsKey('people'), isFalse);
+  });
+
+  test('hair, skin and clothes can be shapes, but are no objects', () async {
+    final (track, clip) = c.selected!;
+    final ids = await c.objects.findBody(c.project, track, clip, group: 'g');
+    expect(ids.keys, ['Hair', 'Skin', 'Clothes']);
+    expect(await c.objects.findBody(c.project, track, clip, group: 'g'), ids);
+    expect(calls.where((c) => c.method == 'findBody'), hasLength(1));
+    c.setShape({'shape': 'object', 'objectId': ids['Hair']}, group: 'g');
+    expect(c.selected!.$2.mask!.objectId, ids['Hair']);
+    // What can be erased is chosen from the objects.
+    expect(c.objects.known(clip, FindingKind.object), isEmpty);
+  });
+
+  test('slow motion asks for enough pictures', () async {
+    final clip = c.selected!.$2;
+    expect(ImproveTool.slow.problem(c), contains('slower first'));
+    c.edit('clip_set_speed', {'clipId': clip.id, 'percent': 25});
+    expect(ImproveTool.slow.problem(c), isNull);
+    final (track, slow) = c.selected!;
+    final (edits, _) = await improve(
+      c,
+      c.timeline,
+      track,
+      slow,
+      Improvement.smooth,
+      group: 'g',
+    );
+    c.run(edits, group: 'g');
+    expect(last('remake')['fps'], 120);
+    expect(last('remake')['model'], c.models.path(SmartModel.between));
+    expect(c.selected!.$2.speedPercent, 25);
+  });
+
+  test('a sound is split into parts that play instead', () async {
+    final (track, clip) = c.selected!;
+    c.edit('clip_set', {'clipId': clip.id, 'volume': 0.5});
+    // Only what the project knows says that there is sound.
+    expect(ImproveTool.split.problem(c), 'This clip has no sound');
+    final media = c
+        .run([
+          CommandCall('media_add', {
+            'kind': 'audio',
+            'path': '${dir.path}/a',
+            'name': 'b',
+            'durationTicks': 10 * second,
+            'hasAudio': true,
+          }),
+        ])!
+        .createdIds
+        .single;
+    c.edit('clip_add', {
+      'trackId': c.timeline.tracks.last.id,
+      'mediaId': media,
+      'startFrame': 30,
+      'sourceInFrame': 60,
+      'durationFrames': 60,
+    });
+    final heard = c.timeline.tracks.last.clips.single;
+    c.select(heard.id);
+    expect(ImproveTool.split.problem(c), isNull);
+    final before = c.project;
+    c.run(
+      await splitSound(c, c.timeline, c.selected!.$1, heard, group: 'g'),
+      group: 'g',
+    );
+    expect(last('splitSound'), containsPair('fromUs', 2000000));
+    final parts = [
+      for (final t in c.timeline.tracks)
+        if (t.kind == TrackKind.audio) ...t.clips,
+    ];
+    expect(parts.map((p) => c.project.mediaById(p.mediaId).name), [
+      'b, speech',
+      'b, music',
+      'b, other sounds',
+    ]);
+    expect(parts.map((p) => p.sourceIn), everyElement(0));
+    expect(parts.map((p) => p.start), everyElement(heard.start));
+    expect(track.clips, hasLength(1));
+    c.undo();
+    expect(c.project.toJson(), before.toJson(), reason: 'one step');
   });
 
   test('only small footage can be enlarged', () {

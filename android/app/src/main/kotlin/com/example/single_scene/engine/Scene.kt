@@ -99,6 +99,8 @@ data class SceneClip(
     val nested: Scene? = null,
     /** Everything but people is see-through. */
     val onlyPeople: Boolean = false,
+    /** Tells where the people are more exactly than the usual model, which is used where this knows nothing. */
+    val people: FoundFile? = null,
     /** Whether pictures are made between the frames of a slow video. */
     val smooth: Boolean = false,
     /** Parts with colours and effects of their own, the lowest first. */
@@ -196,6 +198,7 @@ data class SceneClip(
             sounds = amounts(props, "snd"),
             keepPitch = map["keepPitch"] as Boolean? ?: false,
             onlyPeople = map["onlyPeople"] as Boolean? ?: false,
+            people = FoundFile.from(map["people"] as Map<*, *>?),
             smooth = map["smooth"] as Boolean? ?: false,
             areas = (map["areas"] as List<*>?)?.map { SceneArea.fromMap(it as Map<*, *>) } ?: emptyList(),
             depth = FoundFile.from(map["depth"] as Map<*, *>?),

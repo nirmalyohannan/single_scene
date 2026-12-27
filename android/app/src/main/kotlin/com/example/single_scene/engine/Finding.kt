@@ -158,14 +158,18 @@ class SmallPicture(private val size: Int) : AutoCloseable {
 
 /** Puts what was found before into textures, together with the picture that it belongs to. */
 class FoundMaps : AutoCloseable {
-    private val small = lazy { SmallPicture(PersonMask.SIZE) }
+    private val small = HashMap<Int, SmallPicture>()
     private val readers = HashMap<String, FindingReader>()
 
-    fun show(path: String, timeUs: Long, isDepth: Boolean, picture: Picture, footage: Footage?, hdr: Boolean, into: PersonMask) {
+    /** Returns whether anything is known about this moment. [isLinear] is for values that are no scores. */
+    fun show(
+        path: String, timeUs: Long, holds: Boolean, isLinear: Boolean, picture: Picture, footage: Footage?, hdr: Boolean,
+        into: PersonMask,
+    ): Boolean {
         val reader = readers.getOrPut(path) { FindingReader(path) }
-        val map = reader.at(timeUs, holds = isDepth || reader.times.size == 1)
-        val pixels = small.value.bytes(picture, footage, hdr)
-        val n = PersonMask.SIZE
+        val map = reader.at(timeUs, holds = holds || reader.times.size == 1)
+        val n = into.size
+        val pixels = small.getOrPut(n) { SmallPicture(n) }.bytes(picture, footage, hdr)
         val from = reader.size
         for (y in 0 until n) {
             val v = ((y + 0.5f) * from / n - 0.5f).coerceIn(0f, from - 1f)
@@ -180,12 +184,13 @@ class FoundMaps : AutoCloseable {
                     val i = row * from + column
                     val value = (map[i] * (1 - fx) + map[i + 1] * fx) * (1 - fy) +
                         (map[i + from] * (1 - fx) + map[i + from + 1] * fx) * fy
-                    alpha = if (isDepth) value / 255 else likely(value)
+                    alpha = if (isLinear) value / 255 else likely(value)
                 }
                 pixels[(y * n + x) * 4 + 3] = (alpha * 255 + 0.5f).toInt().toByte()
             }
         }
         into.upload(pixels)
+        return map != null
     }
 
     /** Closes the files of findings that are no longer shown. */
@@ -195,7 +200,7 @@ class FoundMaps : AutoCloseable {
 
     override fun close() {
         readers.values.forEach { it.close() }
-        if (small.isInitialized()) small.value.close()
+        small.values.forEach { it.close() }
     }
 
     companion object {

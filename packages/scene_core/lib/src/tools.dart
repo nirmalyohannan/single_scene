@@ -21,6 +21,7 @@ class ToolHost {
     'media_set_beats',
     'finding_add',
     'clip_use_media',
+    'clip_split_audio',
   };
 
   static final List<Map<String, Object?>> tools = [
@@ -235,17 +236,58 @@ class ToolHost {
       improveClip,
       'Make a better copy of the footage of a clip and show it in the clip: '
       'less_noise for grainy footage, more_pixels to double the size of small '
-      'footage. Can take minutes. more_pixels, and photos, need a model that '
-      'the user downloads once.',
+      'footage, brighter for footage that is too dark, no_haze for fog or a '
+      'dull view into the distance, smooth_slow_motion for slowed down clips '
+      '(set their speed first), clear_speech to leave only voices. Can take '
+      'minutes. All but less_noise of videos need a model that the user '
+      'downloads once.',
       {
         'timelineId': {'type': 'string'},
         'clipId': {'type': 'string'},
         'what': {
           'type': 'string',
-          'enum': ['less_noise', 'more_pixels'],
+          'enum': [
+            'less_noise', 'more_pixels', 'brighter', 'no_haze', //
+            'smooth_slow_motion', 'clear_speech',
+          ],
+        },
+        'strength': {
+          'type': 'number',
+          'minimum': 0.1,
+          'maximum': 1,
+          'description': 'Only for brighter and no_haze. Default 1',
         },
       },
       required: ['timelineId', 'clipId', 'what'],
+    ),
+    _tool(
+      findPeople,
+      'Find people more exactly than clip_only_people does by itself, with '
+      'soft edges of hair. what: edges cuts them out of the clip, and body '
+      'returns objectIds for hair, skin and clothes, for area_set and '
+      'mask_set. Can take a while. Needs a model that the user downloads '
+      'once.',
+      {
+        'timelineId': {'type': 'string'},
+        'clipId': {'type': 'string'},
+        'what': {
+          'type': 'string',
+          'enum': ['edges', 'body'],
+        },
+      },
+      required: ['timelineId', 'clipId', 'what'],
+    ),
+    _tool(
+      splitSound,
+      'Split the sound of a clip into speech, music and other sounds. Each '
+      'becomes a clip on an audio track, so that it can be changed or removed '
+      'alone, and the clip itself becomes silent. Can take minutes. Needs a '
+      'model that the user downloads once.',
+      {
+        'timelineId': {'type': 'string'},
+        'clipId': {'type': 'string'},
+      },
+      required: ['timelineId', 'clipId'],
     ),
     _tool('undo_my_edits', 'Undo the edits made since the last prompt', {}),
   ];
@@ -261,6 +303,8 @@ class ToolHost {
   static const findDepth = 'find_depth';
   static const removeObject = 'object_remove';
   static const improveClip = 'clip_improve';
+  static const findPeople = 'people_find';
+  static const splitSound = 'clip_split_sounds';
   static const soundEffects = [
     'whoosh', 'swish', 'pop', 'click', 'ding', 'success', //
     'wrong', 'boom', 'riser', 'shutter', 'typing', 'heartbeat',
@@ -391,13 +435,23 @@ class ToolHost {
   }
 
   /// Reads which clip [findObject] and the tools after it should look at.
-  (Timeline, Track, Clip) clipToSearch(Map<String, Object?> args) {
+  /// The clip that [args] name, for a tool that looks at its pictures, or with
+  /// [sound] for one that listens to it.
+  (Timeline, Track, Clip) clipToSearch(
+    Map<String, Object?> args, {
+    bool sound = false,
+  }) {
     final timeline = _timeline(args['timelineId']);
     _checkEditable(timeline.id);
     for (final track in timeline.tracks) {
       for (final clip in track.clips) {
         if (clip.id != args['clipId']) continue;
-        if (track.kind != TrackKind.video || clip.isBuiltIn) {
+        if (sound) {
+          final media = editor.project.mediaById(clip.mediaId);
+          if (!media.hasAudio || !media.kind.isFile || clip.freezeAt != null) {
+            throw const EditException('This clip has no sound');
+          }
+        } else if (track.kind != TrackKind.video || clip.isBuiltIn) {
           throw const EditException('Only videos and photos can be searched');
         }
         return (timeline, track, clip);
@@ -626,6 +680,7 @@ class ToolHost {
                   if (c.onlyPeople) 'onlyPeople': true,
                   if (c.smooth) 'smooth': true,
                   'depthId': ?c.depthId,
+                  'peopleId': ?c.peopleId,
                   if (c.areas.isNotEmpty)
                     'areas': [
                       for (final x in c.areas)

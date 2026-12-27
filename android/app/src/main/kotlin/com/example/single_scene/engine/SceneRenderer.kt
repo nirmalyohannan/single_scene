@@ -81,7 +81,7 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
             val still = (picture as? VideoReader)?.let { show(it, clip, source) } ?: picture
             if (picture is NestedPicture) picture.show(clip.nested!!, clip.pictureTimeUs(source))
             var look = look(clip, picture, source, opacity)
-            val people = if (clip.needsPeople) peopleIn(clip, still) else null
+            val people = if (clip.needsPeople) peopleIn(clip, picture, still, source) else null
             if (clip.onlyPeople) look = look.copy(people = people)
             clip.mask?.followed?.let { look = look.copy(people = map(clip, it, picture, still, source)) }
             val blur = clip.focusBlur.at(source).toFloat()
@@ -136,7 +136,10 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
         return smooth.getOrPut(clip.id) { SmoothMotion() }.between(reader, next, from to to, part, longest)
     }
 
-    private fun peopleIn(clip: SceneClip, picture: Picture): PersonMask {
+    private fun peopleIn(clip: SceneClip, own: Picture, picture: Picture, sourceUs: Long): PersonMask {
+        clip.people?.let { file ->
+            map(clip, file, own, picture, sourceUs, isPeople = true).let { if (it.isKnown) return it }
+        }
         val mask = people.getOrPut(clip.id) { PersonMask() }
         val still = if (clip.isImage) clip.pictureKey to scene.hdr else null
         if (still == null || still != mask.still) {
@@ -149,13 +152,16 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
     /** Shows what was found in the frame of [still], which [picture] was made for. */
     private fun map(
         clip: SceneClip, file: FoundFile, picture: Picture, still: Picture, sourceUs: Long, isDepth: Boolean = false,
+        isPeople: Boolean = false,
     ): PersonMask {
-        val map = maps.getOrPut(clip.id to file) { PersonMask() }
+        val map = maps.getOrPut(clip.id to file) { if (isPeople) PersonMask(EdgeFinder.SIZE).also { it.isSoft = true } else PersonMask() }
         // A made picture is between two frames, and so is what was found there.
         val timeUs = (picture as? VideoReader)?.takeIf { it === still }?.shownUs ?: clip.pictureTimeUs(sourceUs)
         val key = Triple(clip.pictureKey, if (clip.isImage) 0 else timeUs, scene.hdr)
         if (map.still != key) {
-            found.value.show(file.path, timeUs + file.offsetUs, isDepth, still, clip.footage, scene.hdr, map)
+            map.isKnown = found.value.show(
+                file.path, timeUs + file.offsetUs, isDepth, isDepth || isPeople, still, clip.footage, scene.hdr, map,
+            )
             map.still = key
         }
         return map
@@ -257,7 +263,7 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
         }
         maps.entries.removeAll { (key, map) ->
             val (id, file) = key
-            (visible.none { it.id == id && (file == it.depth || file in it.objects) }).also { if (it) map.close() }
+            (visible.none { it.id == id && (file == it.depth || file == it.people || file in it.objects) }).also { if (it) map.close() }
         }
         if (found.isInitialized()) found.value.keepOnly(maps.keys.map { it.second.path }.toSet())
         smooth.entries.removeAll { (id, motion) ->
