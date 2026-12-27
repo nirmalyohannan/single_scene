@@ -121,6 +121,7 @@ Built on 2026-12-27, asked for by the owner. Measured on the Find X9 with made-u
 - Less noise in videos: the difference from the clean picture falls from about 5.3 to 1.9 levels, and clean clips change by 0.3. About 25 ms a frame at 720p.
 - Less noise in photos: from 14.1 to 2.6 levels.
 - Enlarging: 46 ms for each square of 128 pixels, so 2 s of 720 × 720 take 2 minutes. Edges get clearer than with plain scaling, but not truer; at 4 times they are sharper than the original's.
+- By hand on the phone: erasing a ball by touch, enlarging with a real download while another window was in front, scopes without a clip, the toolbar's movement and pinned buttons, the list of models. The new AI tools were only tested without a real AI, and the Mac app in `/Applications` is still the build before them.
 - After an object is removed, the depth of the clip is found again. Otherwise the background blur keeps the object's outline.
 
 ## Look, large picture and hand checks

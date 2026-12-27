@@ -13,6 +13,8 @@
 - Several timelines per project: clone, compare, nest, and change the shape for another platform
 - Smooth slow motion that makes the missing pictures
 - Keyframes, transitions, masks (also drawn by hand), selections with colours and effects of their own, blend modes, green screen, cutting out people, effects, stickers and drawings
+- On phones with a strong graphics chip: select any object with a tap and follow it, blur the background by distance, remove objects, take noise out of photos, and enlarge small footage. It all happens on the phone, after downloading each model once
+- Less noise in videos, on every phone
 - Undo that survives closing the app; backups of projects in one file
 - Small copies of large videos for the preview, if you want them. Exports always use the originals
 
