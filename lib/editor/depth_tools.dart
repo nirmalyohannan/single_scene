@@ -7,12 +7,6 @@ import '../widgets/progress_dialog.dart';
 import 'editor_controller.dart';
 import 'mask_controls.dart';
 
-/// Whether the background blur is for this clip and this phone.
-bool canBlurBehind(EditorController c, Track track, Clip clip) =>
-    track.kind == TrackKind.video &&
-    !clip.isBuiltIn &&
-    (c.models.possible || clip.depthId != null);
-
 /// The edits that blur what is far away, once it is known how near things are.
 List<CommandCall> blurBehind(
   String timelineId,
@@ -38,6 +32,7 @@ class DepthTools extends StatelessWidget {
 
   Future<void> _find(BuildContext context) async {
     final c = controller;
+    if (c.models.problem case final problem?) return c.report(problem);
     if (!await needModel(context, c.models, SmartModel.depth)) return;
     final (track, clip) = c.selected ?? (null, null);
     if (track == null || clip == null || !context.mounted) return;
@@ -66,12 +61,14 @@ class DepthTools extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 12,
         children: [
-          const Text(
-            'Keeps one distance sharp and blurs the rest, like a large camera '
-            'lens. First this phone looks at how near everything is.',
+          Text(
+            c.models.problem ??
+                'Keeps one distance sharp and blurs the rest, like a large '
+                    'camera lens. First this phone looks at how near '
+                    'everything is.',
           ),
           FilledButton(
-            onPressed: () => _find(context),
+            onPressed: c.models.possible ? () => _find(context) : null,
             child: const Text('Blur the background'),
           ),
         ],

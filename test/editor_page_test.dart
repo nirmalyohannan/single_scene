@@ -17,9 +17,11 @@ import 'package:single_scene/theme.dart';
 
 void main() {
   final sizes = <Object?>[];
+  final scenes = <Map<Object?, Object?>>[];
 
   Future<void> open(WidgetTester t, {bool smart = false}) async {
     sizes.clear();
+    scenes.clear();
     final base = Directory.systemTemp.createTempSync();
     addTearDown(() => base.deleteSync(recursive: true));
     addTearDown(SmartModels.forget);
@@ -33,7 +35,8 @@ void main() {
       const MethodChannel('single_scene/engine'),
       (call) async {
         if (call.method == 'openPreview') return 1;
-        if (call.method == 'canRunModels') return smart;
+        if (call.method == 'modelSupport') return smart ? 'yes' : 'memory';
+        if (call.method == 'setScene') scenes.add(call.arguments as Map);
         if (call.method == 'touchObject') return Uint8List(16);
         if (call.method == 'remake') {
           throw PlatformException(code: 'failed', message: 'No room');
@@ -434,25 +437,33 @@ void main() {
           .first,
     );
     await t.scrollUntilVisible(
-      find.text('Improve'),
+      find.text('AI tools'),
       80,
       scrollable: find.byElementPredicate((e) => e == row),
     );
     await Scrollable.ensureVisible(
-      t.element(find.text('Improve')),
+      t.element(find.text('AI tools')),
       alignment: 0.5,
     );
     await t.pumpAndSettle();
-    await t.tap(find.text('Improve'));
-    await t.pumpAndSettle();
-    expect(find.text('Less noise'), findsOneWidget);
+    Future<void> aiTool(String name) async {
+      await t.tap(find.text('AI tools'));
+      await t.pumpAndSettle();
+      await t.tap(find.text(name));
+      await t.pumpAndSettle();
+    }
+
+    await aiTool('Enlarge');
     expect(find.text('2× the size'), findsOneWidget);
     expect(find.text('4× the size'), findsNothing);
     await t.tapAt(const Offset(20, 20));
     await t.pumpAndSettle();
-    await t.tap(find.text('Erase object'));
-    await t.pumpAndSettle();
+    expect(find.text('Editing this clip'), findsNothing);
+    await aiTool('Erase object');
     expect(find.textContaining('Tap the object'), findsOneWidget);
+    // Only this clip is played now.
+    expect(find.text('Editing this clip'), findsOneWidget);
+    expect(scenes.last['range'], [0, 3000000]);
     expect(find.text('Other shapes'), findsNothing);
     Future<void> wait() async {
       for (var i = 0; i < 12; i++) {
@@ -474,16 +485,63 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('smart tools are hidden where they cannot run', (t) async {
+  testWidgets('smart tools say why they cannot run', (t) async {
     await open(t);
+    final row = find.descendant(
+      of: find.byKey(const ValueKey('tools')),
+      matching: find.byType(Scrollable),
+    );
+    Future<void> group(String name) async {
+      await t.drag(row, const Offset(2000, 0));
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(find.text(name), 80, scrollable: row);
+      await t.tap(find.text(name));
+      await t.pumpAndSettle();
+    }
+
+    await group('AI tools');
+    await t.tap(find.text('Cut out'));
+    await t.pumpAndSettle();
+    expect(find.text('Select a clip first'), findsOneWidget);
+    await t.tap(find.text('Back'));
+    await t.pumpAndSettle();
     await t.tapAt(
       t.getTopLeft(find.bySemanticsLabel('Clip Photo')) + const Offset(60, 20),
     );
     await t.pumpAndSettle();
-    await t.tap(find.text('Adjust'));
+    await group('AI tools');
+    await t.tap(find.text('Erase object'));
     await t.pumpAndSettle();
-    expect(find.text('Mask', skipOffstage: false), findsWidgets);
-    expect(find.text('Background blur', skipOffstage: false), findsNothing);
-    expect(find.text('Erase object', skipOffstage: false), findsNothing);
+    expect(find.textContaining('needs more memory'), findsOneWidget);
+    expect(find.textContaining('Tap the object'), findsNothing);
+    // This one works on every phone.
+    await t.tap(find.text('Cut out'));
+    await t.pumpAndSettle();
+    expect(find.text('Cut out people'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('what lies on top is added from one tool', (t) async {
+    await open(t);
+    expect(find.text('Stickers'), findsNothing);
+    await t.scrollUntilVisible(
+      find.text('Layers'),
+      80,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('tools')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await t.tap(find.text('Layers'));
+    await t.pumpAndSettle();
+    for (final layer in ['Text', 'Draw', 'Stickers', 'Colour layer']) {
+      expect(find.text(layer), findsOneWidget);
+    }
+    await t.tap(find.text('Colour layer'));
+    await t.pumpAndSettle();
+    // It is graded at once, and the row is the usual one again.
+    expect(find.text('Timeline'), findsOneWidget);
+    expect(find.text('Back'), findsNothing);
+    expect(find.text('Editing this clip'), findsOneWidget);
   });
 }

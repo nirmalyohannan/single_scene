@@ -96,6 +96,44 @@ void main() {
     expect(spans(c.mainTrack), main);
   });
 
+  test('the playhead stays in the clip that is worked on', () {
+    final clips = c.mainTrack.clips; // They end at 1, 3 and 6 seconds.
+    final frame = second ~/ 30;
+    c.position.value = 5 * second;
+    c.select(clips[1].id);
+    expect(c.range, isNull);
+    c.stayInClip(true);
+    expect(c.range, (second, 3 * second));
+    // At its very end the next clip would be seen.
+    expect(c.position.value, 3 * second - frame);
+    c.seek(0);
+    expect(c.position.value, second);
+    c.edit('clip_set_speed', {
+      'clipId': clips[1].id,
+      'percent': 200,
+      'ripple': true,
+    });
+    expect(c.range, (second, 2 * second));
+    c.select(clips[0].id);
+    expect(c.range, (0, second));
+    expect(c.position.value, second - frame);
+    c.stayInClip(false);
+    c.seek(4 * second);
+    expect(c.position.value, 4 * second);
+  });
+
+  test('a clip can be shown without the others', () {
+    c.position.value = 0;
+    c.addText('Hi');
+    c.select(c.mainTrack.clips.first.id);
+    final scene = sceneOf(c.project, c.timeline, onlyClip: c.selected!.$2.id);
+    final shown = [
+      for (final t in scene['videoTracks']! as List)
+        for (final x in t as List) (x as Map)['id'],
+    ];
+    expect(shown, [c.selected!.$2.id]);
+  });
+
   test('new clips go to the chosen track', () {
     c.addTrack(TrackKind.video);
     final layer = c.chosenTrack!;

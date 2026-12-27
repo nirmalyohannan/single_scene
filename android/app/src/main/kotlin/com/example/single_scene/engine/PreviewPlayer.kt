@@ -31,7 +31,10 @@ class PreviewPlayer(
     private var positionUs = 0L
 
     @Volatile private var wantedUs = 0L
-    @Volatile private var wantedScene: Pair<Scene, Long>? = null
+    @Volatile private var wantedScene: Triple<Scene, Long, LongRange?>? = null
+
+    /** The part that is played, if it is not all of the scene. */
+    private var range: LongRange? = null
 
     init {
         onWorker {
@@ -48,10 +51,10 @@ class PreviewPlayer(
 
     /**
      * Shows [next] at [timeUs], or goes on playing it from where it was. While
-     * dragging, only the newest scene is drawn.
+     * dragging, only the newest scene is drawn. Playing stays in [range] if that is given.
      */
-    fun setScene(next: Scene, timeUs: Long) {
-        wantedScene = next to timeUs
+    fun setScene(next: Scene, timeUs: Long, range: LongRange? = null) {
+        wantedScene = Triple(next, timeUs, range)
         handler.removeCallbacks(sceneTask)
         handler.post(sceneTask)
     }
@@ -76,7 +79,8 @@ class PreviewPlayer(
 
     private val sceneTask = Runnable {
         runCatching {
-            val (wanted, timeUs) = wantedScene!!
+            val (wanted, timeUs, part) = wantedScene!!
+            range = part
             val next = wanted.copy(width = width, height = height)
             val wasPlaying = sound != null
             stopSound()
@@ -143,10 +147,13 @@ class PreviewPlayer(
     private fun startPlaying() {
         val current = scene ?: return
         if (sound != null || current.durationUs == 0L) return
-        if (positionUs >= current.durationUs - current.frameTimeUs(1)) positionUs = 0
+        val fromUs = range?.first ?: 0
+        if (positionUs < fromUs || positionUs >= endUs(current) - current.frameTimeUs(1) - 1) positionUs = fromUs
         sound = SoundOutput(current, positionUs, onError)
         handler.post(tick)
     }
+
+    private fun endUs(scene: Scene) = minOf(scene.durationUs, range?.last ?: Long.MAX_VALUE)
 
     /** The sound card is the clock, so picture and sound stay together. */
     private val tick: Runnable = object : Runnable {
@@ -155,9 +162,11 @@ class PreviewPlayer(
             val current = scene ?: return
             runCatching {
                 val now = output.positionUs()
-                if (now >= current.durationUs) {
+                val end = endUs(current)
+                if (now >= end) {
                     stopSound()
-                    show(current.durationUs)
+                    // At the end of a part, what follows it would be seen already.
+                    show(if (range == null) end else maxOf(range!!.first, end - current.frameTimeUs(1)))
                 } else {
                     show(now)
                     handler.postDelayed(this, 4)

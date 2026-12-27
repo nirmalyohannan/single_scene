@@ -187,12 +187,20 @@ class ShapeChips extends StatelessWidget {
                             : PreviewTouch.mask,
                       ),
                     ],
-                    if (!clip.isBuiltIn && c.models.possible)
+                    if (!clip.isBuiltIn)
                       ChoiceChip(
                         avatar: mask?.shape == MaskShape.object
                             ? null
                             : const Icon(SceneIcons.touch, size: 18),
-                        label: const Text('Object'),
+                        // A touch says why, where it cannot be used.
+                        label: Text(
+                          'Object',
+                          style: c.models.possible
+                              ? null
+                              : TextStyle(
+                                  color: Theme.of(context).disabledColor,
+                                ),
+                        ),
                         showCheckmark: false,
                         selected: mask?.shape == MaskShape.object,
                         onSelected: (_) => pickObject(context, c),

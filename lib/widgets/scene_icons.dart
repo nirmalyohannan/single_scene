@@ -159,6 +159,27 @@ abstract final class SceneIcons {
   /// key
   static const key = IconData(0xe2d6, fontFamily: _lines);
 
+  /// drop-half
+  static const noise = IconData(0xe566, fontFamily: _lines);
+
+  /// sun
+  static const brighten = IconData(0xe472, fontFamily: _lines);
+
+  /// cloud-fog
+  static const haze = IconData(0xe53c, fontFamily: _lines);
+
+  /// timer
+  static const slow = IconData(0xe492, fontFamily: _lines);
+
+  /// user-sound
+  static const voice = IconData(0xeca8, fontFamily: _lines);
+
+  /// arrows-split
+  static const splitSound = IconData(0xed3c, fontFamily: _lines);
+
+  /// stack-simple
+  static const layers = IconData(0xe468, fontFamily: _lines);
+
   /// lasso
   static const mask = IconData(0xedc6, fontFamily: _lines);
 

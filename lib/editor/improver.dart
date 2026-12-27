@@ -49,13 +49,6 @@ Duration enlargingTime(FootagePart part, Timeline timeline) {
 
 const _msPerSquare = 46;
 
-/// Whether anything can be made better in [clip] on this phone.
-bool canImprove(EditorController c, Track track, Clip clip) =>
-    track.kind == TrackKind.video &&
-    !clip.isBuiltIn &&
-    (c.models.possible ||
-        c.project.mediaById(clip.mediaId).kind == MediaKind.video);
-
 /// Makes a better copy of what [clip] shows. Returns the edits that put it
 /// into the clip, and the id of the copy. The original stays in the project.
 Future<(List<CommandCall>, String)> improve(
@@ -173,36 +166,112 @@ Future<bool> improveSelected(
   return made != null && c.run(made.$1, group: step) != null;
 }
 
-/// Offers to make a clip's footage better.
+/// The ways to make a clip's footage better.
+enum ImproveTool {
+  noise('Less noise'),
+  size('Enlarge');
+
+  const ImproveTool(this.title);
+  final String title;
+
+  /// Why it cannot do anything for the selected clip, or null if it can.
+  String? problem(EditorController c) {
+    final (track, clip) = c.selected ?? (null, null);
+    if (track == null || clip == null) return 'Select a clip first';
+    final media = footageOf(c.project, track, clip).media;
+    return switch (this) {
+      size when scalesFor(media).isEmpty =>
+        'This is large enough already: ${media.width} × ${media.height}',
+      _ => null,
+    };
+  }
+
+  /// What to choose from.
+  List<_Way> _ways(MediaItem media, FootagePart part, Timeline timeline) {
+    final isPhoto = media.kind == MediaKind.image;
+    return switch (this) {
+      noise => [
+        _Way(
+          'Take out the noise',
+          isPhoto
+              ? 'For grainy photos taken in the dark'
+              : 'For grainy videos filmed in the dark. Follows what moves, so '
+                    'that it stays sharp',
+          Improvement.denoise,
+          'Taking out noise',
+        ),
+      ],
+      size => [
+        for (final scale in scalesFor(media))
+          _Way(
+            '$scale× the size',
+            '${media.width} × ${media.height} becomes '
+                '${media.width * scale} × ${media.height * scale}, with '
+                'clearer edges. Takes '
+                '${timeInWords(enlargingTime(part, timeline))}, longer on '
+                'slower phones',
+            Improvement.enlarge,
+            'Enlarging',
+            scale: scale,
+          ),
+      ],
+    };
+  }
+}
+
+class _Way {
+  const _Way(
+    this.label,
+    this.about,
+    this.kind,
+    this.progress, {
+    this.scale = 1,
+  });
+  final String label;
+  final String about;
+  final Improvement kind;
+
+  /// The title while it is being done.
+  final String progress;
+  final int scale;
+}
+
+String timeInWords(Duration d) => d.inSeconds < 60
+    ? 'less than a minute'
+    : d.inMinutes < 2
+    ? 'a minute or two'
+    : '${d.inMinutes} minutes';
+
+/// Offers to make a clip's footage better in one way.
 class ImproveSheet extends StatelessWidget {
-  const ImproveSheet({super.key, required this.controller, required this.page});
+  const ImproveSheet({
+    super.key,
+    required this.controller,
+    required this.page,
+    required this.tool,
+  });
   final EditorController controller;
+  final ImproveTool tool;
 
   /// The page below, which stays when this closes.
   final BuildContext page;
 
-  Future<void> _start(
-    BuildContext context,
-    MediaItem media,
-    Improvement kind,
-    String title, {
-    int scale = 1,
-  }) async {
+  Future<void> _start(BuildContext context, MediaItem media, _Way way) async {
     final c = controller;
     Navigator.pop(context);
-    final model = modelFor(kind, media);
+    final model = modelFor(way.kind, media);
     if (model != null && !await needModel(page, c.models, model)) return;
     if (!page.mounted) return;
-    if (await improveSelected(page, c, kind, title, scale: scale)) {
+    if (await improveSelected(
+      page,
+      c,
+      way.kind,
+      way.progress,
+      scale: way.scale,
+    )) {
       c.report('Done. Undo brings the original back');
     }
   }
-
-  static String _time(Duration d) => d.inSeconds < 60
-      ? 'less than a minute'
-      : d.inMinutes < 2
-      ? 'a minute or two'
-      : '${d.inMinutes} minutes';
 
   @override
   Widget build(BuildContext context) {
@@ -210,63 +279,23 @@ class ImproveSheet extends StatelessWidget {
     final (track, clip) = c.selected ?? (null, null);
     if (track == null || clip == null) return const SizedBox.shrink();
     final part = footageOf(c.project, track, clip);
-    final media = part.media;
-    final isPhoto = media.kind == MediaKind.image;
-    final smart = c.models.possible;
-    final scales = smart ? scalesFor(media) : const <int>[];
     return SafeArea(
       child: ListView(
         shrinkWrap: true,
         children: [
-          const ListTile(
-            title: Text('Improve'),
-            subtitle: Text(
+          ListTile(
+            title: Text(tool.title),
+            subtitle: const Text(
               'Makes a better copy of what this clip shows. The original '
               'stays as it is.',
             ),
           ),
-          if (!isPhoto || smart)
+          for (final way in tool._ways(part.media, part, c.timeline))
             ListTile(
-              leading: const Icon(SceneIcons.auto),
-              title: const Text('Less noise'),
-              subtitle: Text(
-                isPhoto
-                    ? 'For grainy photos taken in the dark'
-                    : 'For grainy videos filmed in the dark. Follows what '
-                          'moves, so that it stays sharp',
-              ),
-              onTap: () => _start(
-                context,
-                media,
-                Improvement.denoise,
-                'Taking out noise',
-              ),
-            ),
-          for (final scale in scales)
-            ListTile(
-              leading: const Icon(SceneIcons.enlarge),
-              title: Text('$scale× the size'),
-              subtitle: Text(
-                '${media.width} × ${media.height} becomes '
-                '${media.width * scale} × ${media.height * scale}, with '
-                'clearer edges. Takes '
-                '${_time(enlargingTime(part, c.timeline))}, longer on slower '
-                'phones',
-              ),
-              onTap: () => _start(
-                context,
-                media,
-                Improvement.enlarge,
-                'Enlarging',
-                scale: scale,
-              ),
-            ),
-          if (smart && scales.isEmpty)
-            const ListTile(
-              enabled: false,
-              leading: Icon(SceneIcons.enlarge),
-              title: Text('Enlarge'),
-              subtitle: Text('This is large enough already'),
+              title: Text(way.label),
+              subtitle: Text(way.about),
+              trailing: const Icon(SceneIcons.moreInside, size: 16),
+              onTap: () => _start(context, part.media, way),
             ),
         ],
       ),

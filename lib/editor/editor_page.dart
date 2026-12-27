@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:scene_bridge/client.dart';
@@ -12,10 +13,9 @@ import '../widgets/name_dialog.dart';
 import '../grading/grade_panel.dart';
 import '../widgets/scene_icons.dart';
 import '../widgets/working_border.dart';
+import 'ai_tools.dart';
 import 'area_panel.dart';
 import 'clip_panel.dart';
-import 'cut_out_sheet.dart';
-import 'depth_tools.dart';
 import 'draw_panel.dart';
 import '../audio/audio_source.dart';
 import '../audio/find_sound_page.dart';
@@ -25,7 +25,6 @@ import 'editor_controller.dart';
 import 'editor_layout.dart';
 import 'export_sheet.dart';
 import 'format_sheet.dart';
-import 'improver.dart';
 import 'object_tools.dart';
 import 'preview_view.dart';
 import 'scopes_sheet.dart';
@@ -74,8 +73,18 @@ class _EditorPageState extends State<EditorPage>
       });
   _Panel? _panel;
 
-  /// Whether the toolbar shows the ways to add media.
-  var _adding = false;
+  /// The group of tools that the toolbar shows, if any.
+  String? _group;
+
+  void _showPanel(_Panel? panel) {
+    setState(() => _panel = panel);
+    // While one clip is worked on, nothing else gets in the way.
+    _c.stayInClip(
+      panel != null,
+      alone: panel == _Panel.erase || panel == _Panel.blur,
+    );
+  }
+
   late final StreamSubscription<String> _messages;
 
   @override
@@ -96,7 +105,14 @@ class _EditorPageState extends State<EditorPage>
       if (!mounted) return;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(text)));
+        ..showSnackBar(
+          SnackBar(
+            content: Text(text),
+            behavior: SnackBarBehavior.floating,
+            // Above the toolbar, so that the next tool can be tapped.
+            margin: const EdgeInsets.fromLTRB(12, 0, 12, 76),
+          ),
+        );
     });
     unawaited(_c.resume());
     unawaited(_c.loadSpeechLanguages());
@@ -153,13 +169,13 @@ class _EditorPageState extends State<EditorPage>
     listenable: _c,
     builder: (context, _) => PopScope(
       // Back first closes what is open.
-      canPop: _large.value == 0 && _c.selected == null && !_adding,
+      canPop: _large.value == 0 && _c.selected == null && _group == null,
       onPopInvokedWithResult: (popped, _) {
         if (popped) return;
         if (_large.value > 0) return _setLarge(false);
-        if (_adding) return setState(() => _adding = false);
+        if (_group != null) return setState(() => _group = null);
         if (_panel == null) return _c.select(null);
-        setState(() => _panel = null);
+        _showPanel(null);
       },
       child: Scaffold(
         body: EditorLayout(
@@ -230,9 +246,9 @@ class _EditorPageState extends State<EditorPage>
                   child: _Tools(
                     controller: _c,
                     panel: _panel,
-                    onPanel: (panel) => setState(() => _panel = panel),
-                    adding: _adding,
-                    onAdding: (on) => setState(() => _adding = on),
+                    onPanel: _showPanel,
+                    group: _group,
+                    onGroup: (group) => setState(() => _group = group),
                     pairing: () => widget.ai.pairing,
                   ),
                 ),
@@ -512,8 +528,15 @@ class _Transport extends StatelessWidget {
                     ValueListenableBuilder(
                       valueListenable: controller.position,
                       builder: (_, ticks, _) => Text(
-                        '${_format(ticks)} / '
-                        '${_format(controller.timeline.duration)}',
+                        switch (controller.range) {
+                          // The clip alone, with a time of its own.
+                          (final from, final to) =>
+                            '${_format(max(0, ticks - from))} / '
+                                '${_format(to - from)}',
+                          null =>
+                            '${_format(ticks)} / '
+                                '${_format(controller.timeline.duration)}',
+                        },
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           fontFeatures: [FontFeature.tabularFigures()],
@@ -589,14 +612,14 @@ class _Tools extends StatelessWidget {
     required this.controller,
     required this.panel,
     required this.onPanel,
-    required this.adding,
-    required this.onAdding,
+    required this.group,
+    required this.onGroup,
     required this.pairing,
   });
 
-  /// Whether the ways to add media are shown instead of the other tools.
-  final bool adding;
-  final ValueChanged<bool> onAdding;
+  /// The id of the tool whose inner tools are shown instead of the others.
+  final String? group;
+  final ValueChanged<String?> onGroup;
 
   /// The computer that is paired now, if any.
   final Pairing? Function() pairing;
@@ -735,6 +758,45 @@ class _Tools extends StatelessWidget {
           ),
         ),
     ];
+    final layers = [
+      ToolItem(
+        SceneIcons.text,
+        'Text',
+        hasClips ? () => _addText(context) : null,
+      ),
+      ToolItem(SceneIcons.draw, 'Draw', hasClips ? c.startDrawing : null),
+      ToolItem(
+        SceneIcons.stickers,
+        'Stickers',
+        hasClips
+            ? () => showModalBottomSheet<void>(
+                context: context,
+                builder: (_) => StickerSheet(controller: c),
+              )
+            : null,
+      ),
+      ToolItem(
+        SceneIcons.adjustmentLayer,
+        'Colour layer',
+        hasClips
+            ? () {
+                c.addColorLayer();
+                onPanel(_Panel.grade);
+              }
+            : null,
+      ),
+    ];
+    final smart = ToolItem(
+      SceneIcons.auto,
+      'AI tools',
+      () => onGroup('AI tools'),
+      inside: aiTools(
+        context,
+        c,
+        onBlur: () => onPanel(_Panel.blur),
+        onErase: () => onPanel(_Panel.erase),
+      ),
+    );
     final usual = [
       ToolItem(SceneIcons.split, 'Split', hasClips ? c.split : null),
       if (selected case (final track, final clip)) ...[
@@ -758,30 +820,7 @@ class _Tools extends StatelessWidget {
           ),
         if (panel != _Panel.mask && track.kind == TrackKind.video)
           ToolItem(SceneIcons.mask, 'Mask', () => onPanel(_Panel.mask)),
-        if (panel != _Panel.blur && canBlurBehind(c, track, clip))
-          ToolItem(SceneIcons.focus, 'Blur behind', () => onPanel(_Panel.blur)),
-        if (panel != _Panel.erase && canErase(c, track, clip))
-          ToolItem(SceneIcons.erase, 'Erase object', () async {
-            if (await canStartErasing(context, c)) onPanel(_Panel.erase);
-          }),
-        if (canImprove(c, track, clip))
-          ToolItem(
-            SceneIcons.auto,
-            'Improve',
-            () => showModalBottomSheet<void>(
-              context: context,
-              builder: (_) => ImproveSheet(controller: c, page: context),
-            ),
-          ),
-        if (!clip.isBuiltIn && track.kind == TrackKind.video)
-          ToolItem(
-            SceneIcons.people,
-            'Cut out',
-            () => showModalBottomSheet<void>(
-              context: context,
-              builder: (_) => CutOutSheet(controller: c),
-            ),
-          ),
+        smart,
         if (c.ripples(track))
           ToolItem(SceneIcons.overlay, 'Overlay', c.moveToOverlay),
         if (c.selectedSounds) ...[
@@ -820,38 +859,19 @@ class _Tools extends StatelessWidget {
           }),
         ),
       ],
+      if (selected == null && hasClips) smart,
       ToolItem(
         SceneIcons.media,
         c.importing ? 'Adding…' : 'Media',
-        () => onAdding(true),
+        () => onGroup('Media'),
         id: 'Media',
         inside: ways,
       ),
       ToolItem(
-        SceneIcons.text,
-        'Text',
-        hasClips ? () => _addText(context) : null,
-      ),
-      ToolItem(SceneIcons.draw, 'Draw', hasClips ? c.startDrawing : null),
-      ToolItem(
-        SceneIcons.stickers,
-        'Stickers',
-        hasClips
-            ? () => showModalBottomSheet<void>(
-                context: context,
-                builder: (_) => StickerSheet(controller: c),
-              )
-            : null,
-      ),
-      ToolItem(
-        SceneIcons.adjustmentLayer,
-        'Colour layer',
-        hasClips
-            ? () {
-                c.addColorLayer();
-                onPanel(_Panel.grade);
-              }
-            : null,
+        SceneIcons.layers,
+        'Layers',
+        () => onGroup('Layers'),
+        inside: layers,
       ),
       if (c.canPaste) ToolItem(SceneIcons.paste, 'Paste', c.paste),
       if (hasClips) ...[
@@ -865,21 +885,22 @@ class _Tools extends StatelessWidget {
         ToolItem(SceneIcons.scopes, 'Scopes', () => showScopes(context, c)),
       ],
     ];
-    if (adding) {
+    if (usual.where((t) => t.inside.isNotEmpty && t.id == group).firstOrNull
+        case final open?) {
       return _ToolRow(
-        name: 'ways',
-        pinned: _Tool(SceneIcons.back, 'Back', () => onAdding(false)),
+        name: open.id,
+        pinned: _Tool(SceneIcons.back, 'Back', () => onGroup(null)),
         tools: [
-          for (final way in ways)
-            _Tool(way.icon, way.label, switch (way.onTap) {
+          for (final tool in open.inside)
+            _Tool(tool.icon, tool.label, switch (tool.onTap) {
               null => null,
               // Recording goes on here, with its button to stop.
-              final use when way.id == 'Voice' => use,
+              final use when tool.id == 'Voice' => use,
               final use => () {
-                onAdding(false);
+                onGroup(null);
                 use();
               },
-            }),
+            }, onRefused: tool.why == null ? null : () => c.report(tool.why!)),
         ],
       );
     }
@@ -933,8 +954,8 @@ class _ToolRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final still = MediaQuery.disableAnimationsOf(context);
     final time = still ? Duration.zero : const Duration(milliseconds: 260);
-    // The ways to add media come out of their tool, and go back into it.
-    final inner = name == 'ways';
+    // Inner tools come out of the one that holds them, and go back into it.
+    final inner = name != 'tools';
     return SizedBox(
       height: 68,
       child: Row(
@@ -961,7 +982,7 @@ class _ToolRow extends StatelessWidget {
                 switchInCurve: Curves.easeOutCubic,
                 switchOutCurve: Curves.easeInCubic,
                 transitionBuilder: (child, animation) {
-                  final ways = child.key == const ValueKey('ways');
+                  final ways = child.key != const ValueKey('tools');
                   return FadeTransition(
                     opacity: animation,
                     child: SlideTransition(
@@ -995,7 +1016,16 @@ class _ToolRow extends StatelessWidget {
 }
 
 class _Tool extends StatelessWidget {
-  const _Tool(this.icon, this.label, this.onTap, {this.more = false});
+  const _Tool(
+    this.icon,
+    this.label,
+    this.onTap, {
+    this.more = false,
+    this.onRefused,
+  });
+
+  /// Says why it cannot be used, where [onTap] is null.
+  final VoidCallback? onRefused;
 
   /// Whether it opens more tools.
   final bool more;
@@ -1007,8 +1037,11 @@ class _Tool extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     width: 76,
     child: TextButton(
-      onPressed: onTap,
-      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+      onPressed: onTap ?? onRefused,
+      style: TextButton.styleFrom(
+        padding: EdgeInsets.zero,
+        foregroundColor: onTap == null ? Theme.of(context).disabledColor : null,
+      ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [

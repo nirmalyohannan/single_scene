@@ -102,8 +102,7 @@ class ModelList extends StatelessWidget {
             subtitle: Text(
               models.possible
                   ? 'These run on this phone. Each needs a download, once.'
-                  : 'The graphics chip of this phone cannot run them quickly '
-                        'enough.',
+                  : models.problem!,
             ),
           ),
           if (models.possible)

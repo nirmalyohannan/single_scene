@@ -306,7 +306,7 @@ class _ClipPanelState extends State<ClipPanel> {
           ],
         if (picture) 'Effects': _effects(clip),
         if (picture) _maskTab: _mask(clip),
-        if (canBlurBehind(_c, track, clip))
+        if (picture && !clip.isBuiltIn)
           ClipPanel.blurTab: [DepthTools(controller: _c)],
         if (picture && media.kind.isFile) _keyTab: _key(clip),
       };

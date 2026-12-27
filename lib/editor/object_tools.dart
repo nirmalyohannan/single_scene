@@ -13,6 +13,7 @@ import 'improver.dart';
 
 /// Lets the next touch of the preview select an object.
 Future<void> pickObject(BuildContext context, EditorController c) async {
+  if (c.models.problem case final problem?) return c.report(problem);
   if (!await needModel(context, c.models, SmartModel.tracker)) return;
   if (context.mounted) c.touch.value = PreviewTouch.object;
 }
@@ -33,10 +34,6 @@ void _use(EditorController c, String objectId, {String? group}) {
   }, group: group);
   c.touch.value = PreviewTouch.mask;
 }
-
-/// Whether objects can be taken out of [clip] on this phone.
-bool canErase(EditorController c, Track track, Clip clip) =>
-    track.kind == TrackKind.video && !clip.isBuiltIn && c.models.possible;
 
 /// Makes sure that both models for removing objects are there.
 Future<bool> canStartErasing(BuildContext context, EditorController c) async =>

@@ -165,6 +165,7 @@ class EngineChannel(
                 preview?.setScene(
                     Scene.fromMap(call.argument<Map<*, *>>("scene")!!),
                     call.argument<Number>("timeUs")!!.toLong(),
+                    call.argument<List<Number>>("range")?.let { (from, to) -> from.toLong()..to.toLong() },
                 )
                 result.success(null)
             }
@@ -311,12 +312,16 @@ class EngineChannel(
                     }
                 }
             }
-            "canRunModels" -> background(files, result) {
+            "modelSupport" -> background(files, result) {
                 val memory = ActivityManager.MemoryInfo()
                 context.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
                 // A new system can bring another driver.
                 val version = "${context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode}/${Build.VERSION.INCREMENTAL}"
-                memory.totalMem > LEAST_MEMORY && GpuModel.isPossible(context.filesDir, version)
+                when {
+                    memory.totalMem <= LEAST_MEMORY -> "memory"
+                    GpuModel.isPossible(context.filesDir, version) -> "yes"
+                    else -> "graphics"
+                }
             }
             "touchObject" -> background(exports, result) {
                 finderFor(call).preview(footing(call), call.argument<Number>("atUs")!!.toLong(), touches(call))

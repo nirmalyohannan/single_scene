@@ -371,6 +371,15 @@ class _PreviewViewState extends State<PreviewView> {
                             ),
                           ),
                         ),
+                        if (_c.range != null)
+                          Align(
+                            alignment: Alignment.bottomLeft,
+                            child: _Label(
+                              _c.playing
+                                  ? 'Playing this clip only'
+                                  : 'Editing this clip',
+                            ),
+                          ),
                         if (!widget.large && _c.sketch.value == null)
                           Align(
                             alignment: Alignment.bottomCenter,
@@ -504,19 +513,28 @@ class _ProxyLabel extends StatelessWidget {
             '${(proxies.part * 100).round()}%',
     ];
     if (words.isEmpty) return const SizedBox.shrink();
-    return IgnorePointer(
-      child: Container(
-        margin: const EdgeInsets.all(8),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.6),
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Text(
-          words.join(' · '),
-          style: const TextStyle(color: Colors.white, fontSize: 11),
-        ),
-      ),
-    );
+    return _Label(words.join(' · '));
   }
+}
+
+/// A few small words over the picture.
+class _Label extends StatelessWidget {
+  const _Label(this.words);
+  final String words;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: Container(
+      margin: const EdgeInsets.all(8),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        words,
+        style: const TextStyle(color: Colors.white, fontSize: 11),
+      ),
+    ),
+  );
 }

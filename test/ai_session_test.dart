@@ -428,7 +428,7 @@ void main() {
         ) async {
           engine.add(call);
           return switch (call.method) {
-            'canRunModels' => true,
+            'modelSupport' => 'yes',
             'remake' => 0,
             'probe' => {
               'kind': 'video',

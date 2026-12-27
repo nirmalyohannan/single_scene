@@ -210,12 +210,18 @@ class MediaEngine {
 
   Future<void> closePreview() => _channel.invokeMethod('closePreview');
 
-  /// Shows [scene] at [ticks], or goes on playing it.
-  Future<void> setScene(Map<String, Object?> scene, int ticks) =>
-      _channel.invokeMethod('setScene', {
-        'scene': scene,
-        'timeUs': ticksToMicros(ticks),
-      });
+  /// Shows [scene] at [ticks], or goes on playing it. Playing stays in [range]
+  /// if that is given.
+  Future<void> setScene(
+    Map<String, Object?> scene,
+    int ticks, {
+    (int, int)? range,
+  }) => _channel.invokeMethod('setScene', {
+    'scene': scene,
+    'timeUs': ticksToMicros(ticks),
+    if (range case (final from, final to))
+      'range': [ticksToMicros(from), ticksToMicros(to)],
+  });
   Future<void> seek(int ticks) =>
       _channel.invokeMethod('seek', {'timeUs': ticksToMicros(ticks)});
 
@@ -421,9 +427,13 @@ class MediaEngine {
   Future<void> makeProxy(String path, String target) =>
       _channel.invokeMethod('makeProxy', {'path': path, 'target': target});
 
-  /// Whether the graphics chip runs models quickly and correctly.
-  Future<bool> canRunModels() async =>
-      await _channel.invokeMethod<bool>('canRunModels') ?? false;
+  /// Whether this phone runs models quickly and correctly.
+  Future<ModelSupport> modelSupport() async =>
+      switch (await _channel.invokeMethod<String>('modelSupport')) {
+        'yes' => ModelSupport.yes,
+        'memory' => ModelSupport.memory,
+        _ => ModelSupport.graphics,
+      };
 
   /// What touches at a moment of a file select: how likely each place of a
   /// small square is part of the object, from 0 to 255.
@@ -505,6 +515,9 @@ class MediaEngine {
   Future<void> cancelProxy() => _channel.invokeMethod('cancelProxy');
   Future<void> cancelExport() => _channel.invokeMethod('cancelExport');
 }
+
+/// Whether a phone can run models, or what it lacks for them.
+enum ModelSupport { yes, memory, graphics }
 
 /// What can be made better in a new copy of a clip's footage.
 enum Improvement { erase, denoise, enlarge }
@@ -624,7 +637,8 @@ int microsToTicks(int micros) => (micros * 7056 + 9) ~/ 10;
 /// Describes a timeline for the engine, optionally in another size. The clip
 /// or area [ungradedId] is left without its grade. The picture of [showRangeOf]
 /// is grey where its grade changes nothing, and [tintedArea] is only red. [proxies] are pictures to show instead of
-/// the original files, by the id of their media: only for the preview.
+/// the original files, by the id of their media: only for the preview. With
+/// [onlyClip] no other picture is there.
 Map<String, Object?> sceneOf(
   Project project,
   Timeline timeline, {
@@ -635,6 +649,7 @@ Map<String, Object?> sceneOf(
   String? showRangeOf,
   String? tintedArea,
   Map<String, String> proxies = const {},
+  String? onlyClip,
 }) {
   final size = (height ?? timeline.height) / timeline.height;
 
@@ -768,13 +783,16 @@ Map<String, Object?> sceneOf(
         if (track.kind == TrackKind.video && !track.hidden)
           [
             for (final (i, c) in track.clips.indexed)
-              {
-                ...clip(c, project.mediaById(c.mediaId)),
-                if (track.transitionHalf(i) case final half when half > 0) ...{
-                  'transition': c.transition!.kind.name,
-                  'transitionHalfUs': ticksToMicros(half),
+              if (onlyClip == null || c.id == onlyClip)
+                {
+                  ...clip(c, project.mediaById(c.mediaId)),
+                  if (onlyClip == null)
+                    if (track.transitionHalf(i) case final half
+                        when half > 0) ...{
+                      'transition': c.transition!.kind.name,
+                      'transitionHalfUs': ticksToMicros(half),
+                    },
                 },
-              },
           ],
     ],
     'audioClips': [

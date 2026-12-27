@@ -106,9 +106,19 @@ class SmartModels extends ChangeNotifier {
   final Uri Function(SmartModel)? addressOf;
   final MediaEngine _engine;
 
-  /// Whether the graphics chip runs models quickly. False until known.
-  bool get possible => _possible;
-  static var _possible = false;
+  /// Whether this phone runs models quickly. False until known.
+  bool get possible => _support == ModelSupport.yes;
+
+  /// Why it does not, in words for the user.
+  String? get problem => switch (_support) {
+    ModelSupport.yes => null,
+    ModelSupport.memory =>
+      'Not on this phone: this needs more memory, about 8 GB',
+    ModelSupport.graphics =>
+      'Not on this phone: its graphics chip is not fast enough for this',
+    null => 'Still finding out what this phone can do. Try again in a moment',
+  };
+  static ModelSupport? _support;
   static var _asked = false;
 
   SmartModel? _loading;
@@ -125,16 +135,19 @@ class SmartModels extends ChangeNotifier {
     if (!_asked) {
       _asked = true;
       try {
-        _possible = await _engine.canRunModels();
+        _support = await _engine.modelSupport();
       } on Exception {
-        _possible = false;
+        _support = ModelSupport.graphics;
       }
     }
     if (!_disposed) notifyListeners();
   }
 
   @visibleForTesting
-  static void forget() => _asked = _possible = false;
+  static void forget() {
+    _asked = false;
+    _support = null;
+  }
 
   Directory _place(SmartModel m) => Directory('${folder.path}/${m.name}');
   String path(SmartModel m) => _place(m).path;

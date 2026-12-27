@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../widgets/scene_icons.dart';
 
-/// A button of the toolbar. Without [onTap] it cannot be used now.
+/// A button of the toolbar. Without [onTap] it cannot be used now, and [why]
+/// tells the reason.
 class ToolItem {
   const ToolItem(
     this.icon,
@@ -10,6 +11,7 @@ class ToolItem {
     this.onTap, {
     String? id,
     this.inside = const [],
+    this.why,
   }) : id = id ?? label;
 
   /// The tools that this one opens.
@@ -20,6 +22,7 @@ class ToolItem {
   /// Stays the same when the label changes.
   final String id;
   final VoidCallback? onTap;
+  final String? why;
 }
 
 /// Puts the [items] that [order] names in that order. Others keep their place.
@@ -58,7 +61,9 @@ class _ToolSearchState extends State<ToolSearch> {
     key: ValueKey(tool.id),
     leading: Icon(tool.icon),
     title: Text(tool.label),
-    subtitle: tool.inside.isEmpty
+    subtitle: tool.why != null && tool.onTap == null
+        ? Text(tool.why!)
+        : tool.inside.isEmpty
         ? null
         : Text(
             tool.inside.map((t) => t.label).join(', '),

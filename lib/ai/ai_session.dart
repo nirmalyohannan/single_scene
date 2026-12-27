@@ -1052,7 +1052,7 @@ class AiSession extends ChangeNotifier {
         if (time.inMinutes >= 8) {
           throw EditException(
             'This would take about ${time.inMinutes} minutes. The user can '
-            'start it with "Improve" below the clip, or use a shorter clip',
+            'start it with "Enlarge" under "AI tools", or use a shorter clip',
           );
         }
         return _improve(turn, args, Improvement.enlarge, scale: 2);

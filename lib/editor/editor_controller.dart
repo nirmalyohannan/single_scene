@@ -409,11 +409,50 @@ class EditorController extends ChangeNotifier {
           : null,
       tintedArea: _original ? null : _tintedArea,
       proxies: proxies.shown,
+      onlyClip: range == null || !_alone ? null : _selectedClipId,
     );
     // The microphone would pick up the sound.
     if (recording) scene['audioClips'] = const <Object?>[];
-    await _engine.setScene(scene, position.value);
+    await _engine.setScene(scene, position.value, range: range);
   }
+
+  /// Whether a panel works on the selected clip, so that playing stays in it.
+  var _staysInClip = false;
+  var _alone = false;
+
+  /// The part of the timeline that can be played, if it is not all of it.
+  (int, int)? get range {
+    if (!_staysInClip || recording || shown != timeline) return null;
+    final clip = selected?.$2;
+    return clip == null ? null : (clip.start, clip.end);
+  }
+
+  /// Keeps the playhead inside the selected clip while a panel works on it.
+  /// [alone] hides the pictures of all other clips too.
+  void stayInClip(bool on, {bool alone = false}) {
+    if (on == _staysInClip && alone == _alone) return;
+    _staysInClip = on;
+    _alone = alone;
+    _rangeChanged();
+  }
+
+  void _rangeChanged() {
+    _keepInRange();
+    notifyListeners();
+    unawaited(_updatePreview());
+  }
+
+  void _keepInRange() => position.value = _possible(position.value);
+
+  /// The nearest place to [ticks] where the playhead can be. At the end of a
+  /// clip the next one is seen already.
+  int _possible(int ticks) => switch (range) {
+    (final from, final to) => ticks.clamp(
+      from,
+      max(from, to - timeline.frameRate.toTicks(1)),
+    ),
+    null => ticks.clamp(0, timeline.duration),
+  };
 
   /// Enough for the picture between the bars, or for the whole screen.
   (int, int) _sizeOf(Timeline t) =>
@@ -448,7 +487,7 @@ class EditorController extends ChangeNotifier {
   }
 
   void seek(int ticks) {
-    position.value = ticks.clamp(0, timeline.duration);
+    position.value = _possible(ticks);
     unawaited(_engine.seek(position.value));
   }
 
@@ -500,8 +539,8 @@ class EditorController extends ChangeNotifier {
       _timelineId = project.timelines.first.id;
       position.value = _positions[_timelineId] ?? 0;
     }
-    if (position.value > timeline.duration) position.value = timeline.duration;
     if (selected == null) _selectedClipId = null;
+    _keepInRange();
     _marked?.retainAll({
       for (final t in timeline.tracks)
         for (final c in t.clips) c.id,
@@ -516,6 +555,7 @@ class EditorController extends ChangeNotifier {
     _selectedClipId = clipId;
     _chosenTrackId = null;
     if (_choosingArea) _areaId = selected?.$2.areas.lastOrNull?.id;
+    if (_staysInClip) return _rangeChanged();
     notifyListeners();
   }
 
