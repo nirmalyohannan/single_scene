@@ -124,6 +124,20 @@ Built on 2026-12-27, asked for by the owner. Measured on the Find X9 with made-u
 - By hand on the phone: erasing a ball by touch, enlarging with a real download while another window was in front, scopes without a clip, the toolbar's movement and pinned buttons, the list of models. The new AI tools were only tested without a real AI, and the Mac app in `/Applications` is still the build before them.
 - After an object is removed, the depth of the clip is found again. Otherwise the background blur keeps the object's outline.
 
+## More small models, grouped tools
+
+Built on 2026-12-27, asked for by the owner. Measured on the Find X9 with made-up files; no Snapdragon phone was available.
+
+- The toolbar has groups: Media, Layers (text, drawing, stickers, colour layer) and AI tools. Tools that cannot be used now are grey and say why when tapped.
+- While a clip is edited alone (its panel is open), only that clip plays, and the picture says so.
+- Fine cut out: about 37 ms a picture for the model, clearly cleaner ears and hair than the quick way in a photo. Hair, skin and clothes are findings of the kind `body`, which nothing may erase.
+- Best slow motion: a made picture is 0.04 to 0.08 of 255 levels from the true one, beyond what the encoder changes, with an even movement. About 0.2 to 0.33 s a picture, on the processor.
+- Brighten and clear haze: tried with made-up pictures only. At full strength a normal clip gets too bright, therefore "Half as much".
+- Clean speech: 6.1 to 10.1 dB with made-up noise, about as long as the sound itself.
+- Split sounds: speech from 1.5 to 8.8 dB. Together the parts are the original to 32 dB, because each is encoded. 9 s took 64 s; most of it is opening the three models.
+- Exports were 43 ms late in sound on this phone, because Android's AAC encoder adds 2048 samples and does not say so. `EncoderDelay` measures it once and takes it out. Projects exported before keep it.
+- By hand on a made-up project, with real downloads: fine cut out, splitting sounds, best slow motion, clothes as a selection, brightening, and cleaning the speech of a sound clip. Clearing haze was not tried by hand. The new AI tools were only tested without a real AI, and the Mac app in `/Applications` is still an older build.
+
 ## Look, large picture and hand checks
 
 Built on 2026-12-26, after Phase 7.

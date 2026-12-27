@@ -78,11 +78,12 @@ class _AreaPanelState extends State<AreaPanel> {
   }
 
   /// With a number if there are several of a kind.
-  static String _name(Clip clip, Area area) {
-    final name = shapeName(area.mask);
+  String _name(Clip clip, Area area) {
+    String nameOf(Mask mask) => bodyPart(_c.project, mask) ?? shapeName(mask);
+    final name = nameOf(area.mask);
     final same = [
       for (final a in clip.areas)
-        if (shapeName(a.mask) == name) a.id,
+        if (nameOf(a.mask) == name) a.id,
     ];
     return same.length < 2 ? name : '$name ${same.indexOf(area.id) + 1}';
   }

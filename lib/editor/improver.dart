@@ -86,9 +86,8 @@ Duration improvingTime(
 }
 
 /// The same for [splitSound]. Its three models start slowly.
-Duration splittingTime(FootagePart part) => Duration(
-  seconds: 45 + ((part.to - part.from) / ticksPerSecond * 0.9).round(),
-);
+Duration splittingTime(FootagePart part) =>
+    Duration(seconds: 55 + ((part.to - part.from) / ticksPerSecond).round());
 
 /// Puts the speech, music and other sounds of [clip] on tracks of their own.
 Future<List<CommandCall>> splitSound(
@@ -374,7 +373,7 @@ enum ImproveTool {
         _Way(
           'Quick',
           'Takes out steady noise, such as wind or hiss, while playing. You '
-              'can set how much under "Edit", Sound',
+              'can set how much under "Adjust", Sound',
           isOn: clip.props.containsKey(ClipProp.sndClean),
           quick: () => clip.props.containsKey(ClipProp.sndClean)
               ? c.edit('clip_set', {

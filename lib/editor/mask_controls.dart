@@ -100,6 +100,12 @@ String shapeName(Mask mask) => switch (mask.shape) {
   MaskShape.object => 'Object',
 };
 
+/// Hair, skin or clothes, if that is what [mask] follows.
+String? bodyPart(Project project, Mask? mask) => project.findings
+    .where((f) => f.id == mask?.objectId && f.kind == FindingKind.body)
+    .firstOrNull
+    ?.name;
+
 /// Chooses the shape of a clip's mask, or of the area that is being edited.
 class ShapeChips extends StatelessWidget {
   const ShapeChips({
@@ -122,11 +128,7 @@ class ShapeChips extends StatelessWidget {
     final areas = c.choosingArea;
     // A new area has no shape yet, whatever the clip's own mask is.
     final mask = areas && c.area == null ? null : clip.mask;
-    // Hair, skin or clothes, if that is what the shape follows.
-    final body = c.project.findings
-        .where((f) => f.id == mask?.objectId && f.kind == FindingKind.body)
-        .firstOrNull
-        ?.name;
+    final body = bodyPart(c.project, mask);
     Widget shape(String label, Mask? shape) => ChoiceChip(
       label: Text(label),
       showCheckmark: false,

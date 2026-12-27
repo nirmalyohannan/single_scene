@@ -999,8 +999,9 @@ class _ToolRow extends StatelessWidget {
                   builder: (_, box) => ListView(
                     key: PageStorageKey('$name row'),
                     scrollDirection: Axis.horizontal,
-                    // All of the ways at once, if they fit.
-                    itemExtent: inner
+                    // All of the ways at once, if they nearly fit. Long rows
+                    // scroll anyway, so their names have room.
+                    itemExtent: inner && box.maxWidth >= 40 * tools.length
                         ? (box.maxWidth / tools.length).clamp(54.0, 76.0)
                         : 76,
                     children: tools,
