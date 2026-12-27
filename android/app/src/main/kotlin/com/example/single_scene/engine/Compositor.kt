@@ -52,6 +52,9 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
     private var below: Surface? = null
     private val effectPass = lazy { EffectPass(width, height, vertices[0]) }
     private val luts = LinkedHashMap<String, LoadedLut>()
+
+    /** Drawn masks by their points: the texture, and half the size of the shape. */
+    private val fields = LinkedHashMap<List<Float>, Triple<Int, Float, Float>>()
     private val curveData =
         ByteBuffer.allocateDirect(256 * 3 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
@@ -226,6 +229,11 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glUniform1i(
             at("uMask"), if (mask == null) 0 else 1 + MASKS.indexOf(mask.shape.name).also { check(it >= 0) },
         )
+        // The shader must find a texture here even when it does not read it.
+        val field = mask?.shape?.points?.takeIf { it.isNotEmpty() }?.let(::fieldOf)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE8)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, field?.first ?: 0)
+        GLES30.glUniform1i(at("uMaskField"), 8)
         if (mask == null) return
         val across = look.width * width / height
         val down = look.height
@@ -240,6 +248,37 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
             mask.feather * side,
             if (mask.shape.inverted) 1f else 0f,
         )
+        // How much larger the drawn shape is now, on average.
+        val grown = field?.let { kotlin.math.sqrt(mask.width * mask.height / (4 * it.second * it.third)) * side } ?: 1f
+        GLES30.glUniform1f(at("uMaskGrown"), grown)
+    }
+
+    private fun fieldOf(points: List<Float>) = fields.getOrPut(points) {
+        if (fields.size >= 8) {
+            GLES30.glDeleteTextures(1, intArrayOf(fields.remove(fields.keys.first())!!.first), 0)
+        }
+        val field = MaskField(points)
+        val id = IntArray(1)
+        GLES30.glGenTextures(1, id, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE8)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, id[0])
+        val data = ByteBuffer.allocateDirect(field.distances.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        data.put(field.distances).flip()
+        GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_R16F, MaskField.SIZE, MaskField.SIZE, 0,
+            GLES30.GL_RED, GLES30.GL_FLOAT, data,
+        )
+        for ((name, value) in listOf(
+            GLES30.GL_TEXTURE_MIN_FILTER to GLES30.GL_LINEAR,
+            GLES30.GL_TEXTURE_MAG_FILTER to GLES30.GL_LINEAR,
+            GLES30.GL_TEXTURE_WRAP_S to GLES30.GL_CLAMP_TO_EDGE,
+            GLES30.GL_TEXTURE_WRAP_T to GLES30.GL_CLAMP_TO_EDGE,
+        )) {
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, name, value)
+        }
+        checkGl("mask")
+        Triple(id[0], field.halfWidth, field.halfHeight)
     }
 
     private fun setKey(key: ChromaKey?, at: (String) -> Int) {
@@ -399,6 +438,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         below?.close()
         converter.close()
         if (effectPass.isInitialized()) effectPass.value.close()
+        for (field in fields.values) GLES30.glDeleteTextures(1, intArrayOf(field.first), 0)
         for (lut in luts.values) GLES30.glDeleteTextures(1, intArrayOf(lut.texture), 0)
         GLES30.glDeleteBuffers(1, quad, 0)
         GLES30.glDeleteVertexArrays(1, vertices, 0)
@@ -414,7 +454,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         }
 
         /** In the order of the shader's numbers, from 1. */
-        private val MASKS = listOf("line", "band", "circle", "rectangle")
+        private val MASKS = listOf("line", "band", "circle", "rectangle", "free")
 
         private const val LAYER_VERTEX = """#version 300 es
 layout(location = 0) in vec2 aCorner;
@@ -489,6 +529,8 @@ uniform vec4 uMaskArea;
 uniform vec2 uMaskHalf;
 uniform vec2 uMaskTurn;
 uniform vec3 uMaskEdge;
+uniform sampler2D uMaskField;
+uniform float uMaskGrown;
 uniform bool uOnlyPeople;
 uniform sampler2D uPeople;
 uniform bool uHasKey;
@@ -672,6 +714,12 @@ float masked() {
   if (uMask == 4) {
     vec2 e = abs(q) - uMaskHalf + uMaskEdge.x;
     d = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0) - uMaskEdge.x;
+  }
+  if (uMask == 5) {
+    // From -1 to 1 where distances are known. Further out, add the way there.
+    vec2 r = max(uMaskHalf, 0.00001) * ${1 + MaskField.MARGIN};
+    vec2 near = clamp(q, -r, r);
+    d = texture(uMaskField, near / r * 0.5 + 0.5).r * uMaskGrown + length(q - near);
   }
   float part = clamp(0.5 - d / max(uMaskEdge.y, 1.0 / uFrameHeight), 0.0, 1.0);
   part = part * part * (3.0 - 2.0 * part);

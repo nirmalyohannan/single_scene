@@ -61,6 +61,7 @@ class PersonFinder : AutoCloseable {
         model.run(input, output)
         output.rewind()
         output.asFloatBuffer().get(answers)
+        MainPeople.keep(answers, SIZE)
         for (i in 0 until SIZE * SIZE) pixels[i * 4 + 3] = (answers[i] * 255 + 0.5f).toInt().toByte()
         upload.clear()
         upload.put(pixels).flip()
@@ -81,4 +82,51 @@ class PersonFinder : AutoCloseable {
         const val SIZE = PersonMask.SIZE
         val LEVELS = FloatArray(256) { it / 255f }
     }
+}
+
+/** Leaves out people far behind, who would come and go as small pieces. */
+internal object MainPeople {
+    /** Changes [likely], a square with sides of [size], to 0 for people much smaller than the largest. */
+    fun keep(likely: FloatArray, size: Int) {
+        val group = IntArray(likely.size)
+        val queue = IntArray(likely.size)
+        val sizes = arrayListOf(0)
+
+        /** Marks what is connected to the queued places, and returns how many there are. */
+        fun spread(queued: Int, mark: Int, least: Float): Int {
+            var end = queued
+            var at = 0
+            while (at < end) {
+                val i = queue[at++]
+                val x = i % size
+                for (next in intArrayOf(
+                    if (x > 0) i - 1 else -1, if (x < size - 1) i + 1 else -1, i - size, i + size,
+                )) {
+                    if (next !in likely.indices || group[next] != 0 || likely[next] < least) continue
+                    group[next] = mark
+                    queue[end++] = next
+                }
+            }
+            return end
+        }
+        for (i in likely.indices) {
+            if (group[i] != 0 || likely[i] < 0.5f) continue
+            group[i] = sizes.size
+            queue[0] = i
+            sizes += spread(1, sizes.size, 0.5f)
+        }
+        val largest = sizes.max()
+        if (largest == 0) return
+        val kept = sizes.map { it * SMALLEST >= largest }
+        if (kept.drop(1).all { it }) return
+        // Soft edges belong to the person they touch.
+        var queued = 0
+        for (i in likely.indices) if (group[i] != 0 && kept[group[i]]) queue[queued++] = i
+        val ours = sizes.size
+        spread(queued, ours, 0.02f)
+        for (i in likely.indices) if (group[i] != ours && !(group[i] != 0 && kept[group[i]])) likely[i] = 0f
+    }
+
+    /** Someone this many times smaller than the largest person is left out. */
+    private const val SMALLEST = 6
 }

@@ -15,7 +15,34 @@ enum TextFont {
 
 enum TextSide { left, center, right }
 
-enum TextMotion { none, fade, rise, pop, type }
+enum TextMotion {
+  none,
+  fade,
+  rise,
+  pop,
+  type,
+
+  /// In from the left, out to the right.
+  slide,
+
+  /// Large at first, or getting large.
+  zoom,
+
+  /// Out of focus.
+  blur,
+
+  /// Falls from above and bounces.
+  bounce,
+
+  /// One word after another fades in.
+  words,
+
+  /// One word after another pops up.
+  wordsPop,
+
+  /// One letter after another rises.
+  letters,
+}
 
 /// Words shown by a clip, and their style.
 class TextContent {
@@ -34,7 +61,14 @@ class TextContent {
     this.background,
     this.motionIn = TextMotion.none,
     this.motionOut = TextMotion.none,
+    this.motionLength = defaultMotionLength,
+    this.highlight,
+    this.wordStarts = const [],
   });
+
+  static const defaultMotionLength = 0.4;
+  static const minMotionLength = 0.1;
+  static const maxMotionLength = 5.0;
 
   static const minSize = 0.01;
   static const maxSize = 0.5;
@@ -42,7 +76,7 @@ class TextContent {
   final String text;
   final TextFont font;
 
-  /// One of the project's own fonts, used instead of [font].
+  /// One of the project's own fonts or a [PackFont], used instead of [font].
   final String? fontId;
 
   /// Height of a line, as a part of the frame's height.
@@ -64,6 +98,35 @@ class TextContent {
   final TextMotion motionIn;
   final TextMotion motionOut;
 
+  /// How long appearing and leaving take, in seconds. Typing has its own speed.
+  final double motionLength;
+
+  /// The colour of the word that is being said, or null for none.
+  final String? highlight;
+
+  /// When each word is said, on the clip's footage clock. If the number is not
+  /// that of the words, they share the clip's time by their length.
+  final List<int> wordStarts;
+
+  /// The engine splits words in the same way.
+  List<String> get words => [
+    for (final w in text.split(RegExp(r'\s+')))
+      if (w.isNotEmpty) w,
+  ];
+
+  /// Shares [length] between the words, starting at [from].
+  List<int> evenStarts(int from, int length) {
+    final total = words.fold(0, (n, w) => n + w.length);
+    var before = 0;
+    return [
+      for (final w in words)
+        from + length * ((before += w.length) - w.length) ~/ total,
+    ];
+  }
+
+  TextContent withWordStarts(List<int> starts) =>
+      TextContent.fromJson({...toJson(), 'wordStarts': starts});
+
   TextContent withMotion({TextMotion? motionIn, TextMotion? motionOut}) =>
       TextContent.fromJson({
         ...toJson(),
@@ -82,7 +145,15 @@ class TextContent {
       return 'the outline must be from 0 to 1';
     }
     final valid = RegExp(r'^#([0-9a-fA-F]{2})?[0-9a-fA-F]{6}$');
-    for (final c in [color, outlineColor, ?background]) {
+    if (!(motionLength >= minMotionLength && motionLength <= maxMotionLength)) {
+      return 'the motion must take $minMotionLength to $maxMotionLength seconds';
+    }
+    for (var i = 1; i < wordStarts.length; i++) {
+      if (wordStarts[i] < wordStarts[i - 1]) {
+        return 'the words must be said in order';
+      }
+    }
+    for (final c in [color, outlineColor, ?background, ?highlight]) {
       if (!valid.hasMatch(c)) return '"$c" is not a colour like #FFCC00';
     }
     return null;
@@ -103,6 +174,9 @@ class TextContent {
     'background': background,
     'motionIn': motionIn.name,
     'motionOut': motionOut.name,
+    if (motionLength != defaultMotionLength) 'motionLength': motionLength,
+    if (highlight != null) 'highlight': highlight,
+    if (wordStarts.isNotEmpty) 'wordStarts': wordStarts,
   };
 
   factory TextContent.fromJson(Map<String, Object?> j) => TextContent(
@@ -120,5 +194,11 @@ class TextContent {
     background: j['background'] as String?,
     motionIn: TextMotion.values.byName(j['motionIn']! as String),
     motionOut: TextMotion.values.byName(j['motionOut']! as String),
+    motionLength:
+        (j['motionLength'] as num?)?.toDouble() ?? defaultMotionLength,
+    highlight: j['highlight'] as String?,
+    wordStarts: List.unmodifiable(
+      (j['wordStarts'] as List? ?? const []).cast<int>(),
+    ),
   );
 }

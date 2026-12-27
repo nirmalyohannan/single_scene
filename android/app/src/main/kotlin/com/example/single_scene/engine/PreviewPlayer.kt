@@ -26,7 +26,8 @@ class PreviewPlayer(
     private lateinit var compositor: Compositor
     private var scene: Scene? = null
     private var renderer: SceneRenderer? = null
-    private var sound: SoundOutput? = null
+    @Volatile private var sound: SoundOutput? = null
+    val isPlaying get() = sound != null
     private var positionUs = 0L
 
     @Volatile private var wantedUs = 0L

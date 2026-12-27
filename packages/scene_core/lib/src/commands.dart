@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'animation.dart';
 import 'drawing.dart';
+import 'fonts.dart';
 import 'grade.dart';
 import 'mask.dart';
 import 'model.dart';
@@ -882,6 +883,11 @@ final _specs = <CommandSpec>[
       ParamType.boolean,
       'Fast sounds high and slow sounds low. Normally voices stay natural',
     ),
+    'smooth': _optional(
+      ParamType.boolean,
+      'Smooth slow motion: makes pictures between those of the footage where '
+      'it is played slower than it was recorded. Only for videos',
+    ),
     'fadeInFrames': _optional(ParamType.integer, 'Fade-in of the sound'),
     'fadeOutFrames': _optional(ParamType.integer, 'Fade-out of the sound'),
   }, _clipSet),
@@ -895,8 +901,15 @@ final _specs = <CommandSpec>[
       'clipId': _clipId,
       'shape': Param(
         ParamType.string,
-        'line shows what is above it, band what is between two lines',
+        'line shows what is above it, band what is between two lines, free '
+        'what is inside of points',
         oneOf: ['none', for (final s in MaskShape.values) s.name],
+      ),
+      'points': _optional(
+        ParamType.pairs,
+        'Only for free: the corners [x, y] of the shape, in order, as parts '
+        "of the clip's own picture from its top left. Sets the place and "
+        'size of the mask too',
       ),
       'inverted': _optional(
         ParamType.boolean,
@@ -1140,6 +1153,13 @@ Project _clipSplit(Project p, _Args a, String Function() newId) =>
 Clip _piece(Clip clip, int from, int to, {String? id}) {
   final first = from == clip.start;
   final last = to == clip.end;
+  var text = clip.text;
+  if (text != null && text.highlight != null && text.wordStarts.isEmpty) {
+    // Each part goes on with the words where the whole would be.
+    text = text.withWordStarts(
+      text.evenStarts(clip.sourceIn, clip.sourceDuration),
+    );
+  }
   return clip.copyWith(
     id: id,
     start: from,
@@ -1148,7 +1168,7 @@ Clip _piece(Clip clip, int from, int to, {String? id}) {
     fadeIn: first ? null : 0,
     fadeOut: last ? null : 0,
     // The words must not leave and appear again at a cut.
-    text: clip.text?.withMotion(
+    text: text?.withMotion(
       motionIn: first ? null : TextMotion.none,
       motionOut: last ? null : TextMotion.none,
     ),
@@ -1559,6 +1579,7 @@ Project _clipExtractAudio(Project p, _Args a, String Function() newId) =>
         mask: () => null,
         key: () => null,
         onlyPeople: false,
+        smooth: false,
         transition: () => null,
       );
       final silenced = _replaceTrack(
@@ -1624,6 +1645,7 @@ Project _clipSet(Project p, _Args a, String Function() _) =>
           final name => Blend.values.byName(name),
         },
         pitchFollowsSpeed: a.opt('pitchFollowsSpeed'),
+        smooth: a.opt('smooth'),
         fadeIn: ticks('fadeInFrames'),
         fadeOut: ticks('fadeOutFrames'),
       );
@@ -1683,7 +1705,12 @@ final _textStyle = {
   ),
   'fontId': _optional(
     ParamType.string,
-    "One of the project's own fonts, instead of font",
+    "Instead of font: one of the project's own fonts, or of these, which "
+    'fit a mood or have letters of the script behind them: '
+    '${[
+      for (final g in FontGroup.values) '${g.name}: ${[for (final f in packFonts)
+          if (f.group == g) f.id].join(' ')}',
+    ].join('; ')}',
   ),
   'size': _optional(
     ParamType.number,
@@ -1713,14 +1740,38 @@ final _textStyle = {
       '$what. Default none',
       oneOf: [for (final m in TextMotion.values) m.name],
     ),
+  'motionLength': _optional(
+    ParamType.number,
+    'Seconds that appearing and leaving take, 0.1 to 5. Default 0.4. Give '
+    'words and letters more, such as 1',
+  ),
+  'highlight': _optional(
+    ParamType.string,
+    'Colour of the word that is being said, or none. For captions',
+  ),
+  'wordFrames': _optional(
+    ParamType.numbers,
+    'When each word is said, in frames from the start of the clip. By default '
+    'the words share its time',
+  ),
 };
 
-TextContent _styled(TextContent old, _Args a) {
+/// [from] is where the clip starts on its footage clock.
+TextContent _styled(TextContent old, _Args a, FrameRate rate, int from) {
   final json = {
     ...old.toJson(),
-    for (final key in ['text', ..._textStyle.keys]) key: ?a.opt<Object>(key),
+    for (final key in ['text', ..._textStyle.keys])
+      if (key != 'wordFrames') key: ?a.opt<Object>(key),
   };
   if (json['background'] == 'none') json['background'] = null;
+  if (json['highlight'] == 'none') json.remove('highlight');
+  if (a.opt<List<Object?>>('wordFrames') case final frames?) {
+    json['wordStarts'] = [
+      for (final f in frames.cast<num>()) from + rate.toTicks(f.round()),
+    ];
+  } else if (json['text'] != old.text) {
+    json.remove('wordStarts');
+  }
   // Choosing a built-in font replaces an own one.
   if (a.opt<String>('font') != null && a.opt<String>('fontId') == null) {
     json.remove('fontId');
@@ -1735,7 +1786,12 @@ Project _textAdd(Project p, _Args a, String Function() newId) =>
         mediaId: 'text',
         start: start,
         duration: length,
-        text: _styled(TextContent(a.str('text')), a),
+        text: _styled(
+          TextContent(a.str('text')),
+          a,
+          p.timelineById(a.str('timelineId')).frameRate,
+          0,
+        ),
       );
     }, trackId: a.opt<String>('trackId'));
 
@@ -1743,7 +1799,7 @@ Project _textSet(Project p, _Args a, String Function() _) =>
     _onClip(p, a, (t, track, clip) {
       final old = clip.text;
       if (old == null) throw const EditException('This clip has no text');
-      return [clip.copyWith(text: _styled(old, a))];
+      return [clip.copyWith(text: _styled(old, a, t.frameRate, clip.sourceIn))];
     });
 
 Project _drawingAdd(Project p, _Args a, String Function() newId) {
@@ -1943,14 +1999,72 @@ Project _maskSet(Project p, _Args a, String Function() _) =>
         throw const EditException('Sound has no picture to mask');
       }
       final shape = a.str('shape');
-      final mask = shape == 'none'
-          ? null
-          : Mask(
-              MaskShape.values.byName(shape),
-              inverted: a.opt<bool>('inverted') ?? clip.mask?.inverted ?? false,
-            );
+      final points = a.opt<List<Object?>>('points')?.cast<List>();
+      if (points != null && shape != MaskShape.free.name) {
+        throw const EditException('Only the shape "free" has points');
+      }
+      if (shape == 'none') return [clip.copyWith(mask: () => null)];
+      final inverted = a.opt<bool>('inverted') ?? clip.mask?.inverted ?? false;
+      final kind = MaskShape.values.byName(shape);
+      if (points != null) return [_drawMask(p, t, clip, points, inverted)];
+      final old = clip.mask?.points ?? const [];
+      if (kind == MaskShape.free && old.isEmpty) {
+        throw const EditException('A free mask needs points');
+      }
+      final mask = Mask(
+        kind,
+        inverted: inverted,
+        points: kind == MaskShape.free ? old : const [],
+      );
       return [clip.copyWith(mask: () => mask)];
     });
+
+/// A mask in the shape of [points], which are parts of the drawn picture.
+Clip _drawMask(
+  Project p,
+  Timeline t,
+  Clip clip,
+  List<List> points,
+  bool inverted,
+) {
+  if (points.length < 3) {
+    throw const EditException('A drawn mask needs at least 3 points');
+  }
+  if (clip.text != null || clip.drawing != null) {
+    throw const EditException('Words and drawings cannot have a drawn mask');
+  }
+  final media = p.mediaById(clip.mediaId);
+  final aspect =
+      (media.width > 0 && media.height > 0
+          ? media.width / media.height
+          : t.width / t.height) *
+      clip.crop.width /
+      clip.crop.height;
+  // The picture's sides, if the shorter one is 1.
+  final (across, down) = (max(1.0, aspect), max(1.0, 1 / aspect));
+  final xs = [for (final q in points) ((q[0] as num) - 0.5) * across];
+  final ys = [for (final q in points) ((q[1] as num) - 0.5) * down];
+  final (left, right) = (xs.reduce(min), xs.reduce(max));
+  final (top, bottom) = (ys.reduce(min), ys.reduce(max));
+  final (x, y) = ((left + right) / 2, (top + bottom) / 2);
+  var changed = clip.copyWith(
+    mask: () => Mask(
+      MaskShape.free,
+      inverted: inverted,
+      points: [for (var i = 0; i < xs.length; i++) (xs[i] - x, ys[i] - y)],
+    ),
+  );
+  for (final (prop, value) in [
+    (ClipProp.maskX, x / across),
+    (ClipProp.maskY, y / down),
+    (ClipProp.maskWidth, right - left),
+    (ClipProp.maskHeight, bottom - top),
+    (ClipProp.maskRotation, 0.0),
+  ]) {
+    changed = changed.withProp(prop, Animated(value));
+  }
+  return changed;
+}
 
 Project _keySet(Project p, _Args a, String Function() _) =>
     _onClip(p, a, (t, track, clip) {

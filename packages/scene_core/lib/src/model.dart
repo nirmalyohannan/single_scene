@@ -1,5 +1,6 @@
 import 'animation.dart';
 import 'drawing.dart';
+import 'fonts.dart';
 import 'grade.dart';
 import 'mask.dart';
 import 'retime.dart';
@@ -163,6 +164,7 @@ class Clip {
     this.mask,
     this.key,
     this.onlyPeople = false,
+    this.smooth = false,
   });
 
   final String id;
@@ -214,6 +216,9 @@ class Clip {
 
   /// Whether everything but the people in the picture is see-through.
   final bool onlyPeople;
+
+  /// Whether slow motion makes pictures between those of the footage.
+  final bool smooth;
 
   int get end => start + duration;
 
@@ -287,6 +292,7 @@ class Clip {
     Mask? Function()? mask,
     ChromaKey? Function()? key,
     bool? onlyPeople,
+    bool? smooth,
   }) => Clip(
     id: id ?? this.id,
     mediaId: mediaId,
@@ -312,6 +318,7 @@ class Clip {
     mask: mask == null ? this.mask : mask(),
     key: key == null ? this.key : key(),
     onlyPeople: onlyPeople ?? this.onlyPeople,
+    smooth: smooth ?? this.smooth,
   );
 
   Map<String, Object?> toJson() => {
@@ -347,6 +354,7 @@ class Clip {
     if (mask != null) 'mask': mask!.toJson(),
     if (key != null) 'key': key!.toJson(),
     if (onlyPeople) 'onlyPeople': true,
+    if (smooth) 'smooth': true,
   };
 
   factory Clip.fromJson(Map<String, Object?> j) {
@@ -392,6 +400,7 @@ class Clip {
           : Drawing.fromJson(j['drawing'] as List),
       mask: j['mask'] == null ? null : Mask.fromJson(j['mask'] as List),
       onlyPeople: j['onlyPeople'] as bool? ?? false,
+      smooth: j['smooth'] as bool? ?? false,
       key: j['key'] == null
           ? null
           : ChromaKey.fromJson((j['key'] as Map).cast<String, Object?>()),
@@ -755,7 +764,9 @@ class Project {
             throw EditException('No LUT with id "$lut"');
           }
           final font = clip.text?.fontId;
-          if (font != null && !fonts.any((f) => f.id == font)) {
+          if (font != null &&
+              packFont(font) == null &&
+              !fonts.any((f) => f.id == font)) {
             throw EditException('No font with id "$font"');
           }
           if (clip.start < previousEnd) {
@@ -839,6 +850,11 @@ class Project {
     if (clip.onlyPeople && (clip.isBuiltIn || track.kind != TrackKind.video)) {
       fail('has no picture to find people in');
     }
+    if (clip.smooth &&
+        (media.kind != MediaKind.video || track.kind != TrackKind.video)) {
+      fail('has no moving picture to make smooth');
+    }
+    if (clip.mask?.problem case final problem?) fail(problem);
     if (clip.key case final key?) {
       if (!media.kind.isFile || track.kind != TrackKind.video) {
         fail('needs a picture for a green screen');

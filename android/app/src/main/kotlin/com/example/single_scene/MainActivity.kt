@@ -55,6 +55,12 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("The replacement needs another kind of activity")
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        if (code == CREATE) {
+            val answer = onCreated
+            onCreated = null
+            answer?.invoke(data?.data?.takeIf { result == RESULT_OK })
+            return
+        }
         if (code != PICK) return super.onActivityResult(code, result, data)
         val answer = onPicked
         onPicked = null
@@ -71,17 +77,19 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val RECORD = 2
         private const val PICK = 4711
+        private const val CREATE = 4712
+        private var onCreated: ((Uri?) -> Unit)? = null
         private var onPicked: ((List<Uri>) -> Unit)? = null
 
         /** Shows the phone's files. [types] are MIME types; none allows all. */
-        fun pickFiles(types: List<String>, then: (List<Uri>) -> Unit) {
+        fun pickFiles(types: List<String>, several: Boolean = true, then: (List<Uri>) -> Unit) {
             val activity = visible?.get() ?: return then(emptyList())
             onPicked?.invoke(emptyList())
             onPicked = then
             val open = Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*")
-                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, several)
             if (types.isNotEmpty()) open.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
             try {
                 @Suppress("DEPRECATION")
@@ -89,6 +97,24 @@ class MainActivity : FlutterActivity() {
             } catch (e: ActivityNotFoundException) {
                 onPicked = null
                 then(emptyList())
+            }
+        }
+
+        /** Lets the user choose where a new file goes. */
+        fun createFile(name: String, type: String, then: (Uri?) -> Unit) {
+            val activity = visible?.get() ?: return then(null)
+            onCreated?.invoke(null)
+            onCreated = then
+            val create = Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(type)
+                .putExtra(Intent.EXTRA_TITLE, name)
+            try {
+                @Suppress("DEPRECATION")
+                activity.startActivityForResult(create, CREATE)
+            } catch (e: ActivityNotFoundException) {
+                onCreated = null
+                then(null)
             }
         }
 

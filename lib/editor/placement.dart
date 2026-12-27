@@ -47,14 +47,19 @@ class Placement {
   /// Where in the drawn part of the picture a point of the [view] is, from 0
   /// to 1 in both directions, or null outside it.
   Offset? inside(Offset point, Size view) {
+    final at = part(point, view);
+    return (Offset.zero & const Size(1, 1)).contains(at) ? at : null;
+  }
+
+  /// Like [inside], but also for points outside the picture.
+  Offset part(Offset point, Size view) {
     final from = turnBack(
       point - Offset(centre.dx * view.width, centre.dy * view.height),
     );
-    final at = Offset(
+    return Offset(
       from.dx / (size.width * view.width) + 0.5,
       from.dy / (size.height * view.height) + 0.5,
     );
-    return (Offset.zero & const Size(1, 1)).contains(at) ? at : null;
   }
 
   /// A distance on the screen as the unturned picture sees it.
@@ -100,6 +105,12 @@ class Placement {
             Radius.circular(now(ClipProp.maskRound) * box.shortestSide / 2),
           ),
         );
+      case MaskShape.free:
+        final (w, h) = clip.mask!.reach;
+        path.addPolygon([
+          for (final (x, y) in clip.mask!.points)
+            Offset(x / w * box.width, y / h * box.height),
+        ], true);
     }
     final place = Matrix4.identity()
       ..translateByDouble(centre.dx * view.width, centre.dy * view.height, 0, 1)

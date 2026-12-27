@@ -3,10 +3,13 @@ import 'dart:math';
 import 'subtitles.dart';
 import 'time.dart';
 
+/// A caption, and when each of its words starts.
+typedef SpokenCaption = ({int start, int end, String text, List<int> words});
+
 /// Joins spoken words into captions that are short enough to read at a glance.
 /// [words] are in order, with the moment each one starts. [end] is the end of
 /// the sound. Use [spaced] false for languages without spaces.
-List<Caption> captionsFromWords(
+List<SpokenCaption> captionsFromWords(
   List<(int, String)> words,
   int end, {
   int maxLetters = 36,
@@ -45,6 +48,7 @@ List<Caption> captionsFromWords(
           start: group.first.$1,
           end: min(spoken, limit),
           text: group.map((w) => w.$2).join(spaced ? ' ' : ''),
+          words: [for (final (at, _) in group) at],
         );
       }(),
   ];

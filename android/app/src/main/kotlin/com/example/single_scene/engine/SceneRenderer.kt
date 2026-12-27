@@ -17,6 +17,7 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
     private val coming = LinkedHashMap<String, Pair<Any, Future<VideoReader>>>()
     private val finder = lazy { PersonFinder() }
     private val people = HashMap<String, PersonMask>()
+    private val smooth = HashMap<String, SmoothMotion>()
     private val helper = Executors.newSingleThreadExecutor()
 
     init {
@@ -73,17 +74,14 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
                     else -> prepared(clip) ?: VideoReader(clip.path)
                 }
             }.second
-            (picture as? VideoReader)?.seekTo(
-                clip.pictureTimeUs(source),
-                backwards = clip.reversed && clip.freezeUs == null,
-            )
+            val still = (picture as? VideoReader)?.let { show(it, clip, source) } ?: picture
             if (picture is NestedPicture) picture.show(clip.nested!!, clip.pictureTimeUs(source))
             var look = look(clip, picture, source, opacity)
-            if (clip.onlyPeople) look = look.copy(people = peopleIn(clip, picture))
-            if (picture is TextPicture) look = move(picture, clip, timeUs, look)
+            if (clip.onlyPeople) look = look.copy(people = peopleIn(clip, still))
+            if (picture is TextPicture) look = picture.move(clip, timeUs, look)
             if (picture is DrawingPicture) picture.reveal(clip.drawn.at(source))
             compositor.draw(
-                picture,
+                still,
                 look.copy(
                     left = look.left + layer.shift,
                     blend = layer.blend ?: look.blend,
@@ -92,6 +90,30 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
                 ),
             )
         }
+    }
+
+    /** Finds what [reader] shows at a moment, or makes it from the frames before and after. */
+    private fun show(reader: VideoReader, clip: SceneClip, sourceUs: Long): Picture {
+        val timeUs = clip.pictureTimeUs(sourceUs)
+        val backwards = clip.reversed && clip.freezeUs == null
+        if (!clip.smooth || clip.freezeUs != null) {
+            reader.seekTo(timeUs, backwards)
+            return reader
+        }
+        reader.seekBetween(timeUs, backwards)
+        val next = reader.following ?: return reader
+        val (from, to) = reader.span
+        // Only if the video has fewer frames than are shown. A longer pause is not a movement.
+        val step = Scene.US.toDouble() * scene.frameRateDen / scene.frameRateNum * clip.speedAt(sourceUs.toDouble())
+        val part = (timeUs - from).toFloat() / (to - from)
+        if (step > (to - from) * 0.8 || to - from > 250_000 || part < 0.02f || part > 0.98f) {
+            return if (part > 0.98f) next else reader
+        }
+        val zoom = clip.scale.at(sourceUs) / minOf(
+            1 - clip.crop.left - clip.crop.right, 1 - clip.crop.top - clip.crop.bottom,
+        )
+        val longest = (maxOf(compositor.width, compositor.height) * maxOf(1.0, zoom)).toInt()
+        return smooth.getOrPut(clip.id) { SmoothMotion() }.between(reader, next, from to to, part, longest)
     }
 
     private fun peopleIn(clip: SceneClip, picture: Picture): PersonMask {
@@ -198,6 +220,9 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
         people.entries.removeAll { (id, mask) ->
             (visible.none { it.id == id && it.onlyPeople }).also { if (it) mask.close() }
         }
+        smooth.entries.removeAll { (id, motion) ->
+            (visible.none { it.id == id && it.smooth }).also { if (it) motion.close() }
+        }
         val iterator = open.entries.iterator()
         while (iterator.hasNext()) {
             val (id, value) = iterator.next()
@@ -208,51 +233,8 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
         }
     }
 
-    /** Applies how text appears and leaves. */
-    private fun move(picture: TextPicture, clip: SceneClip, timeUs: Long, look: LayerLook): LayerLook {
-        val style = clip.text!!
-        val length = minOf(MOTION_US, clip.durationUs / 2).toDouble()
-        val since = timeUs - clip.startUs
-        val until = clip.startUs + clip.durationUs - timeUs
-        var part = 1.0
-        var next = look
-        for ((motion, time) in listOf(style.motionIn to since, style.motionOut to until)) {
-            // Typing takes as long as the words need, within half of the clip.
-            val full = if (motion == "type") {
-                minOf(style.text.length * TYPE_US, clip.durationUs / 2).toDouble()
-            } else length
-            val t = (time / full).coerceIn(0.0, 1.0)
-            if (motion == "none" || t >= 1) continue
-            val eased = (1 - (1 - t) * (1 - t)).toFloat()
-            when (motion) {
-                "type" -> part = minOf(part, t)
-                "fade" -> next = next.copy(opacity = next.opacity * t.toFloat())
-                "rise" -> next = next.copy(
-                    opacity = next.opacity * eased, top = next.top + 0.04f * (1 - eased),
-                )
-                "pop" -> {
-                    // Grows a little too far, then settles.
-                    val u = (t - 1).toFloat()
-                    val size = 1 + 2.7f * u * u * u + 1.7f * u * u
-                    next = next.copy(
-                        opacity = next.opacity * minOf(1f, eased * 2),
-                        left = next.left + next.width * (1 - size) / 2,
-                        top = next.top + next.height * (1 - size) / 2,
-                        width = next.width * size,
-                        height = next.height * size,
-                    )
-                }
-                else -> error("Unknown motion $motion")
-            }
-        }
-        picture.reveal(part)
-        return next
-    }
-
     private companion object {
         const val AHEAD_US = 1_500_000L
-        const val MOTION_US = 400_000L
-        const val TYPE_US = 50_000L
     }
 
     /** Fits the cropped picture to the frame, then applies the clip's own placement. */
@@ -297,6 +279,8 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
         open.clear()
         people.values.forEach { it.close() }
         people.clear()
+        smooth.values.forEach { it.close() }
+        smooth.clear()
         if (finder.isInitialized()) finder.value.close()
         coming.values.forEach { discard(it.second) }
         coming.clear()

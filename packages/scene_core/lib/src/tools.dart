@@ -511,6 +511,7 @@ class ToolHost {
                     },
                   if (c.key != null) 'key': c.key!.toJson(),
                   if (c.onlyPeople) 'onlyPeople': true,
+                  if (c.smooth) 'smooth': true,
                   if (!c.grade.isNone || c.grade.range != null)
                     'grade': c.grade.toJson(),
                   if (c.transition case final x?)

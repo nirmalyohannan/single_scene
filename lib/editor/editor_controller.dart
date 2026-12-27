@@ -17,16 +17,18 @@ import '../grading/looks.dart';
 import '../grading/scopes.dart';
 import 'beats.dart';
 import 'placement.dart';
+import 'proxies.dart';
 import 'timeline_math.dart';
 
 /// What a touch on the preview changes.
-enum PreviewTouch { clip, mask, keyColor, rangeColor, draw }
+enum PreviewTouch { clip, mask, maskDraw, keyColor, rangeColor, draw }
 
 /// Connects one open project to the engine, the storage and the screen.
 class EditorController extends ChangeNotifier {
   EditorController(Project project, this._store, this._engine)
     : editor = Editor(project),
       _timelineId = project.timelines.first.id {
+    proxies.addListener(_onProxies);
     _subscriptions = [
       _engine.positions.listen(_onPosition),
       _engine.previewErrors.listen(_report),
@@ -36,6 +38,18 @@ class EditorController extends ChangeNotifier {
   final Editor editor;
   final ProjectStore _store;
   final MediaEngine _engine;
+
+  /// Small copies of the videos, for a smooth preview.
+  late final proxies = Proxies(_store, _engine, project.id, _report);
+  var _shownProxies = 0;
+
+  void _onProxies() {
+    // Its progress changes often, the picture only with another copy.
+    final shown = proxies.shown.length;
+    if (shown != _shownProxies) unawaited(_updatePreview());
+    _shownProxies = shown;
+    notifyListeners();
+  }
 
   /// Small finished frames of a timeline as JPEG pictures.
   Future<List<Uint8List>> stills(
@@ -336,6 +350,7 @@ class EditorController extends ChangeNotifier {
   /// Opens the preview. Call when the editor becomes visible.
   Future<void> resume() async {
     _active = true;
+    proxies.open = true;
     await _updatePreview();
   }
 
@@ -343,6 +358,7 @@ class EditorController extends ChangeNotifier {
   Future<void> suspend() async {
     if (recording) await stopVoice();
     _active = false;
+    proxies.open = false;
     _playing = false;
     _previewSize = null;
     textureId = null;
@@ -354,6 +370,7 @@ class EditorController extends ChangeNotifier {
 
   Future<void> _updatePreview() async {
     if (!_active || _disposed) return;
+    proxies.use(project.media);
     final shown = this.shown;
     final size = _sizeOf(shown);
     if (size != _previewSize) {
@@ -368,6 +385,7 @@ class EditorController extends ChangeNotifier {
       shown,
       graded: !_original,
       showRangeOf: _showRange && !_original ? _selectedClipId : null,
+      proxies: proxies.shown,
     );
     // The microphone would pick up the sound.
     if (recording) scene['audioClips'] = const <Object?>[];
@@ -478,6 +496,59 @@ class EditorController extends ChangeNotifier {
 
   // Text
 
+  /// The line of a mask that is being drawn, in parts of the frame.
+  final maskLine = ValueNotifier<List<Offset>>(const []);
+
+  void extendMaskLine(Offset at) {
+    final line = maskLine.value;
+    // Closer points would only slow the drawing down.
+    if (line.isNotEmpty && (line.last - at).distance < 0.006) return;
+    maskLine.value = [...line, at];
+  }
+
+  /// Gives [clip] a mask in the shape of the drawn line.
+  void endMaskLine(Clip clip, Placement place) {
+    final line = maskLine.value;
+    maskLine.value = const [];
+    touch.value = PreviewTouch.mask;
+    if (line.length < 8) return _report('Draw around what you want to keep');
+    final step = max(1, (line.length / 200).ceil());
+    final view = Size(timeline.width.toDouble(), timeline.height.toDouble());
+    edit('mask_set', {
+      'clipId': clip.id,
+      'shape': 'free',
+      'points': [
+        for (var i = 0; i < line.length; i += step)
+          if (place.part(
+                Offset(line[i].dx * view.width, line[i].dy * view.height),
+                view,
+              )
+              case final at)
+            [at.dx, at.dy],
+      ],
+    });
+  }
+
+  /// Gives [clip] a mask shaped like something that can be drawn.
+  void setMaskShape(Clip clip, DrawTool tool, Placement place) {
+    final drawn = Stroke(
+      tool: tool,
+      points: const [(-0.3, -0.3), (0.3, 0.3)],
+    ).lines.first;
+    // As parts of a picture that is usually not square.
+    final across = place.size.width * timeline.width;
+    final down = place.size.height * timeline.height;
+    final side = min(across, down);
+    edit('mask_set', {
+      'clipId': clip.id,
+      'shape': 'free',
+      'points': [
+        for (final (x, y) in drawn)
+          [0.5 + x * side / across, 0.5 + y * side / down],
+      ],
+    });
+  }
+
   /// Adds words at the playhead and selects them.
   void addText(String words) =>
       _addAbove('text_add', {'text': words, 'startFrame': _frame});
@@ -491,8 +562,12 @@ class EditorController extends ChangeNotifier {
 
   /// Gives every text on the timeline the style of [text], as one undo step.
   void styleAllText(TextContent text) {
-    final style = text.toJson()..remove('text');
+    final style = text.toJson()
+      ..remove('text')
+      ..remove('wordStarts');
     style['background'] ??= 'none';
+    style['highlight'] ??= 'none';
+    style['motionLength'] = text.motionLength;
     run([
       for (final track in timeline.tracks)
         if (!track.locked)
@@ -545,7 +620,10 @@ class EditorController extends ChangeNotifier {
   }
 
   /// Adds captions for everything that is said on the timeline.
-  Future<void> captionSpeech(String language) async {
+  Future<void> captionSpeech(
+    String language, {
+    bool highlightWords = false,
+  }) async {
     final spoken = timeline;
     final scene = sceneOf(project, spoken);
     if ((scene['audioClips']! as List).isEmpty) {
@@ -556,19 +634,20 @@ class EditorController extends ChangeNotifier {
       final words = await _engine.speech(scene, language);
       if (_disposed || _timelineId != spoken.id) return;
       if (words.isEmpty) return _report('No speech was found');
-      addCaptions(
-        captionsFromWords(
-          words,
-          spoken.duration,
-          spaced: !const {
-            'zh',
-            'cmn',
-            'yue',
-            'ja',
-            'th',
-          }.contains(language.split('-').first),
-        ),
+      final captions = captionsFromWords(
+        words,
+        spoken.duration,
+        spaced: !const {
+          'zh',
+          'cmn',
+          'yue',
+          'ja',
+          'th',
+        }.contains(language.split('-').first),
       );
+      addCaptions([
+        for (final c in captions) (start: c.start, end: c.end, text: c.text),
+      ], words: highlightWords ? [for (final c in captions) c.words] : null);
     } on PlatformException catch (e) {
       if (e.code != 'cancelled') {
         _report('Could not create captions: ${e.message}');
@@ -576,21 +655,30 @@ class EditorController extends ChangeNotifier {
     }
   }
 
-  /// Puts captions on a new layer, near the bottom, as one undo step.
-  void addCaptions(List<Caption> captions) {
+  /// Puts captions on a new layer, near the bottom, as one undo step. With
+  /// [words], when each of them is said, they light up one after another.
+  void addCaptions(List<Caption> captions, {List<List<int>>? words}) {
     final rate = timeline.frameRate;
     final spans = [
-      for (final c in captions)
+      for (final (i, c) in captions.indexed)
         if (rate.nearestFrame(c.end) - rate.nearestFrame(c.start) case final n
             when n > 0)
-          (rate.nearestFrame(c.start), n, c.text),
+          (
+            rate.nearestFrame(c.start),
+            n,
+            c.text,
+            [
+              for (final at in words?[i] ?? const <int>[])
+                max(0, rate.nearestFrame(at) - rate.nearestFrame(c.start)),
+            ],
+          ),
     ];
     if (spans.isEmpty) return _report('There are no captions to add');
     final group = randomId();
     final layer = _newLayer(group);
     if (layer == null) return;
     final added = run([
-      for (final (start, length, text) in spans)
+      for (final (start, length, text, said) in spans)
         CommandCall('text_add', {
           'timelineId': _timelineId,
           'trackId': layer,
@@ -598,6 +686,8 @@ class EditorController extends ChangeNotifier {
           'durationFrames': length,
           'text': text,
           'size': 0.035,
+          if (words != null) 'highlight': '#FFCC00',
+          if (said.isNotEmpty) 'wordFrames': said,
         }),
     ], group: group);
     if (added == null) {
@@ -1994,6 +2084,7 @@ class EditorController extends ChangeNotifier {
   Future<void> restoreHistory() async {
     unawaited(_loadLooks());
     unawaited(_loadToolOrder());
+    unawaited(proxies.load());
     unawaited(_recoverMedia());
     final history = await _store.loadHistory(project.id);
     if (_disposed || history == null || editor.revision != 0) return;
@@ -2003,6 +2094,7 @@ class EditorController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    proxies.dispose();
     for (final s in _subscriptions) {
       unawaited(s.cancel());
     }

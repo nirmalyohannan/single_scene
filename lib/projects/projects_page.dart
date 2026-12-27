@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../ai/ai_session.dart';
+import '../data/backup.dart';
 import '../data/project_store.dart';
 import '../editor/editor_page.dart';
 import '../engine/media_engine.dart';
@@ -30,11 +32,13 @@ class ProjectsPage extends StatefulWidget {
 
 class _ProjectsPageState extends State<ProjectsPage> {
   List<ProjectSummary>? _projects;
+  late final _backups = BackupStore(widget.store);
 
   @override
   void initState() {
     super.initState();
     unawaited(_refresh());
+    unawaited(_backups.clear().onError<FileSystemException>((_, _) {}));
   }
 
   Future<void> _refresh() async {
@@ -94,6 +98,67 @@ class _ProjectsPageState extends State<ProjectsPage> {
         SnackBar(
           content: Text('Could not copy: ${e.osError?.message ?? e.message}'),
         ),
+      );
+    }
+    await _refresh();
+  }
+
+  void _say(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// Shows how far [work] is, with a way to stop it. Returns null if it did not
+  /// succeed.
+  Future<T?> _withProgress<T>(String title, Future<T> Function() work) async {
+    var open = true;
+    final closed = showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _ProgressDialog(title: title, engine: widget.engine),
+    ).then((_) => open = false);
+    try {
+      return await work();
+    } on PlatformException catch (e) {
+      if (e.code != 'cancelled') _say(e.message ?? 'It did not work');
+    } on FormatException catch (e) {
+      _say(e.message);
+    } on FileSystemException catch (e) {
+      _say('It did not work: ${e.osError?.message ?? e.message}');
+    } finally {
+      if (open && mounted) Navigator.of(context, rootNavigator: true).pop();
+      await closed;
+    }
+    return null;
+  }
+
+  Future<void> _backUp(List<ProjectSummary> items) async {
+    if (items.any(_busy)) return;
+    final saved = await _withProgress(
+      'Backing up',
+      () => widget.engine.writeBackup(
+        _backups.fileName(items, DateTime.now()),
+        info: _backups.info(items),
+        folders: _backups.folders(items),
+        // Saved looks belong to all projects.
+        extra: [if (items.length > 1) widget.store.looksFile.path],
+      ),
+    );
+    if (saved == true) _say('Backup saved');
+  }
+
+  Future<void> _restore() async {
+    final names = await _withProgress('Restoring', () async {
+      await _backups.clear();
+      return await widget.engine.readBackup(_backups.unpacked.path)
+          ? await _backups.takeIn()
+          : const <String>[];
+    });
+    if (names != null && names.isNotEmpty) {
+      _say(
+        names.length == 1
+            ? '${names.single} is back'
+            : '${names.length} projects are back',
       );
     }
     await _refresh();
@@ -173,6 +238,10 @@ class _ProjectsPageState extends State<ProjectsPage> {
                   child: const Text('Duplicate'),
                 ),
                 PopupMenuItem(
+                  value: () => _backUp([item]),
+                  child: const Text('Back up'),
+                ),
+                PopupMenuItem(
                   value: () => _delete(item),
                   child: const Text('Delete'),
                 ),
@@ -188,7 +257,27 @@ class _ProjectsPageState extends State<ProjectsPage> {
   Widget build(BuildContext context) {
     final projects = _projects;
     return Scaffold(
-      appBar: AppBar(title: const Wordmark()),
+      appBar: AppBar(
+        title: const Wordmark(),
+        actions: [
+          PopupMenuButton<VoidCallback>(
+            tooltip: 'Backups',
+            icon: const Icon(SceneIcons.more),
+            onSelected: (action) => action(),
+            itemBuilder: (_) => [
+              if (projects != null && projects.isNotEmpty)
+                PopupMenuItem(
+                  value: () => _backUp(projects),
+                  child: const Text('Back up all projects'),
+                ),
+              PopupMenuItem(
+                value: _restore,
+                child: const Text('Restore a backup'),
+              ),
+            ],
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _create,
         icon: const Icon(SceneIcons.add),
@@ -204,4 +293,25 @@ class _ProjectsPageState extends State<ProjectsPage> {
             ),
     );
   }
+}
+
+class _ProgressDialog extends StatelessWidget {
+  const _ProgressDialog({required this.title, required this.engine});
+  final String title;
+  final MediaEngine engine;
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    child: AlertDialog(
+      title: Text(title),
+      content: StreamBuilder(
+        stream: engine.exportProgress,
+        builder: (_, part) => LinearProgressIndicator(value: part.data),
+      ),
+      actions: [
+        TextButton(onPressed: engine.cancelExport, child: const Text('Cancel')),
+      ],
+    ),
+  );
 }

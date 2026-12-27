@@ -56,3 +56,15 @@ bars bars_olog bt709 493 685 64 64
 [ -f uhd.mp4 ] || ffmpeg -v error -f lavfi -i "testsrc2=s=3840x2160:r=60:d=4" -f lavfi -i "sine=440:r=48000:d=4" \
   -vf "noise=alls=8:allf=t,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv" -c:v hevc_videotoolbox -profile:v main10 -b:v 60M -tag:v hvc1 \
   -color_primaries bt2020 -color_trc arib-std-b67 -colorspace bt2020nc -color_range tv -c:a aac uhd.mp4
+# A ground that moves to the left and a patch that moves to the right, at 60 frames per second,
+# and the same with every other frame left out: to measure smooth slow motion.
+[ -f glide.mp4 ] || {
+  ffmpeg -v error -y -f lavfi -i "nullsrc=s=960x360:r=1:d=1,format=gray,geq=lum='random(1)*255',gblur=sigma=4,normalize" -frames:v 1 ground.png
+  ffmpeg -v error -y -f lavfi -i "nullsrc=s=160x120:r=1:d=1,format=gray,geq=lum='random(7)*255',gblur=sigma=3,normalize" -frames:v 1 patch.png
+  for step in 1 2; do
+    ffmpeg -v error -loop 1 -r 60 -i ground.png -loop 1 -r 60 -i patch.png -filter_complex \
+      "[0]format=yuv420p,crop=640:360:x='4*n':y=0:exact=1[g];[1]format=yuv420p,eq=brightness=0.15[p];[g][p]overlay=x='100+6*n':y=120,select='not(mod(n,$step))',setpts=N/(60/$step)/TB" \
+      -t 1 -r $((60 / step)) -c:v libx264 -crf 8 -pix_fmt yuv420p "glide$([ $step = 1 ] && echo _all).mp4"
+  done
+  rm ground.png patch.png
+}

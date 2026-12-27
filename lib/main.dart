@@ -30,6 +30,11 @@ Future<void> main() async {
       'Phosphor Icons',
     ], await rootBundle.loadString('assets/icons/LICENSE.txt'));
   });
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks([
+      'Fonts for text',
+    ], await rootBundle.loadString('assets/fonts/LICENSE.txt'));
+  });
   // Left over if the app was ended during a search.
   unawaited(
     YouTube(

@@ -13,7 +13,7 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 
-/** Keeps the app running, and the processor awake, during an export. */
+/** Keeps the app running, and the processor awake, during an export or a backup. */
 class ExportService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -64,14 +64,16 @@ class ExportService : Service() {
         private const val LIMIT_MS = 6 * 60 * 60 * 1000L
 
         private var onCancel: (() -> Unit)? = null
+        private var title = ""
         private var lastShown = 0L
 
         private fun manager(context: Context) =
             context.getSystemService(NotificationManager::class.java)
 
         /** Call on the main thread while the app is visible. */
-        fun start(context: Context, cancel: () -> Unit) {
+        fun start(context: Context, title: String = "Exporting video", cancel: () -> Unit) {
             onCancel = cancel
+            this.title = title
             context.startService(Intent(context, ExportService::class.java))
         }
 
@@ -99,7 +101,7 @@ class ExportService : Service() {
             )
             return Notification.Builder(context, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_upload)
-                .setContentTitle("Exporting video")
+                .setContentTitle(title)
                 .setContentText("$percent%")
                 .setProgress(100, percent, false)
                 .setOngoing(true)

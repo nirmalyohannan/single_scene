@@ -16,6 +16,7 @@ class SpeechSheet extends StatefulWidget {
 class _SpeechSheetState extends State<SpeechSheet> {
   late String _language;
   var _running = false;
+  var _highlight = false;
 
   @override
   void initState() {
@@ -38,7 +39,10 @@ class _SpeechSheetState extends State<SpeechSheet> {
 
   Future<void> _start() async {
     setState(() => _running = true);
-    await widget.controller.captionSpeech(_language);
+    await widget.controller.captionSpeech(
+      _language,
+      highlightWords: _highlight,
+    );
     _running = false;
     if (mounted) Navigator.pop(context);
   }
@@ -66,6 +70,12 @@ class _SpeechSheetState extends State<SpeechSheet> {
                 DropdownMenuItem(value: language, child: Text(language)),
             ],
             onChanged: _running ? null : (v) => setState(() => _language = v!),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Light up each word as it is said'),
+            value: _highlight,
+            onChanged: _running ? null : (v) => setState(() => _highlight = v),
           ),
           const SizedBox(height: 16),
           if (_running) ...[

@@ -9,6 +9,7 @@ import '../widgets/choice_row.dart';
 import '../widgets/scene_icons.dart';
 import 'editor_controller.dart';
 import 'placement.dart';
+import 'proxies.dart';
 
 /// The picture, with the selected clip movable by touch.
 class PreviewView extends StatefulWidget {
@@ -62,7 +63,8 @@ class _PreviewViewState extends State<PreviewView> {
   }
 
   bool _movesMask(Clip clip) =>
-      _c.touch.value == PreviewTouch.mask && clip.mask != null;
+      _c.touch.value == PreviewTouch.mask && clip.mask != null ||
+      _c.touch.value == PreviewTouch.maskDraw;
 
   Placement? _placement(Clip clip) {
     final ownSize = switch (clip) {
@@ -116,6 +118,7 @@ class _PreviewViewState extends State<PreviewView> {
     final clip = _target;
     if (clip == null) return;
     final moved = d.localFocalPoint - _fromPoint;
+    if (_c.touch.value == PreviewTouch.maskDraw) return;
     if (_movesMask(clip)) return _updateMask(clip, d, moved, view, group);
     final degrees = _from[ClipProp.rotation]! + d.rotation * 180 / pi;
     final quarter = (degrees / 90).round() * 90.0;
@@ -158,6 +161,41 @@ class _PreviewViewState extends State<PreviewView> {
       },
     }, group: group);
   }
+
+  /// Follows the finger around what a mask should keep.
+  Widget _maskPad(Clip clip, Placement placed, Size view) => Listener(
+    behavior: HitTestBehavior.opaque,
+    onPointerDown: (d) {
+      if (_finger != null) return;
+      _finger = d.pointer;
+      _c.extendMaskLine(_part(d.localPosition, view));
+    },
+    onPointerMove: (d) {
+      if (d.pointer != _finger) return;
+      _c.extendMaskLine(_part(d.localPosition, view));
+    },
+    onPointerUp: (d) {
+      if (d.pointer != _finger) return;
+      _finger = null;
+      _c.endMaskLine(clip, placed);
+    },
+    onPointerCancel: (d) {
+      if (d.pointer != _finger) return;
+      _finger = null;
+      _c.maskLine.value = const [];
+    },
+    child: ValueListenableBuilder(
+      valueListenable: _c.maskLine,
+      builder: (_, line, _) => CustomPaint(
+        painter: _Outline(
+          Path()..addPolygon([
+            for (final p in line) Offset(p.dx * view.width, p.dy * view.height),
+          ], false),
+        ),
+        size: Size.infinite,
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -262,6 +300,9 @@ class _PreviewViewState extends State<PreviewView> {
                             }
                             final placed = _placement(clip);
                             if (placed == null) return const SizedBox.shrink();
+                            if (_c.touch.value == PreviewTouch.maskDraw) {
+                              return _maskPad(clip, placed, box.biggest);
+                            }
                             return CustomPaint(
                               painter: _Outline(
                                 _movesMask(clip)
@@ -277,6 +318,21 @@ class _PreviewViewState extends State<PreviewView> {
                               ),
                             );
                           },
+                        ),
+                        Align(
+                          alignment: Alignment.topRight,
+                          child: ValueListenableBuilder(
+                            valueListenable: _c.position,
+                            builder: (_, at, _) => _ProxyLabel(
+                              proxies: _c.proxies,
+                              shown: showsProxy(
+                                _c.project,
+                                timeline,
+                                at,
+                                _c.proxies.shown,
+                              ),
+                            ),
+                          ),
                         ),
                         if (!widget.large && _c.sketch.value == null)
                           Align(
@@ -394,4 +450,36 @@ class _Guides extends CustomPainter {
 
   @override
   bool shouldRepaint(_Guides old) => false;
+}
+
+/// Says that the picture is a small copy, or that copies are being made.
+class _ProxyLabel extends StatelessWidget {
+  const _ProxyLabel({required this.proxies, required this.shown});
+  final Proxies proxies;
+  final bool shown;
+
+  @override
+  Widget build(BuildContext context) {
+    final words = [
+      if (shown) 'Proxy',
+      if (proxies.making)
+        'Making ${proxies.left > 1 ? '${proxies.left} copies' : 'a copy'} '
+            '${(proxies.part * 100).round()}%',
+    ];
+    if (words.isEmpty) return const SizedBox.shrink();
+    return IgnorePointer(
+      child: Container(
+        margin: const EdgeInsets.all(8),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          words.join(' · '),
+          style: const TextStyle(color: Colors.white, fontSize: 11),
+        ),
+      ),
+    );
+  }
 }

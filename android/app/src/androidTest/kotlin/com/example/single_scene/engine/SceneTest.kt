@@ -38,6 +38,10 @@ class SceneTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val files = instrumentation.targetContext.filesDir
 
+    init {
+        TextLayout.assets = instrumentation.targetContext.assets
+    }
+
     private fun clip(name: String): String {
         val file = File(files, name)
         instrumentation.context.assets.open(name).use { input ->
@@ -822,6 +826,24 @@ class SceneTest {
     }
 
     @Test
+    fun keepsOnlyTheMainPeople() {
+        val likely = FloatArray(32 * 32)
+        fun box(x: Int, y: Int, w: Int, h: Int, value: Float) {
+            for (j in y until y + h) for (i in x until x + w) likely[j * 32 + i] = value
+        }
+        box(1, 1, 12, 20, 0.3f)
+        box(2, 2, 10, 18, 0.9f)
+        box(20, 2, 8, 10, 0.8f)
+        box(20, 24, 3, 3, 0.8f)
+        MainPeople.keep(likely, 32)
+        fun at(x: Int, y: Int) = likely[y * 32 + x]
+        assertEquals("soft edge", 0.3f, at(1, 1))
+        assertEquals("largest", 0.9f, at(5, 5))
+        assertEquals("a second one", 0.8f, at(22, 5))
+        assertEquals("far behind", 0f, at(21, 25))
+    }
+
+    @Test
     fun gradesOnlyAColourRange() {
         val invert = FloatArray(768) { 1 - (it / 3) / 255f }
         fun range(vararg v: Float) = Grade(curves = invert, range = v)
@@ -898,6 +920,21 @@ class SceneTest {
             "with the clip", masked("line") { copy(rotation = Animated(90.0)) },
             // A quarter turn clockwise takes the top to the right.
             listOf(180 to 120), listOf(140 to 120),
+        )
+        // A drawn triangle: its right angle is at the lower left.
+        val drawn = plain.copy(
+            mask = MaskShape("free", points = listOf(-0.25f, -0.25f, -0.25f, 0.25f, 0.25f, 0.25f)),
+            maskWidth = Animated(0.5), maskHeight = Animated(0.5),
+        )
+        check("drawn", drawn, listOf(106 to 174, 104 to 80, 150 to 150), listOf(96 to 120, 170 to 100, 210 to 70, 120 to 186))
+        check(
+            "drawn, larger and turned",
+            drawn.copy(maskWidth = Animated(1.0), maskHeight = Animated(1.0), maskRotation = Animated(180.0)),
+            listOf(260 to 10, 200 to 60), listOf(60 to 200, 100 to 140),
+        )
+        check(
+            "drawn, outside", drawn.copy(mask = drawn.mask!!.copy(inverted = true)),
+            listOf(96 to 120, 170 to 100, 50 to 10, 270 to 230), listOf(106 to 174, 150 to 150),
         )
         rendered(scene(listOf(masked("line") { copy(maskFeather = Animated(0.5)) }))) { pixel ->
             val levels = listOf(65, 90, 119, 150, 175).map { Color.green(pixel(160, it)) }
@@ -1185,5 +1222,70 @@ class SceneTest {
         assertEquals(small / 2, lit(320, 240, style.copy(motionIn = "fade"), 200_000), small * 0.05)
         assertEquals(small, lit(320, 240, style.copy(motionIn = "pop", motionOut = "rise")), small * 0.001)
         assertTrue("box", lit(320, 240, style.copy(background = "#FFFFFF")) > small * 2)
+        assertTrue("sliding in", lit(320, 240, style.copy(motionIn = "slide"), 60_000) < small * 0.6)
+        // Halfway, all of it is there, only higher up.
+        assertTrue("bouncing in", lit(320, 240, style.copy(motionIn = "bounce"), 20_000) < small * 0.6)
+        for (motion in listOf("zoom", "blur", "words", "wordsPop", "letters")) {
+            for (way in listOf(style.copy(motionIn = motion), style.copy(motionOut = motion))) {
+                val moved = if (way.motionIn == motion) 200_000L else 1_800_000L
+                assertEquals("$motion over", small, lit(320, 240, way), small * 0.001)
+                val half = lit(320, 240, way, moved)
+                assertTrue("$motion halfway: $half of $small", half > small * 0.1 && abs(half - small) > small * 0.005)
+                assertEquals("$motion outside", 0.0, lit(320, 240, way, if (moved < 1_000_000) 0 else 1_999_999), small * 0.03)
+            }
+        }
+    }
+
+    @Test
+    fun lightsUpTheSpokenWord() {
+        val style = TextStyle("aaa bbb", size = 0.2f, shadow = false, highlight = "#FF0000")
+        /** Where red letters are, from 0 to 1 across the frame, or -1. */
+        fun red(style: TextStyle, timeUs: Long) = rendered(
+            Scene(320, 240, 30, 1, listOf(listOf(SceneClip("", 0, 2_000_000, id = "t", text = style))), emptyList()),
+            timeUs,
+        ) { pixel ->
+            val found = (0 until 320).filter { x ->
+                (0 until 240 step 2).any { y -> pixel(x, y).let { Color.red(it) > 200 && Color.green(it) < 60 } }
+            }
+            if (found.isEmpty()) -1.0 else found.average() / 320
+        }
+        assertTrue("first", red(style, 200_000) in 0.1..0.45)
+        assertTrue("second", red(style, 1_500_000) in 0.55..0.9)
+        val timed = style.copy(wordStartsUs = listOf(500_000, 600_000))
+        assertEquals("nobody speaks yet", -1.0, red(timed, 100_000), 0.0)
+        assertTrue("early second", red(timed, 700_000) in 0.55..0.9)
+        // Arabic starts on the right.
+        val arabic = style.copy(text = "\u0645\u0631\u062D\u0628\u0627 \u0633\u0644\u0627\u0645")
+        assertTrue("right first", red(arabic, 200_000) in 0.5..0.95)
+        assertTrue("then left", red(arabic, 1_800_000) in 0.05..0.5)
+    }
+
+    @Test
+    fun knowsWordsAndLettersOfManyScripts() {
+        fun words(text: String) = TextLayout.wordsOf(text).map { text.substring(it) }
+        assertEquals(listOf("Hello,", "world!"), words(" Hello,\nworld! "))
+        assertTrue(words("\u0E2A\u0E27\u0E31\u0E2A\u0E14\u0E35\u0E0A\u0E32\u0E27\u0E42\u0E25\u0E01").size > 1)
+        // Malayalam: signs belong to the letter they change.
+        val letters = TextLayout.lettersOf("\u0D28\u0D3F a")
+        assertEquals(2, letters.size)
+        assertEquals(0..1, letters[0])
+    }
+
+    @Test
+    fun hasFontsForManyScripts() {
+        val samples = mapOf(
+            "Anton" to "A", "Montserrat" to "A", "Baloo2" to "\u0915", "Manjari" to "\u0D15",
+            "Catamaran" to "\u0B95", "BalooTammudu2" to "\u0C15", "BalooTamma2" to "\u0C95",
+            "BalooDa2" to "\u0995", "BalooBhai2" to "\u0A95", "BalooPaaji2" to "\u0A15", "Cairo" to "\u0633\u0644\u0627\u0645 ",
+        )
+        for ((file, letter) in samples) {
+            val path = "asset:flutter_assets/assets/fonts/$file.ttf"
+            // Letters that only the phone has would be as wide as in its own font.
+            val own = TextLayout(TextStyle(letter.repeat(9), fontPath = path, bold = false), 1f).width
+            val phone = TextLayout(TextStyle(letter.repeat(9), bold = false), 1f).width
+            assertTrue("$file: $own, $phone", abs(own - phone) > 1)
+        }
+        val bold = TextStyle("Heavy", fontPath = "asset:flutter_assets/assets/fonts/Montserrat.ttf", fontWeighted = true)
+        assertTrue(TextLayout(bold, 2f).width > TextLayout(bold.copy(bold = false), 2f).width + 5)
     }
 }

@@ -2,6 +2,7 @@ package com.example.single_scene
 
 import android.annotation.SuppressLint
 import android.content.Context
+import com.example.single_scene.engine.TextLayout
 import io.flutter.embedding.engine.FlutterEngine
 
 /**
@@ -20,8 +21,10 @@ object AppEngine {
 
     fun get(context: Context): FlutterEngine = engine?.also { wasRunning = true } ?: run {
         val app = context.applicationContext
+        TextLayout.assets = app.assets
         FlutterEngine(app).also {
             EngineChannel(app, it.dartExecutor.binaryMessenger, it.renderer)
+            SecretChannel(app, it.dartExecutor.binaryMessenger)
             YouTubeChannel(app, it.dartExecutor.binaryMessenger)
             background = BackgroundChannel(app, it.dartExecutor.binaryMessenger)
             engine = it

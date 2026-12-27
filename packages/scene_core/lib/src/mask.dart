@@ -8,21 +8,71 @@ enum MaskShape {
   band,
   circle,
   rectangle,
+
+  /// Inside a line that somebody drew.
+  free,
 }
 
 /// Shows only a part of a clip. Its place, size, turn, corners and soft edge
 /// are clip properties, so they can move.
 class Mask {
-  const Mask(this.shape, {this.inverted = false});
+  const Mask(this.shape, {this.inverted = false, this.points = const []});
   final MaskShape shape;
+
+  /// The corners of a [MaskShape.free]. The unit is the shorter side of the
+  /// clip's picture, and 0 is the middle of the shape. The shape is stretched
+  /// to the width and height of the mask.
+  final List<(double, double)> points;
+  static const maxPoints = 400;
+
+  /// Width and height of [points].
+  (double, double) get reach {
+    var (x, y) = (0.0, 0.0);
+    for (final (px, py) in points) {
+      x = max(x, px.abs() * 2);
+      y = max(y, py.abs() * 2);
+    }
+    return (x, y);
+  }
+
+  /// The first rule that is broken, or null.
+  String? get problem {
+    if (shape != MaskShape.free) {
+      return points.isEmpty ? null : 'only a drawn mask has points';
+    }
+    if (points.length < 3 || points.length > maxPoints) {
+      return 'a drawn mask needs 3 to $maxPoints points';
+    }
+    final (x, y) = reach;
+    if (!(x >= 0.01 && y >= 0.01 && x < 100 && y < 100)) {
+      return 'the drawn mask is too small';
+    }
+    return null;
+  }
 
   /// Shows what is outside the shape instead.
   final bool inverted;
 
-  List<Object> toJson() => [shape.name, inverted];
+  List<Object> toJson() => [
+    shape.name,
+    inverted,
+    if (points.isNotEmpty)
+      [
+        for (final (x, y) in points) ...[x, y],
+      ],
+  ];
 
-  factory Mask.fromJson(List<Object?> j) =>
-      Mask(MaskShape.values.byName(j[0]! as String), inverted: j[1]! as bool);
+  factory Mask.fromJson(List<Object?> j) {
+    final flat = j.length > 2 ? (j[2]! as List).cast<num>() : const <num>[];
+    return Mask(
+      MaskShape.values.byName(j[0]! as String),
+      inverted: j[1]! as bool,
+      points: [
+        for (var i = 0; i + 1 < flat.length; i += 2)
+          (flat[i].toDouble(), flat[i + 1].toDouble()),
+      ],
+    );
+  }
 }
 
 /// Makes one colour of a clip see-through, such as a green screen.

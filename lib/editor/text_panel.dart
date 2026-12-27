@@ -6,6 +6,7 @@ import '../widgets/name_dialog.dart';
 import '../widgets/scene_icons.dart';
 import '../widgets/setting_slider.dart';
 import 'editor_controller.dart';
+import 'font_sheet.dart';
 
 /// Words and style of the selected text, shown below the preview.
 class TextPanel extends StatefulWidget {
@@ -32,6 +33,24 @@ class _TextPanelState extends State<TextPanel> {
     if (words != null) {
       _c.edit('text_set', {'clipId': clip.id, 'text': words});
     }
+  }
+
+  void _setMotion(Clip clip, TextContent text, String key, TextMotion motion) {
+    bool slow(TextMotion m) =>
+        m == TextMotion.words ||
+        m == TextMotion.wordsPop ||
+        m == TextMotion.letters;
+    final other = key == 'motionIn' ? text.motionOut : text.motionIn;
+    _c.edit('text_set', {
+      'clipId': clip.id,
+      key: motion.name,
+      // One by one needs more time than all at once. A length that was chosen
+      // stays.
+      if (slow(motion) && text.motionLength == TextContent.defaultMotionLength)
+        'motionLength': 1.0
+      else if (!slow(motion) && !slow(other) && text.motionLength == 1)
+        'motionLength': TextContent.defaultMotionLength,
+    });
   }
 
   @override
@@ -73,35 +92,19 @@ class _TextPanelState extends State<TextPanel> {
             trailing: const Icon(SceneIcons.edit),
             onTap: () => _editWords(clip),
           ),
-          ChoiceRow([
-            for (final font in TextFont.values)
-              ChoiceChip(
-                showCheckmark: false,
-                label: Text(switch (font) {
-                  TextFont.sans => 'Sans',
-                  TextFont.condensed => 'Narrow',
-                  TextFont.heavy => 'Heavy',
-                  TextFont.serif => 'Serif',
-                  TextFont.mono => 'Mono',
-                  TextFont.casual => 'Casual',
-                  TextFont.script => 'Script',
-                }, style: TextStyle(fontFamily: font.family)),
-                selected: text.fontId == null && text.font == font,
-                onSelected: (_) => set('font', font.name),
-              ),
-            for (final font in _c.project.fonts)
-              ChoiceChip(
-                showCheckmark: false,
-                label: Text(font.name),
-                selected: text.fontId == font.id,
-                onSelected: (_) => set('fontId', font.id),
-              ),
-            ActionChip(
-              avatar: const Icon(SceneIcons.add, size: 18),
-              label: const Text('Add font'),
-              onPressed: _c.importFont,
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Font'),
+            subtitle: Text(fontName(text, _c.project)),
+            trailing: const Icon(SceneIcons.editText),
+            onTap: () => showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              // The words stay in view above it.
+              barrierColor: Colors.transparent,
+              builder: (_) => FontSheet(controller: _c),
             ),
-          ]),
+          ),
           slider('Size', 'size', text.size, TextContent.minSize, 0.25),
           ChoiceRow([
             FilterChip(
@@ -160,11 +163,35 @@ class _TextPanelState extends State<TextPanel> {
                     TextMotion.rise => 'Rise',
                     TextMotion.pop => 'Pop',
                     TextMotion.type => 'Type',
+                    TextMotion.slide => 'Slide',
+                    TextMotion.zoom => 'Zoom',
+                    TextMotion.blur => 'Blur',
+                    TextMotion.bounce => 'Bounce',
+                    TextMotion.words => 'Word by word',
+                    TextMotion.wordsPop => 'Words pop',
+                    TextMotion.letters => 'Letter by letter',
                   }),
                   selected: value == motion,
-                  onSelected: (_) => set(key, motion.name),
+                  onSelected: (_) => _setMotion(clip, text, key, motion),
                 ),
             ]),
+          if (text.motionIn != TextMotion.none ||
+              text.motionOut != TextMotion.none)
+            SettingSlider(
+              label: 'Takes',
+              value: text.motionLength.clamp(0.1, 3),
+              min: TextContent.minMotionLength,
+              max: 3,
+              format: (v) => '${v.toStringAsFixed(1)} s',
+              onStart: () => _group = randomId(),
+              onChanged: (v) => set('motionLength', v, group: _group),
+            ),
+          _swatches(
+            'Spoken word',
+            text.highlight,
+            (v) => set('highlight', v),
+            none: () => set('highlight', 'none'),
+          ),
           Align(
             alignment: Alignment.centerLeft,
             child: ActionChip(

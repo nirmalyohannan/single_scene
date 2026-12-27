@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
 import com.example.single_scene.engine.Compositor
@@ -27,6 +28,7 @@ import com.example.single_scene.engine.Onsets
 import com.example.single_scene.engine.OriginalCopy
 import com.example.single_scene.engine.PdfPages
 import com.example.single_scene.engine.PreviewPlayer
+import com.example.single_scene.engine.Proxy
 import com.example.single_scene.engine.Scene
 import com.example.single_scene.engine.SceneClip
 import com.example.single_scene.engine.SceneRenderer
@@ -64,6 +66,9 @@ class EngineChannel(
     private var producer: TextureRegistry.SurfaceProducer? = null
     private var preview: PreviewPlayer? = null
 
+    private val proxies = Executors.newSingleThreadExecutor { Thread(it, "Proxies").apply { priority = Thread.MIN_PRIORITY } }
+
+    @Volatile private var proxyCancelled = false
     @Volatile private var exportCancelled = false
     @Volatile private var exportsFollow = false
 
@@ -256,6 +261,63 @@ class EngineChannel(
                     result.error("camera", "This device has no camera app", null)
                 }
             }
+            "writeBackup" -> MainActivity.createFile(call.argument<String>("name")!!, "application/zip") { uri ->
+                if (uri == null) result.success(false) else {
+                    keepRunning("Backing up", result) { onProgress ->
+                        try {
+                            checkNotNull(context.contentResolver.openOutputStream(uri, "w")) { "It cannot be written" }.use {
+                                Backup.write(
+                                    it, call.argument<String>("info")!!,
+                                    call.argument<List<String>>("folders")!!.map(::File),
+                                    call.argument<List<String>>("extra")!!.map(::File), onProgress,
+                                )
+                            }
+                        } catch (e: Exception) {
+                            // Half a backup would only be mistaken for one.
+                            runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                            throw e
+                        }
+                        true
+                    }
+                }
+            }
+            "readBackup" -> MainActivity.pickFiles(
+                listOf("application/zip", "application/octet-stream", "application/x-zip-compressed"), several = false,
+            ) { chosen ->
+                val uri = chosen.firstOrNull()
+                if (uri == null) result.success(false) else {
+                    keepRunning("Restoring", result) { onProgress ->
+                        val size = runCatching {
+                            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+                        }.getOrNull() ?: 0
+                        checkNotNull(context.contentResolver.openInputStream(uri)) { "It cannot be opened" }.use {
+                            Backup.read(it, size, File(call.argument<String>("target")!!), onProgress)
+                        }
+                        true
+                    }
+                }
+            }
+            "makeProxy" -> {
+                proxyCancelled = false
+                background(proxies, result) {
+                    var shown = -1
+                    Proxy.make(call.argument<String>("path")!!, call.argument<String>("target")!!) { progress ->
+                        // Playing comes first.
+                        while (preview?.isPlaying == true && !proxyCancelled) Thread.sleep(30)
+                        val percent = (progress * 100).toInt()
+                        if (percent != shown) {
+                            shown = percent
+                            send("proxyProgress", progress.toDouble())
+                        }
+                        !proxyCancelled
+                    }
+                    null
+                }
+            }
+            "cancelProxy" -> {
+                proxyCancelled = true
+                result.success(null)
+            }
             "cancelExport" -> {
                 exportCancelled = true
                 result.success(null)
@@ -345,6 +407,25 @@ class EngineChannel(
                 saveToGallery(file, name).also { exportsFollow = more }
             } finally {
                 file.delete()
+            }
+        }
+    }
+
+    /** Runs [work] in the background, also while another app is in front. */
+    private fun keepRunning(title: String, result: MethodChannel.Result, work: ((Float) -> Boolean) -> Any?) {
+        exportCancelled = false
+        MainActivity.askToShowNotifications()
+        ExportService.start(context, title) { exportCancelled = true }
+        background(exports, result, onDone = { ExportService.stop(context) }) {
+            var shown = -1
+            work { progress ->
+                val percent = (progress * 100).toInt()
+                if (percent != shown) {
+                    shown = percent
+                    send("exportProgress", progress.toDouble())
+                    main.post { ExportService.progress(context, percent) }
+                }
+                !exportCancelled
             }
         }
     }

@@ -6,14 +6,20 @@ import 'package:scene_core/scene_core.dart';
 import '../widgets/choice_row.dart';
 import '../widgets/scene_icons.dart';
 import '../widgets/setting_slider.dart';
+import 'draw_panel.dart' show toolName;
 import 'editor_controller.dart';
+import 'placement.dart';
 import 'speed_sheet.dart';
 import 'timeline_math.dart';
 
 /// Every setting of the selected clip, shown below the preview.
 class ClipPanel extends StatefulWidget {
-  const ClipPanel({super.key, required this.controller});
+  const ClipPanel({super.key, required this.controller, this.tab = ''});
   final EditorController controller;
+
+  /// What to show first.
+  final String tab;
+  static const maskTab = 'Mask';
 
   @override
   State<ClipPanel> createState() => _ClipPanelState();
@@ -24,11 +30,20 @@ class _ClipPanelState extends State<ClipPanel> {
   var _group = randomId();
 
   /// The first one that the clip has, until one is chosen.
-  var _tab = '';
+  late var _tab = widget.tab;
+
+  @override
+  void initState() {
+    super.initState();
+    // The preview cannot rebuild while this is being built.
+    scheduleMicrotask(() {
+      if (mounted) _show(_tab);
+    });
+  }
 
   EditorController get _c => widget.controller;
 
-  static const _maskTab = 'Mask';
+  static const _maskTab = ClipPanel.maskTab;
   static const _keyTab = 'Green screen';
 
   void _show(String tab) {
@@ -116,15 +131,6 @@ class _ClipPanelState extends State<ClipPanel> {
                       onPressed: () => _c.fit(cover: true),
                     ),
                   ],
-                  if (!clip.isBuiltIn)
-                    FilterChip(
-                      label: const Text('Only people'),
-                      selected: clip.onlyPeople,
-                      onSelected: (v) => _c.edit('clip_only_people', {
-                        'clipId': clip.id,
-                        'on': v,
-                      }),
-                    ),
                   FilterChip(
                     label: const Text('Mirror'),
                     selected: clip.flipX,
@@ -216,6 +222,12 @@ class _ClipPanelState extends State<ClipPanel> {
                     label: const Text('Keep pitch'),
                     selected: !clip.pitchFollowsSpeed,
                     onSelected: (v) => _set(clip, {'pitchFollowsSpeed': !v}),
+                  ),
+                if (picture && media.kind == MediaKind.video)
+                  FilterChip(
+                    label: const Text('Smooth slow motion'),
+                    selected: clip.smooth,
+                    onSelected: (v) => _set(clip, {'smooth': v}),
                   ),
                 if (media.kind.isFile)
                   FilterChip(
@@ -421,6 +433,13 @@ class _ClipPanelState extends State<ClipPanel> {
     ];
   }
 
+  Placement _place(Clip clip) => Placement.of(
+    clip,
+    _c.project.mediaById(clip.mediaId),
+    _c.timeline,
+    _c.position.value.clamp(clip.start, clip.end),
+  );
+
   List<Widget> _mask(Clip clip) {
     final mask = clip.mask;
     void set(String shape, {bool? inverted}) => _c.edit('mask_set', {
@@ -439,7 +458,10 @@ class _ClipPanelState extends State<ClipPanel> {
       Wrap(
         spacing: 8,
         children: [
-          for (final shape in [null, ...MaskShape.values])
+          for (final shape in [
+            null,
+            ...MaskShape.values.where((s) => s != MaskShape.free),
+          ])
             ChoiceChip(
               label: Text(switch (shape) {
                 null => 'None',
@@ -447,10 +469,32 @@ class _ClipPanelState extends State<ClipPanel> {
                 MaskShape.band => 'Band',
                 MaskShape.circle => 'Circle',
                 MaskShape.rectangle => 'Rectangle',
+                MaskShape.free => 'Drawn',
               }),
               selected: mask?.shape == shape,
               onSelected: (_) => set(shape?.name ?? 'none'),
             ),
+          // Words and drawings can have any size, so they have no picture to
+          // draw on.
+          if (clip.text == null && clip.drawing == null) ...[
+            for (final tool in const [DrawTool.heart, DrawTool.star])
+              ActionChip(
+                label: Text(toolName(tool)),
+                onPressed: () => _c.setMaskShape(clip, tool, _place(clip)),
+              ),
+            ValueListenableBuilder(
+              valueListenable: _c.touch,
+              builder: (_, touch, _) => ChoiceChip(
+                avatar: const Icon(SceneIcons.draw, size: 18),
+                label: const Text('Draw it'),
+                showCheckmark: false,
+                selected: touch == PreviewTouch.maskDraw,
+                onSelected: (on) => _c.touch.value = on
+                    ? PreviewTouch.maskDraw
+                    : PreviewTouch.mask,
+              ),
+            ),
+          ],
           if (mask != null)
             FilterChip(
               label: const Text('Show outside'),
@@ -459,14 +503,28 @@ class _ClipPanelState extends State<ClipPanel> {
             ),
         ],
       ),
+      ValueListenableBuilder(
+        valueListenable: _c.touch,
+        builder: (_, touch, _) => touch == PreviewTouch.maskDraw
+            ? const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  'Draw around what you want to keep, on the picture above.',
+                ),
+              )
+            : const SizedBox.shrink(),
+      ),
       if (mask == null)
         const Padding(
           padding: EdgeInsets.only(top: 12),
-          child: Text('A mask shows only a part of the clip.'),
+          child: Text(
+            'A mask shows only a part of the clip. The tracks below show in '
+            'the rest.',
+          ),
         )
       else ...[
         prop(ClipProp.maskFeather, 'Soft edge'),
-        if (mask.shape == MaskShape.circle || mask.shape == MaskShape.rectangle)
+        if (mask.shape != MaskShape.line && mask.shape != MaskShape.band)
           prop(ClipProp.maskWidth, 'Width', max: 3),
         if (mask.shape != MaskShape.line)
           prop(ClipProp.maskHeight, 'Height', max: 3),

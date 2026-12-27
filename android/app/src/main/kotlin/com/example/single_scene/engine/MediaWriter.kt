@@ -16,6 +16,8 @@ class MediaWriter(
     framesPerSecond: Float,
     encoder: EncoderChoice,
     hasAudio: Boolean,
+    /** Seconds between frames that can be decoded on their own. */
+    keyFrames: Float = 1f,
 ) : AutoCloseable {
     private class Encoder(val codec: MediaCodec) {
         var track = -1
@@ -44,7 +46,7 @@ class MediaWriter(
             )
             setInteger(MediaFormat.KEY_BIT_RATE, encoder.bitRate)
             setFloat(MediaFormat.KEY_FRAME_RATE, framesPerSecond)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            setFloat(MediaFormat.KEY_I_FRAME_INTERVAL, keyFrames)
             setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
             if (encoder.hdr) {
                 setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10)

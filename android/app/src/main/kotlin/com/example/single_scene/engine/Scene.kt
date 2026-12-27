@@ -99,6 +99,8 @@ data class SceneClip(
     val nested: Scene? = null,
     /** Everything but people is see-through. */
     val onlyPeople: Boolean = false,
+    /** Whether pictures are made between the frames of a slow video. */
+    val smooth: Boolean = false,
 ) {
     /** Changes when its open picture can no longer be used. */
     val pictureKey: Any get() = text ?: drawing ?: nested?.let { "$path ${it.width} ${it.height}" } ?: path
@@ -181,6 +183,7 @@ data class SceneClip(
             sounds = amounts(props, "snd"),
             keepPitch = map["keepPitch"] as Boolean? ?: false,
             onlyPeople = map["onlyPeople"] as Boolean? ?: false,
+            smooth = map["smooth"] as Boolean? ?: false,
             nested = (map["nested"] as Map<*, *>?)?.let(Scene::fromMap),
             )
         }

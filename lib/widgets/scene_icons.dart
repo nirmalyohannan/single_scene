@@ -147,6 +147,9 @@ abstract final class SceneIcons {
   /// bookmark-simple
   static const markerAdd = IconData(0xe0ea, fontFamily: _lines);
 
+  /// lasso
+  static const mask = IconData(0xedc6, fontFamily: _lines);
+
   /// image
   static const media = IconData(0xe2ca, fontFamily: _lines);
 
@@ -188,6 +191,9 @@ abstract final class SceneIcons {
 
   /// pause
   static const pause = IconData(0xe39e, fontFamily: _filled);
+
+  /// user-focus
+  static const people = IconData(0xe6fc, fontFamily: _lines);
 
   /// play
   static const play = IconData(0xe3d0, fontFamily: _filled);

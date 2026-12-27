@@ -158,6 +158,42 @@ class VideoReader(private val path: String) : Picture, AutoCloseable {
         current = kept.lastOrNull { it.timeUs <= limit } ?: kept.firstOrNull() ?: current
     }
 
+    /** The frame that follows the current one, after [seekBetween]. */
+    var following: Picture? = null
+        private set
+
+    /** Times of the current frame and the one after it. */
+    var span = 0L to 0L
+        private set
+
+    /** Like [seekTo], but also has the frame after it ready in [following], if there is one. */
+    fun seekBetween(timeUs: Long, backwards: Boolean = false) {
+        seekTo(timeUs, backwards)
+        following = null
+        val shown = current ?: return
+        if (kept.lastOrNull() === shown && keptUntilUs != Long.MAX_VALUE) {
+            decodeUntil(keptUntilUs, if (backwards) backwardsCapacity else 2)
+        }
+        val next = kept.getOrNull(kept.indexOf(shown) + 1) ?: return
+        span = shown.timeUs to next.timeUs
+        following = object : Picture by this {
+            override val textures = next.ids
+        }
+    }
+
+    /** Shows the frame after the current one, and returns its time, or null after the last. */
+    fun step(): Long? {
+        if (nextBuffer == NONE && !decodeNext()) return null
+        val timeUs = nextTimeUs
+        keep(nextBuffer, timeUs, 1)
+        nextBuffer = NONE
+        current = kept.last()
+        return timeUs
+    }
+
+    /** Whether it has more levels than 8 bits can hold. */
+    val isHdr get() = footage != Footage.SDR
+
     /** The latest time that was decoded. */
     private var reachedUs = 0L
 

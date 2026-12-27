@@ -14,18 +14,18 @@ class ProjectSummary {
 
 /// Keeps each project in its own folder, next to its original media.
 class ProjectStore {
-  ProjectStore(this._root);
+  ProjectStore(this.root);
 
-  final Directory _root;
+  final Directory root;
 
-  Directory _folder(String id) => Directory('${_root.path}/$id');
-  File _file(String id) => File('${_folder(id).path}/project.json');
+  Directory folder(String id) => Directory('${root.path}/$id');
+  File _file(String id) => File('${folder(id).path}/project.json');
 
   /// Newest first. Folders that cannot be read are left alone and skipped.
   Future<List<ProjectSummary>> list() async {
-    if (!_root.existsSync()) return [];
+    if (!root.existsSync()) return [];
     final found = <ProjectSummary>[];
-    await for (final entry in _root.list()) {
+    await for (final entry in root.list()) {
       if (entry is! Directory) continue;
       final id = entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
       try {
@@ -69,13 +69,13 @@ class ProjectStore {
 
   /// Replaces the file in one step, so a crash never leaves half a project.
   Future<void> save(Project project) async {
-    await _folder(project.id).create(recursive: true);
+    await folder(project.id).create(recursive: true);
     final next = File('${_file(project.id).path}.new');
     await next.writeAsString(jsonEncode(project.toJson()), flush: true);
     await next.rename(_file(project.id).path);
   }
 
-  File _history(String id) => File('${_folder(id).path}/history.json');
+  File _history(String id) => File('${folder(id).path}/history.json');
 
   Future<void> saveHistory(String id, Map<String, Object?> history) async {
     final next = File('${_history(id).path}.new');
@@ -97,7 +97,7 @@ class ProjectStore {
   Future<void> duplicate(String id) async {
     final source = await load(id);
     final newId = randomId();
-    final media = Directory('${_folder(newId).path}/media');
+    final media = Directory('${folder(newId).path}/media');
     try {
       await media.create(recursive: true);
       final paths = <String, String>{};
@@ -121,34 +121,34 @@ class ProjectStore {
       }
       await save(Project.fromJson(json));
     } on Object {
-      await _folder(newId).delete(recursive: true);
+      await folder(newId).delete(recursive: true);
       rethrow;
     }
   }
 
   // Projects are folders, so a file next to them is never taken for one.
-  File get _looks => File('${_root.path}/looks.json');
+  File get looksFile => File('${root.path}/looks.json');
 
   /// The grades that the user saved, for use in every project.
   Future<List<Look>> loadLooks() async {
-    if (!_looks.existsSync()) return [];
-    final json = jsonDecode(await _looks.readAsString()) as List;
+    if (!looksFile.existsSync()) return [];
+    final json = jsonDecode(await looksFile.readAsString()) as List;
     return [
       for (final j in json) Look.fromJson((j as Map).cast<String, Object?>()),
     ];
   }
 
   Future<void> saveLooks(List<Look> looks) async {
-    await _root.create(recursive: true);
-    final next = File('${_looks.path}.new');
+    await root.create(recursive: true);
+    final next = File('${looksFile.path}.new');
     await next.writeAsString(
       jsonEncode([for (final l in looks) l.toJson()]),
       flush: true,
     );
-    await next.rename(_looks.path);
+    await next.rename(looksFile.path);
   }
 
-  File get _tools => File('${_root.path}/tools.json');
+  File get _tools => File('${root.path}/tools.json');
 
   /// The order of the toolbar that the user chose, or nothing.
   Future<List<String>> loadToolOrder() async => _tools.existsSync()
@@ -156,11 +156,34 @@ class ProjectStore {
       : const [];
 
   Future<void> saveToolOrder(List<String> order) async {
-    await _root.create(recursive: true);
+    await root.create(recursive: true);
     await _tools.writeAsString(jsonEncode(order), flush: true);
   }
 
-  Future<void> delete(String id) => _folder(id).delete(recursive: true);
+  File get _proxyChoice => File('${root.path}/proxies.json');
+
+  /// Whether the preview shows small copies of large videos.
+  Future<bool> loadProxyChoice() async =>
+      _proxyChoice.existsSync() &&
+      jsonDecode(await _proxyChoice.readAsString()) == true;
+
+  Future<void> saveProxyChoice(bool on) async {
+    await root.create(recursive: true);
+    await _proxyChoice.writeAsString(jsonEncode(on), flush: true);
+  }
+
+  Directory _proxies(String id) => Directory('${folder(id).path}/proxies');
+
+  /// Where the small copy of a video belongs. It exists once it is complete.
+  File proxyFile(String projectId, String mediaId) =>
+      File('${_proxies(projectId).path}/$mediaId.mp4');
+
+  Future<void> deleteProxies(String projectId) async {
+    final copies = _proxies(projectId);
+    if (copies.existsSync()) await copies.delete(recursive: true);
+  }
+
+  Future<void> delete(String id) => folder(id).delete(recursive: true);
 
   /// Copies picked media into the project without changing it, because the
   /// picker's own file is temporary.
@@ -170,13 +193,13 @@ class ProjectStore {
     String name, {
     bool keepSource = false,
   }) async {
-    final folder = Directory('${_folder(projectId).path}/media');
-    await folder.create(recursive: true);
+    final media = Directory('${folder(projectId).path}/media');
+    await media.create(recursive: true);
     final dot = name.lastIndexOf('.');
     final extension = dot < 0
         ? ''
         : name.substring(dot).replaceAll(RegExp('[^A-Za-z0-9.]'), '');
-    final target = File('${folder.path}/${randomId()}$extension');
+    final target = File('${media.path}/${randomId()}$extension');
     if (keepSource) {
       await source.copy(target.path);
       return target.path;

@@ -19,7 +19,7 @@ abstract class CanvasPicture(
 ) : Picture, AutoCloseable {
     private val bitmap: Bitmap
     private val factor: Float
-    private var shown = -1
+    private var shown: Any? = null
 
     override val textures = IntArray(1)
     override val yuvToRgb = FloatArray(9)
@@ -53,23 +53,17 @@ abstract class CanvasPicture(
         }
     }
 
-    /** What to draw when this [part] is visible, so it is drawn again only if that changes. */
-    protected abstract fun steps(part: Double): Int
-
-    protected abstract fun draw(canvas: Canvas, steps: Int)
-
-    /** Shows this part of it, from 0 to 1. */
-    fun reveal(part: Double) {
-        val steps = steps(part)
-        if (steps == shown) return
+    /** Draws it again, unless it shows this [look] already. */
+    protected fun redraw(look: Any, draw: (Canvas) -> Unit) {
+        if (look == shown) return
         bitmap.eraseColor(Color.TRANSPARENT)
         val canvas = Canvas(bitmap)
         canvas.scale(factor, factor)
-        draw(canvas, steps)
+        draw(canvas)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, textures[0])
         GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
         GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
-        shown = steps
+        shown = look
     }
 
     override fun close() {

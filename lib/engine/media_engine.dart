@@ -75,12 +75,14 @@ class MediaEngine {
   final _errors = StreamController<String>.broadcast();
   final _progress = StreamController<double>.broadcast();
   final _speech = StreamController<double>.broadcast();
+  final _proxy = StreamController<double>.broadcast();
 
   /// Position in ticks, and whether it is playing.
   Stream<(int, bool)> get positions => _positions.stream;
   Stream<String> get previewErrors => _errors.stream;
   Stream<double> get exportProgress => _progress.stream;
   Stream<double> get speechProgress => _speech.stream;
+  Stream<double> get proxyProgress => _proxy.stream;
 
   Future<void> _onCall(MethodCall call) async {
     switch (call.method) {
@@ -94,6 +96,8 @@ class MediaEngine {
         _errors.add(call.arguments as String);
       case 'exportProgress':
         _progress.add(call.arguments as double);
+      case 'proxyProgress':
+        _proxy.add(call.arguments as double);
       case 'speechProgress':
         _speech.add(call.arguments as double);
     }
@@ -391,6 +395,32 @@ class MediaEngine {
   /// Saves a text file in Downloads.
   Future<void> saveText(String text, String fileName) =>
       _channel.invokeMethod('saveText', {'text': text, 'name': fileName});
+
+  /// Saves projects as one file where the user wants. [folders] become 0, 1 and
+  /// so on in it. Returns false if the user chose no place. Reports to
+  /// [exportProgress], and [cancelExport] ends it.
+  Future<bool> writeBackup(
+    String name, {
+    required String info,
+    required List<String> folders,
+    required List<String> extra,
+  }) async => (await _channel.invokeMethod<bool>('writeBackup', {
+    'name': name,
+    'info': info,
+    'folders': folders,
+    'extra': extra,
+  }))!;
+
+  /// Lets the user pick a backup and unpacks it into the new folder [target].
+  Future<bool> readBackup(String target) async =>
+      (await _channel.invokeMethod<bool>('readBackup', {'target': target}))!;
+
+  /// Makes a small copy of a video for the preview. It waits while the preview
+  /// plays. Throws a [PlatformException] with the code "cancelled" after
+  /// [cancelProxy].
+  Future<void> makeProxy(String path, String target) =>
+      _channel.invokeMethod('makeProxy', {'path': path, 'target': target});
+  Future<void> cancelProxy() => _channel.invokeMethod('cancelProxy');
   Future<void> cancelExport() => _channel.invokeMethod('cancelExport');
 }
 
@@ -492,7 +522,8 @@ int microsToTicks(int micros) => (micros * 7056 + 9) ~/ 10;
 
 /// Describes a timeline for the engine, optionally in another size. The clip
 /// [ungradedId] is left without its grade. The picture of [showRangeOf] is grey
-/// where its grade changes nothing.
+/// where its grade changes nothing. [proxies] are pictures to show instead of
+/// the original files, by the id of their media: only for the preview.
 Map<String, Object?> sceneOf(
   Project project,
   Timeline timeline, {
@@ -501,6 +532,7 @@ Map<String, Object?> sceneOf(
   bool graded = true,
   String? ungradedId,
   String? showRangeOf,
+  Map<String, String> proxies = const {},
 }) {
   final size = (height ?? timeline.height) / timeline.height;
 
@@ -513,6 +545,7 @@ Map<String, Object?> sceneOf(
       width: even(media.width),
       height: even(media.height),
       graded: graded,
+      proxies: proxies,
     );
     return {
       ...scene,
@@ -528,7 +561,7 @@ Map<String, Object?> sceneOf(
         'path': 'timeline:${media.id}',
         'nested': nested(media, picture: picture),
       } else
-        'path': media.path,
+        'path': (picture ? proxies[media.id] : null) ?? media.path,
       'startUs': start,
       'durationUs': ticksToMicros(c.end) - start,
       'sourceInUs': ticksToMicros(c.sourceIn),
@@ -561,6 +594,7 @@ Map<String, Object?> sceneOf(
       if (c.text case final text?) 'text': textOf(text, project),
       if (c.drawing case final drawing?) 'drawing': drawingOf(drawing),
       if (c.onlyPeople) 'onlyPeople': true,
+      if (c.smooth) 'smooth': true,
       if (c.mask != null) 'mask': c.mask!.toJson(),
       if (c.key case final key?)
         'key': [...key.rgb, key.strength, key.edge, key.spill],
@@ -627,8 +661,12 @@ Map<String, Object?> sceneOf(
 Map<String, Object?> textOf(TextContent text, Project project) => {
   ...text.toJson(),
   'family': text.font.family,
-  if (text.fontId case final id?)
+  if (packFont(text.fontId) case final font?) ...{
+    'fontPath': 'asset:flutter_assets/assets/fonts/${font.file}.ttf',
+    'fontWeighted': font.weighted,
+  } else if (text.fontId case final id?)
     'fontPath': project.fonts.firstWhere((f) => f.id == id).path,
+  'wordStartsUs': [for (final at in text.wordStarts) ticksToMicros(at)],
 };
 
 /// The lines of a drawing, which the engine only has to connect.

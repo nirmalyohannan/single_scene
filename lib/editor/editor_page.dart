@@ -13,6 +13,7 @@ import '../grading/grade_panel.dart';
 import '../widgets/scene_icons.dart';
 import '../widgets/working_border.dart';
 import 'clip_panel.dart';
+import 'cut_out_sheet.dart';
 import 'draw_panel.dart';
 import '../audio/audio_source.dart';
 import '../audio/find_sound_page.dart';
@@ -189,7 +190,15 @@ class _EditorPageState extends State<EditorPage>
           panel: _c.sketch.value != null
               ? DrawPanel(controller: _c)
               : switch (_c.selected == null ? null : _panel) {
-                  _Panel.adjust => ClipPanel(controller: _c),
+                  _Panel.adjust => ClipPanel(
+                    key: const ValueKey(_Panel.adjust),
+                    controller: _c,
+                  ),
+                  _Panel.mask => ClipPanel(
+                    key: const ValueKey(_Panel.mask),
+                    controller: _c,
+                    tab: ClipPanel.maskTab,
+                  ),
                   _Panel.grade => GradePanel(controller: _c),
                   _Panel.text => TextPanel(controller: _c),
                   null => TimelineView(controller: _c),
@@ -365,6 +374,16 @@ class _TimelineTabs extends StatelessWidget {
               checked: controller.showsFrames,
               child: const Text('Count in frames'),
             ),
+            CheckedPopupMenuItem(
+              value: () => controller.proxies.turn(!controller.proxies.on),
+              checked: controller.proxies.on,
+              child: const Text('Preview with small copies (proxies)'),
+            ),
+            if (controller.proxies.paths.isNotEmpty)
+              PopupMenuItem(
+                value: controller.proxies.clear,
+                child: const Text('Delete the small copies'),
+              ),
             // Only on phones with a speech model of their own.
             if (controller.speechLanguages.isNotEmpty)
               PopupMenuItem(
@@ -532,7 +551,7 @@ class _Transport extends StatelessWidget {
 }
 
 /// What is shown in place of the timeline.
-enum _Panel { adjust, grade, text }
+enum _Panel { adjust, mask, grade, text }
 
 class _Tools extends StatelessWidget {
   const _Tools({
@@ -602,6 +621,17 @@ class _Tools extends StatelessWidget {
           ToolItem(SceneIcons.adjust, 'Adjust', () => onPanel(_Panel.adjust)),
         if (panel != _Panel.grade && track.kind == TrackKind.video)
           ToolItem(SceneIcons.colour, 'Colour', () => onPanel(_Panel.grade)),
+        if (panel != _Panel.mask && track.kind == TrackKind.video)
+          ToolItem(SceneIcons.mask, 'Mask', () => onPanel(_Panel.mask)),
+        if (!clip.isBuiltIn && track.kind == TrackKind.video)
+          ToolItem(
+            SceneIcons.people,
+            'Cut out',
+            () => showModalBottomSheet<void>(
+              context: context,
+              builder: (_) => CutOutSheet(controller: c),
+            ),
+          ),
         if (c.ripples(track))
           ToolItem(SceneIcons.overlay, 'Overlay', c.moveToOverlay),
         if (c.selectedSounds) ...[

@@ -1286,6 +1286,53 @@ void main() {
       );
     });
 
+    test('fonts of the app, motion and spoken words', () {
+      add(length: 100);
+      final id = run('text_add', {
+        'timelineId': timeline,
+        'startFrame': 0,
+        'durationFrames': 90,
+        'text': 'one three\nfive',
+        'fontId': 'pack:anton',
+        'motionIn': 'words',
+        'motionLength': 1.5,
+        'highlight': '#FFCC00',
+      }).createdIds.first;
+      TextContent text([int i = 0]) => layers().last.clips[i].text!;
+      expect(packFont(text().fontId)!.name, 'Anton');
+      expect(text().words, ['one', 'three', 'five']);
+      expect(TextContent.fromJson(text().toJson()).toJson(), text().toJson());
+      void set(Map<String, Object?> args) =>
+          run('text_set', {'timelineId': timeline, 'clipId': id, ...args});
+      set({
+        'wordFrames': [0, 30, 60],
+      });
+      expect(text().wordStarts, [0, fps.toTicks(30), fps.toTicks(60)]);
+      // Other words are said at other times.
+      set({'text': 'one two'});
+      expect(text().wordStarts, isEmpty);
+      expect(() => set({'fontId': 'pack:nothing'}), fails('No font'));
+      expect(() => set({'motionLength': 9}), fails('seconds'));
+      expect(
+        () => set({
+          'wordFrames': [5, 1],
+        }),
+        fails('order'),
+      );
+      // Half of the letters are said in half of the time, also after a cut.
+      run('clip_split', {'timelineId': timeline, 'clipId': id, 'atFrame': 60});
+      for (final i in [0, 1]) {
+        expect(text(i).wordStarts, [0, fps.toTicks(45)]);
+      }
+      set({'highlight': 'none'});
+      expect(text().highlight, isNull);
+    });
+
+    test('every font of the app has its own id and file', () {
+      expect({for (final f in packFonts) f.id}, hasLength(packFonts.length));
+      expect({for (final f in packFonts) f.file}, hasLength(packFonts.length));
+    });
+
     test('bad text is explained', () {
       final id = add(length: 100);
       void text(Map<String, Object?> args) => run('text_add', {
@@ -1358,6 +1405,45 @@ void main() {
         expect(c.key!.color, '#20A050');
         expect((c.key!.strength, c.key!.edge, c.key!.spill), (0.7, 0.3, 1.0));
       }
+      set('mask_set', {
+        'shape': 'free',
+        'points': [
+          [0.25, 0.5],
+          [0.75, 0.5],
+          [0.75, 1],
+        ],
+      });
+      final drawn = Clip.fromJson(clip().toJson());
+      expect(drawn.mask!.shape, MaskShape.free);
+      expect(drawn.mask!.points, hasLength(3));
+      expect(drawn.prop(ClipProp.maskX).fixed, closeTo(0, 1e-9));
+      expect(drawn.prop(ClipProp.maskX).moves, isFalse);
+      expect(drawn.prop(ClipProp.maskY).fixed, closeTo(0.25, 1e-9));
+      // Half of each side, in parts of the shorter one.
+      final (w, h) = drawn.mask!.reach;
+      expect(drawn.prop(ClipProp.maskWidth).fixed, closeTo(w, 1e-9));
+      expect(drawn.prop(ClipProp.maskHeight).fixed, closeTo(h, 1e-9));
+      expect(w > h ? h : w, closeTo(0.5, 1e-9));
+      // Turning it around keeps the shape.
+      set('mask_set', {'shape': 'free', 'inverted': false});
+      expect(clip().mask!.points, hasLength(3));
+      expect(clip().mask!.inverted, isFalse);
+      expect(
+        () => set('mask_set', {
+          'shape': 'free',
+          'points': [
+            [0, 0],
+            [1, 1],
+          ],
+        }),
+        throwsA(isA<EditException>()),
+      );
+      set('mask_set', {'shape': 'circle'});
+      expect(clip().mask!.points, isEmpty);
+      expect(
+        () => set('mask_set', {'shape': 'free'}),
+        throwsA(isA<EditException>()),
+      );
       set('mask_set', {'shape': 'none'});
       set('key_set', {'color': 'none'});
       expect(clip().mask, isNull);

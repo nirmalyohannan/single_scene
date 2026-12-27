@@ -121,6 +121,13 @@ class TurnTool extends BridgeEvent {
   final bool ok;
 }
 
+/// What a request cost so far, in US dollars.
+class TurnCost extends BridgeEvent {
+  TurnCost(this.turnId, this.dollars);
+  final String turnId;
+  final double dollars;
+}
+
 class TurnDone extends BridgeEvent {
   TurnDone(this.turnId, this.error, {this.sessionLost = false});
   final String turnId;

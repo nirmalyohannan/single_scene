@@ -52,9 +52,13 @@ class DrawingPicture(private val shape: DrawingShape, frameWidth: Int, frameHeig
     private val lengths = paths.map { lines -> lines.map { PathMeasure(it, false).length.coerceAtLeast(1f) } }
     private val total = lengths.sumOf { it.sum().toDouble() }
 
-    override fun steps(part: Double) = Math.round(part.coerceIn(0.0, 1.0) * 1000).toInt()
+    /** Shows this part of it, from 0 to 1. */
+    fun reveal(part: Double) {
+        val steps = Math.round(part.coerceIn(0.0, 1.0) * 1000).toInt()
+        redraw(steps) { draw(it, steps) }
+    }
 
-    override fun draw(canvas: Canvas, steps: Int) {
+    private fun draw(canvas: Canvas, steps: Int) {
         canvas.translate(shape.reachX * UNITS, shape.reachY * UNITS)
         var left = (total * steps / 1000).toFloat()
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
