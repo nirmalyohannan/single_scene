@@ -11,6 +11,7 @@ import '../widgets/scene_icons.dart';
 import 'editor_controller.dart';
 import 'object_picker.dart';
 import 'work_on.dart';
+import '../widgets/notice.dart';
 
 /// The model that [kind] needs for [media], if any.
 SmartModel? modelFor(Improvement kind, MediaItem media) => switch (kind) {
@@ -470,7 +471,7 @@ class ImproveSheet extends StatelessWidget {
         scale: way.scale,
         strength: way.strength,
       )) {
-        c.report('Done. Undo brings the original back');
+        c.report('Done. Undo brings the original back', NoticeKind.success);
       }
       return;
     }
@@ -484,7 +485,10 @@ class ImproveSheet extends StatelessWidget {
       () => splitSound(c, timeline, track, clip, group: group),
     );
     if (edits != null && c.run(edits, group: group) != null) {
-      c.report('Done. Each part is on an audio track. Undo joins them again');
+      c.report(
+        'Done. Each part is on an audio track. Undo joins them again',
+        NoticeKind.success,
+      );
     }
   }
 

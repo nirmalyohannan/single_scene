@@ -14,6 +14,7 @@ import '../smart/model_dialogs.dart';
 import '../theme.dart';
 import '../widgets/scene_icons.dart';
 import 'space_bar.dart';
+import '../widgets/notice.dart';
 
 /// What takes room on the phone, with ways to free it.
 class StoragePage extends StatefulWidget {
@@ -70,7 +71,11 @@ class _StoragePageState extends State<StoragePage> {
       size: sizeInWords(p.all),
     )) {
       if (mounted) {
-        sayIn(context, '${sizeInWords(p.all)} are free again');
+        sayIn(
+          context,
+          '${sizeInWords(p.all)} are free again',
+          NoticeKind.success,
+        );
       }
       await _measure();
     }
@@ -85,7 +90,9 @@ class _StoragePageState extends State<StoragePage> {
         await widget.store.deleteProxies(p.project.id);
       }
     } on FileSystemException catch (e) {
-      if (mounted) sayIn(context, 'Could not delete: ${e.message}');
+      if (mounted) {
+        sayIn(context, 'Could not delete: ${e.message}', NoticeKind.error);
+      }
     }
     await _measure();
   }
@@ -96,12 +103,15 @@ class _StoragePageState extends State<StoragePage> {
       return sayIn(
         context,
         widget.engine.work.problem ?? 'Wait until the AI has finished',
+        NoticeKind.warning,
       );
     }
     try {
       await widget.engine.clearTemporary();
     } on PlatformException catch (e) {
-      if (mounted) sayIn(context, 'Could not delete: ${e.message}');
+      if (mounted) {
+        sayIn(context, 'Could not delete: ${e.message}', NoticeKind.error);
+      }
     }
     await _measure();
   }

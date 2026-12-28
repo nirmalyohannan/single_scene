@@ -6,6 +6,7 @@ import 'package:scene_core/scene_core.dart';
 
 import '../engine/media_engine.dart';
 import '../engine/work.dart';
+import '../widgets/notice.dart';
 import '../widgets/scene_icons.dart';
 
 /// Exports a timeline to the gallery, and others with the same choices.
@@ -23,7 +24,7 @@ class ExportSheet extends StatefulWidget {
   final VoidCallback? onLeave;
 
   /// Told how it ended.
-  final ValueChanged<String>? onDone;
+  final void Function(String message, NoticeKind kind)? onDone;
 
   final MediaEngine engine;
   final Project project;
@@ -124,6 +125,7 @@ class _ExportSheetState extends State<ExportSheet> {
     final several = timelines.length > 1;
     var done = 0;
     _work.begin(WorkItem(widget.project.id, widget.project.name, 'Exporting'));
+    var kind = NoticeKind.success;
     String? message;
     String? saved;
     try {
@@ -157,6 +159,7 @@ class _ExportSheetState extends State<ExportSheet> {
           ? 'Saved $done videos to Movies/Single Scene'
           : 'Saved to Movies/Single Scene';
     } on PlatformException catch (e) {
+      kind = e.code == 'cancelled' ? NoticeKind.info : NoticeKind.error;
       message = [
         if (e.code == 'cancelled')
           'Export cancelled'
@@ -167,7 +170,7 @@ class _ExportSheetState extends State<ExportSheet> {
     } finally {
       _work.end();
     }
-    widget.onDone?.call(message);
+    widget.onDone?.call(message, kind);
     if (!mounted) return;
     setState(() {
       _running = false;

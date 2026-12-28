@@ -18,6 +18,7 @@ import '../widgets/wordmark.dart';
 import 'back_up.dart';
 import 'project_actions.dart';
 import 'project_tile.dart';
+import '../widgets/notice.dart';
 
 class ProjectsPage extends StatefulWidget {
   const ProjectsPage({
@@ -125,7 +126,9 @@ class _ProjectsPageState extends State<ProjectsPage> {
     try {
       project = await widget.store.load(id);
     } on Exception {
-      if (mounted) sayIn(context, 'This project cannot be read');
+      if (mounted) {
+        sayIn(context, 'This project cannot be read', NoticeKind.error);
+      }
       return;
     }
     if (!mounted) return;
@@ -176,7 +179,11 @@ class _ProjectsPageState extends State<ProjectsPage> {
       await widget.store.duplicate(item.id);
     } on FileSystemException catch (e) {
       if (!mounted) return;
-      sayIn(context, 'Could not copy: ${e.osError?.message ?? e.message}');
+      sayIn(
+        context,
+        'Could not copy: ${e.osError?.message ?? e.message}',
+        NoticeKind.error,
+      );
     }
     await _refresh();
   }

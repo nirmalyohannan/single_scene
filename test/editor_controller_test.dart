@@ -320,7 +320,7 @@ void main() {
     final before = c.project;
     answer = PlatformException(code: 'cancelled');
     final quiet = <String>[];
-    final messages = c.messages.listen(quiet.add);
+    final messages = c.messages.listen((m) => quiet.add(m.text));
     await c.captionSpeech('en-US');
     expect(c.project, same(before));
     answer = PlatformException(code: 'failed', message: 'busy');
@@ -401,6 +401,34 @@ void main() {
     expect(spans(c.mainTrack), [(0, 1)]);
   });
 
+  test('adjustments are pasted onto the marked clips as one step', () {
+    final [first, second, ...] = c.mainTrack.clips;
+    c.edit('grade_set', {'clipId': first.id, 'exposure': 1.0});
+    c.edit('clip_set', {'clipId': first.id, 'fxGrain': 0.5});
+    c.select(first.id);
+    c.copy();
+    expect(c.copiedClip!.id, first.id);
+    // Marking the copied clip too does no harm.
+    c.startMarking();
+    c.toggleMarked(second.id);
+    final before = c.project;
+    c.pasteLook({LookPart.colour});
+    final pasted = c.mainTrack.clips[1];
+    expect(pasted.grade.props, {GradeProp.exposure: 1});
+    expect(pasted.props, second.props);
+    c.undo();
+    expect(c.project, same(before));
+    // The adjustments that the copied clip has now are used.
+    c.stopMarking();
+    c.edit('grade_reset', {'clipId': first.id});
+    c.select(second.id);
+    c.pasteLook({LookPart.colour, LookPart.effects});
+    expect(c.mainTrack.clips[1].grade.isNone, isTrue);
+    expect(c.mainTrack.clips[1].prop(ClipProp.fxGrain).fixed, 0.5);
+    c.edit('clip_delete', {'clipId': first.id, 'ripple': true});
+    expect(c.copiedClip, isNull);
+  });
+
   test('pasting a clip that was deleted explains why', () async {
     final id = c.mainTrack.clips.first.id;
     c.select(id);
@@ -408,7 +436,7 @@ void main() {
     c.edit('clip_delete', {'clipId': id, 'ripple': true});
     final message = c.messages.first;
     c.paste();
-    expect(await message, contains('no longer exists'));
+    expect((await message).text, contains('no longer exists'));
     expect(c.canPaste, isFalse);
   });
 

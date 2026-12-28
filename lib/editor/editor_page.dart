@@ -29,6 +29,7 @@ import 'editor_layout.dart';
 import 'export_sheet.dart';
 import 'format_sheet.dart';
 import 'object_tools.dart';
+import 'paste_look_sheet.dart';
 import 'preview_view.dart';
 import 'scopes_sheet.dart';
 import 'silence_sheet.dart';
@@ -38,6 +39,7 @@ import 'sticker_sheet.dart';
 import 'text_panel.dart';
 import 'timeline_view.dart';
 import 'tool_search.dart';
+import '../widgets/notice.dart';
 
 class EditorPage extends StatefulWidget {
   const EditorPage({
@@ -108,7 +110,7 @@ class _EditorPageState extends State<EditorPage>
     );
   }
 
-  late final StreamSubscription<String> _messages;
+  late final StreamSubscription<Notice> _messages;
 
   @override
   void initState() {
@@ -125,24 +127,11 @@ class _EditorPageState extends State<EditorPage>
         _c.cameBack();
       },
     );
-    _messages = _c.messages.listen((text) {
+    _messages = _c.messages.listen((notice) {
       if (!mounted) return;
-      if (_away) {
-        _work.results[_c.project.id] = text;
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('${_c.project.name}: $text')));
-        return;
-      }
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(text),
-            behavior: SnackBarBehavior.floating,
-            // Above the toolbar, so that the next tool can be tapped.
-            margin: const EdgeInsets.fromLTRB(12, 0, 12, 76),
-          ),
-        );
+      final (:text, :kind) = notice;
+      if (_away) _work.results[_c.project.id] = text;
+      showNotice(context, _away ? '${_c.project.name}: $text' : text, kind);
     });
     unawaited(_c.resume());
     unawaited(_c.loadSpeechLanguages());
@@ -238,8 +227,8 @@ class _EditorPageState extends State<EditorPage>
           project: _c.project,
           timeline: _c.timeline,
           onLeave: widget.others == null ? null : _leave,
-          onDone: (message) {
-            if (_away) _c.report(message);
+          onDone: (message, kind) {
+            if (_away) _c.report(message, kind);
           },
         );
       },
@@ -765,6 +754,17 @@ class _Tools extends StatelessWidget {
   final _Panel? panel;
   final ValueChanged<_Panel?> onPanel;
 
+  void _pasteLook(BuildContext context, Clip from) {
+    if (!LookPart.values.any((part) => part.isIn(from))) {
+      return controller.report('The copied clip has no adjustments yet');
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => PasteLookSheet(controller: controller, from: from),
+    );
+  }
+
   Future<void> _addText(BuildContext context) async {
     final words = await showNameDialog(context, title: 'Text', lines: 4);
     if (words == null) return;
@@ -789,6 +789,12 @@ class _Tools extends StatelessWidget {
               'Duplicate',
               any ? () => c.editMarked('clip_duplicate') : null,
             ),
+            if (c.copiedClip case final from?)
+              _Tool(
+                SceneIcons.applyToAll,
+                'Paste adjustments',
+                any ? () => _pasteLook(context, from) : null,
+              ),
             _Tool(
               SceneIcons.mute,
               'Silence',
@@ -996,6 +1002,12 @@ class _Tools extends StatelessWidget {
         if (c.selectedNested case final inside?)
           ToolItem(SceneIcons.open, 'Open', () => c.openTimeline(inside.id)),
         ToolItem(SceneIcons.copy, 'Copy', c.copy),
+        if (c.copiedClip case final from? when from.id != clip.id)
+          ToolItem(
+            SceneIcons.applyToAll,
+            'Paste adjustments',
+            () => _pasteLook(context, from),
+          ),
         ToolItem(
           SceneIcons.duplicate,
           'Duplicate',
@@ -1040,15 +1052,22 @@ class _Tools extends StatelessWidget {
         pinned: _Tool(SceneIcons.back, 'Back', () => onGroup(null)),
         tools: [
           for (final tool in open.inside)
-            _Tool(tool.icon, tool.label, switch (tool.onTap) {
-              null => null,
-              // Recording goes on here, with its button to stop.
-              final use when tool.id == 'Voice' => use,
-              final use => () {
-                onGroup(null);
-                use();
+            _Tool(
+              tool.icon,
+              tool.label,
+              switch (tool.onTap) {
+                null => null,
+                // Recording goes on here, with its button to stop.
+                final use when tool.id == 'Voice' => use,
+                final use => () {
+                  onGroup(null);
+                  use();
+                },
               },
-            }, onRefused: tool.why == null ? null : () => c.report(tool.why!)),
+              onRefused: tool.why == null
+                  ? null
+                  : () => c.report(tool.why!, NoticeKind.warning),
+            ),
         ],
       );
     }
@@ -1096,7 +1115,7 @@ class _ToolRow extends StatelessWidget {
   const _ToolRow({required this.name, this.pinned, required this.tools});
   final String name;
   final Widget? pinned;
-  final List<Widget> tools;
+  final List<_Tool> tools;
 
   @override
   Widget build(BuildContext context) {
@@ -1144,16 +1163,19 @@ class _ToolRow extends StatelessWidget {
                 },
                 child: LayoutBuilder(
                   key: ValueKey(name),
-                  builder: (_, box) => ListView(
-                    key: PageStorageKey('$name row'),
-                    scrollDirection: Axis.horizontal,
-                    // All of the ways at once, if they nearly fit. Long rows
-                    // scroll anyway, so their names have room.
-                    itemExtent: inner && box.maxWidth >= 40 * tools.length
-                        ? (box.maxWidth / tools.length).clamp(54.0, 76.0)
-                        : 76,
-                    children: tools,
-                  ),
+                  builder: (_, box) {
+                    // All of the ways at once, if they nearly fit.
+                    final width = inner && box.maxWidth >= 40 * tools.length
+                        ? (box.maxWidth / tools.length).clamp(54.0, _Tool.width)
+                        : _Tool.width;
+                    return ListView(
+                      key: PageStorageKey('$name row'),
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        for (final tool in tools) _Tool.sized(tool, width),
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -1171,7 +1193,18 @@ class _Tool extends StatelessWidget {
     this.onTap, {
     this.more = false,
     this.onRefused,
-  });
+  }) : least = width;
+
+  _Tool.sized(_Tool t, this.least)
+    : icon = t.icon,
+      label = t.label,
+      onTap = t.onTap,
+      more = t.more,
+      onRefused = t.onRefused;
+
+  /// Long names take more, so that they can be read.
+  static const width = 61.0;
+  final double least;
 
   /// Says why it cannot be used, where [onTap] is null.
   final VoidCallback? onRefused;
@@ -1183,12 +1216,13 @@ class _Tool extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 76,
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: BoxConstraints(minWidth: least),
     child: TextButton(
       onPressed: onTap ?? onRefused,
       style: TextButton.styleFrom(
-        padding: EdgeInsets.zero,
+        minimumSize: Size.zero,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
         foregroundColor: onTap == null ? Theme.of(context).disabledColor : null,
       ),
       child: Column(

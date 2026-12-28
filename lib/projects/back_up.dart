@@ -5,6 +5,7 @@ import '../data/project_store.dart';
 import '../engine/media_engine.dart';
 import '../widgets/progress_dialog.dart';
 import 'project_actions.dart';
+import '../widgets/notice.dart';
 
 /// Saves projects into one file where the user wants it.
 Future<void> backUp(
@@ -25,9 +26,11 @@ Future<void> backUp(
       // Saved looks belong to all projects.
       extra: [if (items.length > 1) store.looksFile.path],
     ),
-    say: (text) => sayIn(context, text),
+    say: (text, [kind = NoticeKind.info]) => sayIn(context, text, kind),
   );
-  if (saved == true && context.mounted) sayIn(context, 'Backup saved');
+  if (saved == true && context.mounted) {
+    sayIn(context, 'Backup saved', NoticeKind.success);
+  }
 }
 
 /// Adds the projects of a backup that the user chooses.
@@ -42,12 +45,13 @@ Future<void> restoreBackup(
     return await engine.readBackup(backups.unpacked.path)
         ? await backups.takeIn()
         : const <String>[];
-  }, say: (text) => sayIn(context, text));
+  }, say: (text, [kind = NoticeKind.info]) => sayIn(context, text, kind));
   if (names == null || names.isEmpty || !context.mounted) return;
   sayIn(
     context,
     names.length == 1
         ? '${names.single} is back'
         : '${names.length} projects are back',
+    NoticeKind.success,
   );
 }

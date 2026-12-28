@@ -3,6 +3,7 @@ import 'package:scene_core/scene_core.dart';
 
 import '../widgets/name_dialog.dart';
 import 'editor_controller.dart';
+import '../widgets/notice.dart';
 
 /// Reads "1920 x 1080". Both sides become even, from 64 to 4096. Null if there
 /// are not two numbers in that range.
@@ -37,7 +38,12 @@ class FormatSheet extends StatelessWidget {
     );
     if (text == null) return;
     final size = parseSize(text);
-    if (size == null) return controller.report('Write a size like 1920 × 800');
+    if (size == null) {
+      return controller.report(
+        'Write a size like 1920 × 800',
+        NoticeKind.warning,
+      );
+    }
     controller.edit('timeline_set_format', {
       'width': size.$1,
       'height': size.$2,

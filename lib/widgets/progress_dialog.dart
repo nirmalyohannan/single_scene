@@ -7,6 +7,7 @@ import 'package:scene_core/scene_core.dart';
 
 import '../engine/media_engine.dart';
 import '../engine/work.dart';
+import 'notice.dart';
 
 /// Does [work] and shows it as [item] wherever the app shows what is going on.
 /// Returns null if it did not succeed, and then tells [say] why.
@@ -14,23 +15,28 @@ Future<T?> doWork<T>(
   Work all,
   WorkItem item,
   Future<T> Function() work, {
-  required ValueChanged<String> say,
+  required Say say,
 }) async {
   if (all.problem case final problem?) {
-    say(problem);
+    say(problem, NoticeKind.warning);
     return null;
   }
   all.begin(item);
   try {
     return await work();
   } on PlatformException catch (e) {
-    if (e.code != 'cancelled') say(e.message ?? 'It did not work');
+    if (e.code != 'cancelled') {
+      say(e.message ?? 'It did not work', NoticeKind.error);
+    }
   } on EditException catch (e) {
-    say(e.message);
+    say(e.message, NoticeKind.error);
   } on FormatException catch (e) {
-    say(e.message);
+    say(e.message, NoticeKind.error);
   } on FileSystemException catch (e) {
-    say('It did not work: ${e.osError?.message ?? e.message}');
+    say(
+      'It did not work: ${e.osError?.message ?? e.message}',
+      NoticeKind.error,
+    );
   } finally {
     all.end();
   }
@@ -43,10 +49,10 @@ Future<T?> withProgress<T>(
   MediaEngine engine,
   String title,
   Future<T> Function() work, {
-  required ValueChanged<String> say,
+  required Say say,
 }) async {
   if (engine.work.problem case final problem?) {
-    say(problem);
+    say(problem, NoticeKind.warning);
     return null;
   }
   final navigator = Navigator.of(context, rootNavigator: true);

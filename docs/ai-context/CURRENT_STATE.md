@@ -103,6 +103,16 @@ Built on 2026-12-28, asked for by the owner.
 - The list shows the owner's footage now, so do not take screenshots of it on the phone. Crop them to made-up projects, or read the texts.
 - `uiautomator` waits until a progress bar stops, so tap by position while something is going on.
 
+## Messages, pasting adjustments, version 0.0.1
+
+Built on 2026-12-28, asked for by the owner. Tried by hand on the emulator with made-up projects.
+
+- Messages are at the top (`lib/widgets/notice.dart`), under the bar with Back and Export so that these stay in reach. Each has an icon for its kind, a close button and a ring that shows how long it stays: 4 to 10 s by its length, and until closed with a screen reader. In widget tests `pumpAndSettle` runs that time out, so look for a message after a fixed `pump`.
+- "Copy" on a clip, then "Paste adjustments" on another or on several marked ones. Speed is left out, because it changes the length. Findings such as objects only go along within the same footage. Keyframes keep their time from the start of the clip.
+- Tools are 61 instead of 76 wide; long names take what they need.
+- The version is 0.0.1. Building with Gradle directly takes it from `android/local.properties`, which only `flutter build` renews from `pubspec.yaml`.
+- Settings show the version only. The licences of the parts are still registered in `lib/main.dart`, without a page.
+
 ## Phase 8: masks, text, slow motion, proxies, backup, API key
 
 Built on 2026-12-27, asked for by the owner. Checked on the Find X9 over mobile data.

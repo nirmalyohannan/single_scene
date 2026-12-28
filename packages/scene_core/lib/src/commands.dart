@@ -5,6 +5,7 @@ import 'area.dart';
 import 'drawing.dart';
 import 'fonts.dart';
 import 'grade.dart';
+import 'look_part.dart';
 import 'mask.dart';
 import 'model.dart';
 import 'retime.dart';
@@ -830,6 +831,23 @@ final _specs = <CommandSpec>[
       'Leave out for every picture clip of the timeline',
     ),
   }, _gradeCopy),
+
+  CommandSpec._(
+    'clip_paste_look',
+    'Give a clip the adjustments of another one, also from another timeline. '
+        'Choose which, or leave all out for everything. They replace what the '
+        'clip had. What does not fit it is left out, such as colours on a '
+        'sound, or an object that is only in the other footage',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'fromClipId': const Param(ParamType.string, 'The clip to be like'),
+      'fromTimelineId': _optional(ParamType.string, 'Default: same timeline'),
+      for (final part in LookPart.values)
+        part.name: _optional(ParamType.boolean, part.about),
+    },
+    _clipPasteLook,
+  ),
 
   CommandSpec._('grade_reset', 'Remove all colour changes from a clip', {
     'timelineId': _timelineId,
@@ -2466,6 +2484,129 @@ Project _gradeCopy(Project p, _Args a, String Function() _) =>
         ],
       );
     });
+
+Project _clipPasteLook(Project p, _Args a, String Function() newId) {
+  final (_, from) = _findClip(
+    p.timelineById(a.opt<String>('fromTimelineId') ?? a.str('timelineId')),
+    a.str('fromClipId'),
+  );
+  final chosen = {
+    for (final part in LookPart.values)
+      if (a.flag(part.name)) part,
+  };
+  final parts = chosen.isEmpty ? LookPart.values.toSet() : chosen;
+  return _onClip(p, a, (t, track, clip) {
+    final media = p.mediaById(clip.mediaId);
+    final shows = track.kind == TrackKind.video;
+
+    /// Whether the clip has what the shape [mask] is about.
+    bool fits(Mask mask) => switch (mask.shape) {
+      MaskShape.object => p.findings.any(
+        (f) =>
+            f.id == mask.objectId &&
+            f.mediaId == clip.mediaId &&
+            f.covers(clip, media),
+      ),
+      MaskShape.free => clip.text == null && clip.drawing == null,
+      _ => true,
+    };
+
+    var next = clip;
+    void useProps(bool Function(ClipProp) which) => next = next.copyWith(
+      props: {
+        for (final e in next.props.entries)
+          if (!which(e.key)) e.key: e.value,
+        for (final e in from.props.entries)
+          if (which(e.key)) e.key: _retimed(e.value, from, clip),
+      },
+    );
+
+    if (parts.contains(LookPart.sound) && (media.hasAudio || !shows)) {
+      useProps(
+        (prop) =>
+            prop.isSound &&
+            (prop != ClipProp.sndClean || media.kind != MediaKind.timeline),
+      );
+      next = next.copyWith(
+        fadeIn: min(from.fadeIn, clip.duration),
+        fadeOut: min(from.fadeOut, clip.duration),
+        pitchFollowsSpeed: from.pitchFollowsSpeed,
+      );
+    }
+    if (!shows) return [next];
+    if (parts.contains(LookPart.colour)) {
+      next = next.copyWith(grade: from.grade);
+    }
+    if (parts.contains(LookPart.effects)) useProps((prop) => prop.isEffect);
+    if (parts.contains(LookPart.position)) {
+      useProps(
+        (prop) => const {
+          ClipProp.x,
+          ClipProp.y,
+          ClipProp.scale,
+          ClipProp.rotation,
+        }.contains(prop),
+      );
+    }
+    if (parts.contains(LookPart.crop)) {
+      next = next.copyWith(
+        crop: from.crop,
+        flipX: from.flipX,
+        flipY: from.flipY,
+      );
+    }
+    if (parts.contains(LookPart.opacity)) {
+      useProps((prop) => prop == ClipProp.opacity);
+      next = next.copyWith(blend: from.blend);
+    }
+    if (parts.contains(LookPart.cutOut) && !clip.isBuiltIn) {
+      next = next.copyWith(
+        key: media.kind.isFile ? () => from.key : null,
+        onlyPeople: from.onlyPeople,
+        // The exact edges belong to their footage. The quick way always works.
+        peopleId: () => from.mediaId == clip.mediaId ? from.peopleId : null,
+      );
+    }
+    if (parts.contains(LookPart.mask) &&
+        (from.mask == null || fits(from.mask!)) &&
+        !(next.onlyPeople && from.mask?.shape == MaskShape.object)) {
+      useProps((prop) => prop.isMask);
+      next = next.copyWith(mask: () => from.mask);
+    }
+    if (parts.contains(LookPart.selections) && !clip.isBuiltIn) {
+      next = next.copyWith(
+        areas: [
+          for (final area in from.areas)
+            if (fits(area.mask))
+              Area(
+                id: newId(),
+                mask: area.mask,
+                grade: area.grade,
+                props: {
+                  for (final e in area.props.entries)
+                    e.key: _retimed(e.value, from, clip),
+                },
+              ),
+        ],
+      );
+    }
+    return [next];
+  });
+}
+
+/// The keyframes of [value], which belong to [from], as long after the start
+/// of [to] as they were after that of [from].
+Animated _retimed(Animated value, Clip from, Clip to) {
+  if (!value.moves) return value;
+  final faster =
+      (to.sourceDuration / to.duration) / (from.sourceDuration / from.duration);
+  final keys = <int, Keyframe>{};
+  for (final k in value.keys) {
+    final at = to.sourceIn + ((k.at - from.sourceIn) * faster).round();
+    keys[at] = Keyframe(at, k.value, k.easing);
+  }
+  return Animated.keyed([...keys.values]);
+}
 
 Project _maskSet(Project p, _Args a, String Function() _) =>
     _onClip(p, a, (t, track, clip) {

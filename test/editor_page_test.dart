@@ -223,6 +223,8 @@ void main() {
         matching: find.byType(Scrollable),
       ),
     );
+    await t.ensureVisible(find.text('Find tool'));
+    await t.pumpAndSettle();
     await t.tap(find.text('Find tool'));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), 'voi');
@@ -529,7 +531,6 @@ void main() {
         );
         await t.pump(const Duration(milliseconds: 50));
       }
-      await t.pumpAndSettle();
     }
 
     await t.tapAt(t.getCenter(find.byType(PreviewView)));
@@ -540,6 +541,48 @@ void main() {
     expect(find.text('No room'), findsOneWidget);
     expect(find.text('Remove Object 1'), findsOneWidget);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('adjustments are pasted in the parts that are chosen', (t) async {
+    await open(t);
+    await t.tap(find.text('Split'));
+    await t.pumpAndSettle();
+    await t.dragFrom(const Offset(300, 600), const Offset(-60, 0));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Split'));
+    await t.pumpAndSettle();
+    final c = t.widget<TimelineView>(find.byType(TimelineView)).controller;
+    final [first, second] = c.mainTrack.clips;
+    c.edit('grade_set', {'clipId': first.id, 'exposure': 1.0});
+    c.edit('clip_set', {'clipId': first.id, 'flipX': true});
+    c.select(first.id);
+    c.copy();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('Copied.'), findsOneWidget);
+    // Not for the copied clip itself.
+    expect(find.text('Paste adjustments', skipOffstage: false), findsNothing);
+    c.select(second.id);
+    await t.pumpAndSettle();
+    final row = find.descendant(
+      of: find.byKey(const ValueKey('tools')),
+      matching: find.byType(Scrollable),
+    );
+    final tool = find.text('Paste adjustments');
+    await t.scrollUntilVisible(tool, 80, scrollable: row);
+    await t.ensureVisible(tool);
+    await t.pumpAndSettle();
+    await t.tap(tool);
+    await t.pumpAndSettle();
+    // Only what the copied clip has.
+    expect(find.byType(CheckboxListTile), findsNWidgets(2));
+    await t.tap(find.text('Crop and mirror'));
+    await t.pump();
+    await t.tap(find.text('Paste').last);
+    await t.pumpAndSettle();
+    final pasted = c.mainTrack.clips.last;
+    expect(pasted.grade.props, {GradeProp.exposure: 1});
+    expect(pasted.flipX, isFalse);
   });
 
   testWidgets('smart tools say why they cannot run', (t) async {
@@ -583,10 +626,12 @@ void main() {
     await group('AI tools');
     // A photo does not shake, whatever the phone can do.
     await t.tap(find.text('Stabilise'));
-    await t.pumpAndSettle();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
     expect(find.text('This is only for videos'), findsOneWidget);
     await t.tap(find.text('Erase object'));
-    await t.pumpAndSettle();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
     expect(find.textContaining('needs more memory'), findsOneWidget);
     expect(find.textContaining('Tap the object'), findsNothing);
     // This one works on every phone.
@@ -594,7 +639,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Cut out people'), findsOneWidget);
     // Its better way needs the model, so only that one is grey.
-    expect(find.textContaining('needs more memory'), findsNWidgets(2));
+    expect(find.textContaining('needs more memory'), findsOneWidget);
     await t.tap(find.text('Quick'));
     await t.pumpAndSettle();
     expect(t.widget<Switch>(find.byType(Switch)).value, isTrue);

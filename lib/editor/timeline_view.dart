@@ -15,6 +15,7 @@ import 'marker_dialog.dart';
 import 'timeline_math.dart';
 import 'transition_sheet.dart';
 import 'waveform_painter.dart';
+import '../widgets/notice.dart';
 
 /// Tracks that slide under a playhead fixed in the middle.
 class TimelineView extends StatefulWidget {
@@ -949,13 +950,16 @@ class _ClipBoxState extends State<_ClipBox> {
                 ? _c.select(_clip.id)
                 : _c.toggleMarked(_clip.id),
             onLongPressStart: (d) {
-              if (widget.track.locked) return _c.report('The track is locked');
+              if (widget.track.locked) {
+                return _c.report('The track is locked', NoticeKind.warning);
+              }
               if (_c.marked case final marked?) {
                 if (!marked.contains(_clip.id)) return;
                 if (!_c.canMoveMarked) {
                   return _c.report(
                     'Clips on the main track or a locked track cannot be '
                     'moved together',
+                    NoticeKind.warning,
                   );
                 }
               }

@@ -11,6 +11,7 @@ import 'follow.dart';
 import 'object_tools.dart';
 import '../engine/media_engine.dart';
 import 'work_on.dart';
+import '../widgets/notice.dart';
 
 /// Makes the picture of a shaky camera calm.
 class SteadyPanel extends StatefulWidget {
@@ -59,7 +60,10 @@ class _SteadyPanelState extends State<SteadyPanel> {
       if (mounted && key == _zoomOf) setState(() => _zoom = zoom);
     } on Exception catch (e) {
       if (!mounted || key != _zoomOf) return;
-      _c.report('The movement of the camera cannot be read: $e');
+      _c.report(
+        'The movement of the camera cannot be read: $e',
+        NoticeKind.error,
+      );
     }
   }
 
@@ -206,7 +210,9 @@ class _FollowPanelState extends State<FollowPanel> {
   }
 
   Future<void> _pick() async {
-    if (_c.models.problem case final problem?) return _c.report(problem);
+    if (_c.models.problem case final problem?) {
+      return _c.report(problem, NoticeKind.warning);
+    }
     if (!await canStartFollowing(context, _c) || !mounted) return;
     _c.useTouch(this, PreviewTouch.object);
     setState(() => _picks = true);
@@ -222,7 +228,9 @@ class _FollowPanelState extends State<FollowPanel> {
     String done,
   ) async {
     final edits = await workOn(_c, title, work);
-    if (edits != null && _c.run(edits, group: group) != null) _c.report(done);
+    if (edits != null && _c.run(edits, group: group) != null) {
+      _c.report(done, NoticeKind.success);
+    }
   }
 
   Future<void> _attachToScene() async {

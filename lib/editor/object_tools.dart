@@ -10,10 +10,13 @@ import '../widgets/scene_icons.dart';
 import 'editor_controller.dart';
 import 'improver.dart';
 import 'work_on.dart';
+import '../widgets/notice.dart';
 
 /// Lets the next touch of the preview select an object.
 Future<void> pickObject(BuildContext context, EditorController c) async {
-  if (c.models.problem case final problem?) return c.report(problem);
+  if (c.models.problem case final problem?) {
+    return c.report(problem, NoticeKind.warning);
+  }
   if (!await needModel(context, c.models, SmartModel.tracker)) return;
   if (context.mounted) c.touch.value = PreviewTouch.object;
 }
@@ -28,7 +31,9 @@ Future<void> pickBody(
   EditorController c,
   String part,
 ) async {
-  if (c.models.problem case final problem?) return c.report(problem);
+  if (c.models.problem case final problem?) {
+    return c.report(problem, NoticeKind.warning);
+  }
   final (track, clip) = c.selected ?? (null, null);
   if (track == null || clip == null) return;
   if (!await needModel(context, c.models, SmartModel.body)) return;
@@ -162,7 +167,12 @@ class _ObjectToolsState extends State<ObjectTools> {
       group: group,
       object: object,
     );
-    if (done) _c.report('${object.name} is gone. Undo brings it back');
+    if (done) {
+      _c.report(
+        '${object.name} is gone. Undo brings it back',
+        NoticeKind.success,
+      );
+    }
   }
 
   @override

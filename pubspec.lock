@@ -494,14 +494,14 @@ packages:
       path: "packages/scene_bridge"
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.0.1"
   scene_core:
     dependency: "direct main"
     description:
       path: "packages/scene_core"
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.0.1"
   sky_engine:
     dependency: transitive
     description: flutter

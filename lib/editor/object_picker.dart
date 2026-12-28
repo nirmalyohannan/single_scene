@@ -11,6 +11,7 @@ import '../engine/media_engine.dart';
 import '../smart/smart_models.dart';
 import 'editor_controller.dart';
 import 'placement.dart';
+import '../widgets/notice.dart';
 
 /// The part of a file that a clip shows, with what its transitions need.
 FootagePart footageOf(Project project, Track track, Clip clip) {
@@ -75,7 +76,10 @@ class ObjectPicker extends ChangeNotifier {
       _moment = momentOf(_c.project, clip, now.$2);
     }
     if (touches.length == _most) {
-      _c.report('Up to $_most touches. Start again to select something else');
+      _c.report(
+        'Up to $_most touches. Start again to select something else',
+        NoticeKind.warning,
+      );
       return;
     }
     touches.add((onPicture(clip, point), _adds || touches.isEmpty));
@@ -110,7 +114,10 @@ class ObjectPicker extends ChangeNotifier {
     } on PlatformException catch (e) {
       if (asked != _asked) return;
       reset();
-      _c.report('The object could not be found: ${e.message}');
+      _c.report(
+        'The object could not be found: ${e.message}',
+        NoticeKind.error,
+      );
     }
     if (_disposed || asked != _asked) return;
     _busy = false;

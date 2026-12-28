@@ -15,6 +15,7 @@ import '../theme.dart';
 import '../widgets/scene_icons.dart';
 import 'space_bar.dart';
 import 'storage_page.dart';
+import '../widgets/notice.dart';
 
 /// Everything that is about the whole app and not about one project.
 class SettingsPage extends StatefulWidget {
@@ -75,7 +76,9 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       await widget.store.saveProxyChoice(on);
     } on FileSystemException catch (e) {
-      if (mounted) sayIn(context, 'Could not save: ${e.message}');
+      if (mounted) {
+        sayIn(context, 'Could not save: ${e.message}', NoticeKind.error);
+      }
     }
   }
 
@@ -197,16 +200,10 @@ class _SettingsPageState extends State<SettingsPage> {
             onChanged: _turnCopies,
           ),
           _heading('About'),
-          _entry(
-            SceneIcons.info,
-            'Single Scene${_version == null ? '' : ' $_version'}',
-            'Licences of the parts it is made of',
-            () => showLicensePage(
-              context: context,
-              applicationName: 'Single Scene',
-              applicationVersion: _version,
-            ),
-            opens: true,
+          ListTile(
+            leading: const Icon(SceneIcons.info),
+            title: const Text('Single Scene'),
+            subtitle: Text(_version == null ? '' : 'Version $_version'),
           ),
         ],
       ),

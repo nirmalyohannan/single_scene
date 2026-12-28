@@ -123,7 +123,7 @@ Future<Map<String, Object?>?> answerMcp(
               ? asked
               : _versions.first,
           'capabilities': {'tools': <String, Object?>{}},
-          'serverInfo': {'name': 'single-scene', 'version': '0.1.0'},
+          'serverInfo': {'name': 'single-scene', 'version': '0.0.1'},
           'instructions': ?grant.instructions,
         },
       };

@@ -22,6 +22,7 @@ import 'object_picker.dart';
 import 'placement.dart';
 import 'proxies.dart';
 import 'timeline_math.dart';
+import '../widgets/notice.dart';
 
 /// What a touch on the preview changes.
 enum PreviewTouch {
@@ -49,7 +50,7 @@ class EditorController extends ChangeNotifier {
     models.addListener(notifyListeners);
     _subscriptions = [
       _engine.positions.listen(_onPosition),
-      _engine.previewErrors.listen(_report),
+      _engine.previewErrors.listen(_fail),
     ];
   }
 
@@ -58,7 +59,7 @@ class EditorController extends ChangeNotifier {
   final MediaEngine _engine;
 
   /// Small copies of the videos, for a smooth preview.
-  late final proxies = Proxies(_store, _engine, project.id, _report);
+  late final proxies = Proxies(_store, _engine, project.id, _fail);
   var _shownProxies = 0;
 
   MediaEngine get engine => _engine;
@@ -142,20 +143,21 @@ class EditorController extends ChangeNotifier {
         );
       }
     } on PlatformException catch (e) {
-      _report(e.message ?? 'The files could not be opened');
+      _fail(e.message ?? 'The files could not be opened');
     } on FileSystemException catch (e) {
-      _report('Could not save: ${e.osError?.message ?? e.message}');
+      _fail('Could not save: ${e.osError?.message ?? e.message}');
     }
     final unknown = [
       for (final a in found)
         if (a.kind == AttachmentKind.other) a.name,
     ];
     if (failed.isNotEmpty) {
-      _report('Could not read ${failed.join(', ')}');
+      _fail('Could not read ${failed.join(', ')}');
     } else if (unknown.isNotEmpty) {
-      _report(
+      _say(
         'The AI cannot look inside ${unknown.join(', ')}. It only gets the '
         'name and size',
+        NoticeKind.info,
       );
     }
     return found;
@@ -287,7 +289,7 @@ class EditorController extends ChangeNotifier {
       !await _engine.mayReadSpeech();
   Future<void> askToReadSpeech() => _engine.askToReadSpeech();
 
-  final _messages = StreamController<String>.broadcast();
+  final _messages = StreamController<Notice>.broadcast();
   final _thumbnails = <(String, int), Future<Uint8List?>>{};
   final _positions = <String, int>{};
   final _zooms = <String, double>{};
@@ -328,7 +330,7 @@ class EditorController extends ChangeNotifier {
   int? textureId;
 
   /// Problems to show to the user.
-  Stream<String> get messages => _messages.stream;
+  Stream<Notice> get messages => _messages.stream;
   Project get project => editor.project;
   Timeline get timeline => project.timelineById(_timelineId);
   bool get playing => _playing;
@@ -383,10 +385,13 @@ class EditorController extends ChangeNotifier {
   }
 
   /// Shows a message to the user.
-  void report(String message) => _report(message);
+  void report(String message, [NoticeKind kind = NoticeKind.info]) =>
+      _say(message, kind);
 
-  void _report(String message) {
-    if (!_disposed) _messages.add(message);
+  void _fail(String message) => _say(message, NoticeKind.error);
+
+  void _say(String message, NoticeKind kind) {
+    if (!_disposed) _messages.add((text: message, kind: kind));
   }
 
   void _onPosition((int, bool) update) {
@@ -540,7 +545,7 @@ class EditorController extends ChangeNotifier {
       _changed();
       return result;
     } on EditException catch (e) {
-      _report(e.message);
+      _say(e.message, NoticeKind.warning);
       return null;
     }
   }
@@ -752,7 +757,9 @@ class EditorController extends ChangeNotifier {
     final line = maskLine.value;
     maskLine.value = const [];
     touch.value = PreviewTouch.mask;
-    if (line.length < 8) return _report('Draw all the way around it');
+    if (line.length < 8) {
+      return _say('Draw all the way around it', NoticeKind.warning);
+    }
     final step = max(1, (line.length / 200).ceil());
     final view = Size(timeline.width.toDouble(), timeline.height.toDouble());
     setShape({
@@ -845,9 +852,7 @@ class EditorController extends ChangeNotifier {
       }
       addCaptions(parseSubtitles(source));
     } on FileSystemException catch (e) {
-      _report(
-        'Could not read ${file.name}: ${e.osError?.message ?? e.message}',
-      );
+      _fail('Could not read ${file.name}: ${e.osError?.message ?? e.message}');
     }
   }
 
@@ -875,13 +880,13 @@ class EditorController extends ChangeNotifier {
     final spoken = timeline;
     final scene = sceneOf(project, spoken);
     if ((scene['audioClips']! as List).isEmpty) {
-      return _report('This timeline has no sound');
+      return _say('This timeline has no sound', NoticeKind.info);
     }
     try {
       if (_playing) await _engine.pause();
       final words = await _engine.speech(scene, language);
       if (_disposed || _timelineId != spoken.id) return;
-      if (words.isEmpty) return _report('No speech was found');
+      if (words.isEmpty) return _say('No speech was found', NoticeKind.info);
       final captions = captionsFromWords(
         words,
         spoken.duration,
@@ -898,7 +903,7 @@ class EditorController extends ChangeNotifier {
       ], words: highlightWords ? [for (final c in captions) c.words] : null);
     } on PlatformException catch (e) {
       if (e.code != 'cancelled') {
-        _report('Could not create captions: ${e.message}');
+        _fail('Could not create captions: ${e.message}');
       }
     }
   }
@@ -921,7 +926,9 @@ class EditorController extends ChangeNotifier {
             ],
           ),
     ];
-    if (spans.isEmpty) return _report('There are no captions to add');
+    if (spans.isEmpty) {
+      return _say('There are no captions to add', NoticeKind.info);
+    }
     final group = randomId();
     final layer = _newLayer(group);
     if (layer == null) return;
@@ -961,13 +968,18 @@ class EditorController extends ChangeNotifier {
             if (c.text case final text?)
               (start: c.start, end: c.end, text: text.text),
     ]..sort((a, b) => a.start.compareTo(b.start));
-    if (captions.isEmpty) return _report('This timeline has no text');
+    if (captions.isEmpty) {
+      return _say('This timeline has no text', NoticeKind.info);
+    }
     final name = timeline.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
     try {
       await _engine.saveText(writeSrt(captions), '$name.srt');
-      _report('Saved in Downloads, in the folder Single Scene');
+      _say(
+        'Saved in Downloads, in the folder Single Scene',
+        NoticeKind.success,
+      );
     } on PlatformException catch (e) {
-      _report('Could not save: ${e.message}');
+      _fail('Could not save: ${e.message}');
     }
   }
 
@@ -1030,9 +1042,9 @@ class EditorController extends ChangeNotifier {
         }),
       ], group: group);
     } on PlatformException {
-      _report('${file.name} is not a font that Android can use');
+      _fail('${file.name} is not a font that Android can use');
     } on FileSystemException catch (e) {
-      _report('Could not save: ${e.osError?.message ?? e.message}');
+      _fail('Could not save: ${e.osError?.message ?? e.message}');
     }
   }
 
@@ -1225,7 +1237,7 @@ class EditorController extends ChangeNotifier {
       if (_disposed || selected?.$2.id != clip.id) return;
       setProps({ClipProp.focusAt: near});
     } on PlatformException catch (e) {
-      _report('That did not work: ${e.message}');
+      _fail('That did not work: ${e.message}');
     }
   }
 
@@ -1259,7 +1271,7 @@ class EditorController extends ChangeNotifier {
         }),
       ]);
     } on PlatformException catch (e) {
-      _report('Could not read the clip: ${e.message}');
+      _fail('Could not read the clip: ${e.message}');
     }
   }
 
@@ -1280,7 +1292,9 @@ class EditorController extends ChangeNotifier {
       ];
       if (_disposed) return;
       final props = autoGrade(frames);
-      if (props.isEmpty) return _report('There is too little to go by here');
+      if (props.isEmpty) {
+        return _say('There is too little to go by here', NoticeKind.warning);
+      }
       run([
         CommandCall('grade_set', {
           'timelineId': timelineId,
@@ -1289,7 +1303,7 @@ class EditorController extends ChangeNotifier {
         }),
       ]);
     } on PlatformException catch (e) {
-      _report('Could not read the clip: ${e.message}');
+      _fail('Could not read the clip: ${e.message}');
     }
   }
 
@@ -1342,9 +1356,9 @@ class EditorController extends ChangeNotifier {
         editGrade('grade_set_lut', {'lutId': added.createdIds.single}, group);
       }
     } on PlatformException catch (e) {
-      _report('Could not read ${file.name}: ${e.message}');
+      _fail('Could not read ${file.name}: ${e.message}');
     } on FileSystemException catch (e) {
-      _report('Could not save: ${e.osError?.message ?? e.message}');
+      _fail('Could not save: ${e.osError?.message ?? e.message}');
     }
   }
 
@@ -1408,7 +1422,7 @@ class EditorController extends ChangeNotifier {
       _savedLooks = await _store.loadLooks();
       if (!_disposed) notifyListeners();
     } on Object {
-      _report('Your saved grades could not be read');
+      _fail('Your saved grades could not be read');
     }
   }
 
@@ -1431,7 +1445,7 @@ class EditorController extends ChangeNotifier {
       _savedLooks = looks;
       if (!_disposed) notifyListeners();
     } on FileSystemException catch (e) {
-      _report('Could not save: ${e.osError?.message ?? e.message}');
+      _fail('Could not save: ${e.osError?.message ?? e.message}');
     }
   }
 
@@ -1723,7 +1737,10 @@ class EditorController extends ChangeNotifier {
     bool under(Clip c) => at > c.start && at < c.end;
     final clip = selected?.$2 ?? mainTrack.clips.where(under).firstOrNull;
     if (clip == null || !under(clip)) {
-      return _report('Move the playhead inside a clip to split it');
+      return _say(
+        'Move the playhead inside a clip to split it',
+        NoticeKind.warning,
+      );
     }
     edit('clip_split', {'clipId': clip.id, 'atFrame': _frame});
   }
@@ -1802,6 +1819,40 @@ class EditorController extends ChangeNotifier {
     if (clip == null) return;
     _copied = (timelineId: _timelineId, clipId: clip.id);
     notifyListeners();
+    report('Copied. Select other clips to paste only its adjustments');
+  }
+
+  /// The clip that was copied, as it is now, unless it was deleted.
+  Clip? get copiedClip => switch (_copied) {
+    null => null,
+    (:final timelineId, :final clipId) =>
+      project.timelines
+          .where((t) => t.id == timelineId)
+          .expand((t) => t.tracks)
+          .expand((t) => t.clips)
+          .where((c) => c.id == clipId)
+          .firstOrNull,
+  };
+
+  /// Gives the selected or the marked clips some adjustments of the copied
+  /// one, as one undo step.
+  void pasteLook(Set<LookPart> parts) {
+    final copied = _copied;
+    if (copied == null) return;
+    final to = _marked ?? {?_selectedClipId};
+    final done = run([
+      for (final track in timeline.tracks)
+        for (final clip in track.clips)
+          if (to.contains(clip.id) && clip.id != copied.clipId)
+            CommandCall('clip_paste_look', {
+              'timelineId': _timelineId,
+              'clipId': clip.id,
+              'fromClipId': copied.clipId,
+              'fromTimelineId': copied.timelineId,
+              for (final part in parts) part.name: true,
+            }),
+    ]);
+    if (done != null) report('Adjustments pasted', NoticeKind.success);
   }
 
   /// Pastes into the open timeline, which can differ from the copied clip's.
@@ -1819,7 +1870,7 @@ class EditorController extends ChangeNotifier {
     } on Object {
       _copied = null;
       notifyListeners();
-      return _report('The copied clip no longer exists');
+      return _say('The copied clip no longer exists', NoticeKind.warning);
     }
     final group = randomId();
     final track = from.kind == TrackKind.audio
@@ -1894,7 +1945,7 @@ class EditorController extends ChangeNotifier {
       await _engine.openCamera(video: video);
       _atCamera = true;
     } on PlatformException catch (e) {
-      _report(e.message ?? 'The camera could not be opened');
+      _fail(e.message ?? 'The camera could not be opened');
     }
   }
 
@@ -1930,7 +1981,7 @@ class EditorController extends ChangeNotifier {
     try {
       await _store.saveToolOrder(order);
     } on FileSystemException {
-      _report('The order of the tools could not be saved');
+      _fail('The order of the tools could not be saved');
     }
   }
 
@@ -1949,11 +2000,11 @@ class EditorController extends ChangeNotifier {
       for (final file in picked) {
         if (!await _importOne(file)) failed.add(file.name);
       }
-      if (failed.isNotEmpty) _report('Could not read ${failed.join(', ')}');
+      if (failed.isNotEmpty) _fail('Could not read ${failed.join(', ')}');
     } on PlatformException catch (e) {
-      _report(e.message ?? 'The files could not be opened');
+      _fail(e.message ?? 'The files could not be opened');
     } on FileSystemException catch (e) {
-      _report('Could not save the media: ${e.osError?.message ?? e.message}');
+      _fail('Could not save the media: ${e.osError?.message ?? e.message}');
     } finally {
       _importing = false;
       if (!_disposed) notifyListeners();
@@ -2096,9 +2147,9 @@ class EditorController extends ChangeNotifier {
             author: author,
           );
     } on PlatformException catch (e) {
-      _report('Could not add the sound: ${e.message}');
+      _fail('Could not add the sound: ${e.message}');
     } on FileSystemException catch (e) {
-      _report('Could not save: ${e.osError?.message ?? e.message}');
+      _fail('Could not save: ${e.osError?.message ?? e.message}');
     }
     return false;
   }
@@ -2107,9 +2158,9 @@ class EditorController extends ChangeNotifier {
     try {
       await listen((await _effectFile(name)).path);
     } on PlatformException catch (e) {
-      _report('Could not play: ${e.message}');
+      _fail('Could not play: ${e.message}');
     } on FileSystemException catch (e) {
-      _report('Could not play: ${e.osError?.message ?? e.message}');
+      _fail('Could not play: ${e.osError?.message ?? e.message}');
     }
   }
 
@@ -2125,9 +2176,9 @@ class EditorController extends ChangeNotifier {
       final path = await _store.importFile(project.id, file, '$name.m4a');
       if (!_disposed) _addMedia(facts, path, title, at);
     } on PlatformException catch (e) {
-      _report('Could not add the sound: ${e.message}');
+      _fail('Could not add the sound: ${e.message}');
     } on FileSystemException catch (e) {
-      _report('Could not save: ${e.osError?.message ?? e.message}');
+      _fail('Could not save: ${e.osError?.message ?? e.message}');
     }
   }
 
@@ -2192,14 +2243,17 @@ class EditorController extends ChangeNotifier {
     try {
       if (_playing) await _engine.pause();
       if (!await _engine.startVoice()) {
-        return _report('Allow the microphone to record a voice-over');
+        return _say(
+          'Allow the microphone to record a voice-over',
+          NoticeKind.warning,
+        );
       }
       _recordingFrom = position.value;
       notifyListeners();
       await _updatePreview();
       if (position.value < timeline.duration) await _engine.play();
     } on PlatformException catch (e) {
-      _report('Could not record: ${e.message}');
+      _fail('Could not record: ${e.message}');
     }
   }
 
@@ -2212,7 +2266,7 @@ class EditorController extends ChangeNotifier {
       await _engine.pause();
       final file = await _engine.stopVoice();
       final facts = file == null ? null : await _engine.probe(file);
-      if (facts == null) return _report('Nothing was recorded');
+      if (facts == null) return _say('Nothing was recorded', NoticeKind.info);
       final path = await _store.importFile(
         project.id,
         File(file!),
@@ -2220,9 +2274,9 @@ class EditorController extends ChangeNotifier {
       );
       if (!_disposed) _addMedia(facts, path, 'Voice-over', from);
     } on PlatformException catch (e) {
-      _report('Could not record: ${e.message}');
+      _fail('Could not record: ${e.message}');
     } on FileSystemException catch (e) {
-      _report('Could not save: ${e.osError?.message ?? e.message}');
+      _fail('Could not save: ${e.osError?.message ?? e.message}');
     } finally {
       if (!_disposed) await _updatePreview();
     }
@@ -2253,10 +2307,12 @@ class EditorController extends ChangeNotifier {
       final onsets = await _engine.onsets(media.path);
       final beats = await compute(findBeats, onsets);
       if (_disposed) return;
-      if (beats.isEmpty) return _report('No steady beat was found');
+      if (beats.isEmpty) {
+        return _say('No steady beat was found', NoticeKind.info);
+      }
       _setBeats(media, beats);
     } on PlatformException catch (e) {
-      _report('Could not read the sound: ${e.message}');
+      _fail('Could not read the sound: ${e.message}');
     } finally {
       _listening = false;
       if (!_disposed) notifyListeners();
@@ -2284,7 +2340,7 @@ class EditorController extends ChangeNotifier {
         max(from, until),
       );
       if (_disposed) return;
-      if (loudness == null) return _report('This part is silent');
+      if (loudness == null) return _say('This part is silent', NoticeKind.info);
       final volume = pow(10, (_targetLoudness - loudness) / 20).toDouble();
       run([
         CommandCall('clip_set', {
@@ -2294,10 +2350,13 @@ class EditorController extends ChangeNotifier {
         }),
       ]);
       if (volume > ClipProp.volume.max) {
-        _report('This is very quiet, so it is as loud as it can be');
+        _say(
+          'This is very quiet, so it is as loud as it can be',
+          NoticeKind.info,
+        );
       }
     } on PlatformException catch (e) {
-      _report('Could not read the sound: ${e.message}');
+      _fail('Could not read the sound: ${e.message}');
     } finally {
       _listening = false;
       if (!_disposed) notifyListeners();
@@ -2323,7 +2382,7 @@ class EditorController extends ChangeNotifier {
         }),
       ]);
     } on PlatformException catch (e) {
-      _report('Could not read the sound: ${e.message}');
+      _fail('Could not read the sound: ${e.message}');
     } finally {
       _listening = false;
       if (!_disposed) notifyListeners();
@@ -2371,7 +2430,7 @@ class EditorController extends ChangeNotifier {
         await _store.save(current);
         _saved = current;
       } on FileSystemException catch (e) {
-        _report('Could not save: ${e.osError?.message ?? e.message}');
+        _fail('Could not save: ${e.osError?.message ?? e.message}');
       }
     });
   }

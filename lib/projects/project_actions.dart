@@ -3,10 +3,14 @@ import 'package:flutter/material.dart';
 import '../ai/ai_session.dart';
 import '../data/project_store.dart';
 import '../engine/media_engine.dart';
+import '../widgets/notice.dart';
 
-void sayIn(BuildContext context, String text) {
-  if (!context.mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+void sayIn(
+  BuildContext context,
+  String text, [
+  NoticeKind kind = NoticeKind.info,
+]) {
+  if (context.mounted) showNotice(context, text, kind);
 }
 
 /// Whether something is changing this project, which rules out other changes.
@@ -22,7 +26,7 @@ bool isBusy(
       : engine.work.isIn(item.id)
       ? engine.work.problem ?? 'Something is still going on in "${item.name}"'
       : null;
-  if (reason != null) sayIn(context, reason);
+  if (reason != null) sayIn(context, reason, NoticeKind.warning);
   return reason != null;
 }
 

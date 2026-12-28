@@ -121,6 +121,8 @@ abstract final class SceneIcons {
   static const gallery = IconData(0xe836, fontFamily: _lines);
 
   /// ear
+  static const warning = IconData(0xe4e0, fontFamily: _filled);
+  static const error = IconData(0xe4e2, fontFamily: _filled);
   static const viewGrid = IconData(0xe464, fontFamily: _lines);
   static const viewList = IconData(0xe2f0, fontFamily: _lines);
   static const viewLarge = IconData(0xe45e, fontFamily: _lines);

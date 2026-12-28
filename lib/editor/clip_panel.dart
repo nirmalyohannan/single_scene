@@ -12,6 +12,7 @@ import 'depth_tools.dart';
 import 'mask_controls.dart';
 import 'speed_sheet.dart';
 import 'timeline_math.dart';
+import '../widgets/notice.dart';
 
 /// Every setting of the selected clip, shown below the preview.
 class ClipPanel extends StatefulWidget {
@@ -236,7 +237,9 @@ class _ClipPanelState extends State<ClipPanel> {
                       if (!v && problem != null) {
                         return _set(clip, {'smooth': false});
                       }
-                      if (problem != null) return _c.report(problem);
+                      if (problem != null) {
+                        return _c.report(problem, NoticeKind.warning);
+                      }
                       showModalBottomSheet<void>(
                         context: context,
                         isScrollControlled: true,

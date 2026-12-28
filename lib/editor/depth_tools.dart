@@ -6,6 +6,7 @@ import '../smart/smart_models.dart';
 import 'editor_controller.dart';
 import 'mask_controls.dart';
 import 'work_on.dart';
+import '../widgets/notice.dart';
 
 /// The edits that blur what is far away, once it is known how near things are.
 List<CommandCall> blurBehind(
@@ -32,7 +33,9 @@ class DepthTools extends StatelessWidget {
 
   Future<void> _find(BuildContext context) async {
     final c = controller;
-    if (c.models.problem case final problem?) return c.report(problem);
+    if (c.models.problem case final problem?) {
+      return c.report(problem, NoticeKind.warning);
+    }
     if (!await needModel(context, c.models, SmartModel.depth)) return;
     final (track, clip) = c.selected ?? (null, null);
     if (track == null || clip == null || !context.mounted) return;

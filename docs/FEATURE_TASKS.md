@@ -19,7 +19,7 @@ Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator o
 - [x] Pictures of the projects, shown as a grid, a list or large tiles
 - [x] Tiles show what is going on in a project: AI, export or a smart tool with its progress, and how it ended
 - [x] Exports and smart tools go on in the background while another project is open
-- [x] Settings for the whole app: storage, backups, Auto Edit, smart tools, preview copies, licences
+- [x] Settings for the whole app: storage, backups, Auto Edit, smart tools, preview copies, version
 - [x] Storage: what the app and each project take, deleting projects, preview copies and temporary files
 
 ## 2. Timeline editing
@@ -50,6 +50,7 @@ Edits has only "Add version" in the project menu (S).
 - [x] P1 Create empty, clone, rename, reorder, delete with undo
 - [x] P1 Timeline tabs; each keeps its own playhead, zoom, aspect ratio and frame rate
 - [x] P2 Copy and paste clips between timelines
+- [x] Paste only the adjustments of a copied clip onto one or several clips, choosing which kinds; also a command for the AI
 - [x] P2 Reframe a clone to another aspect ratio: change the shape, then fit or fill all pictures in one step
 - [x] P7 Nested timelines (compound clips), with cycle detection. They cannot play backwards, and empty parts are black, not see-through
 - [x] P7 Compare two timelines: hold the other one's tab
