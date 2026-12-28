@@ -166,7 +166,7 @@ Measured on the Find X9 with made-up clips whose movement is known, and tried th
 - [x] Keep a person or thing in the middle, also to turn wide clips into upright ones
 - [x] Blur or pixelate a followed face or number plate in one step
 - [x] AI tools for all of these. Tested without a real AI
-- [ ] Gyro stabilisation, for files that contain gyro data (GoPro, Sony, Insta360, DJI). The Find X9 writes no motion track into its recordings (checked on 2026-12-28 with a 4K recording of its camera app), so this needs a file from such a camera. Gyroflow's code is GPL too; check its licence first
+- [ ] Gyro stabilisation, for files that contain gyro data (GoPro, Sony, Insta360, DJI). The Find X9 writes no motion track into its recordings (checked on 2026-12-28 with a 4K recording of its camera app), so this needs a file from such a camera. Pending until there is one (owner, 2026-12-28). Gyroflow's code is GPL too; check its licence first
 
 After changing the stabilisation of a clip, attach things to it again: their keyframes stay as they were.
 

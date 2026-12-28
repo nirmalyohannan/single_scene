@@ -159,15 +159,15 @@ void main() {
     expect(find.byTooltip('Video track'), findsNWidgets(2));
     // Layers are listed from the top.
     expect(t.getCenter(clips.first).dy, closeTo(main, 1));
-    expect(t.getCenter(clips.last).dy, closeTo(main + 60, 1));
+    expect(t.getCenter(clips.last).dy, closeTo(main + 54, 1));
 
     // Over the start of the other clip, it goes in front of it.
     finger = await hold(t, clips.first, const Offset(-90, 60));
     await finger.up();
     await t.pumpAndSettle();
     expect(clips, findsNWidgets(2));
-    expect(t.getCenter(clips.first).dy, closeTo(main + 60, 1));
-    expect(t.getCenter(clips.last).dy, closeTo(main + 60, 1));
+    expect(t.getCenter(clips.first).dy, closeTo(main + 54, 1));
+    expect(t.getCenter(clips.last).dy, closeTo(main + 54, 1));
     expect(
       find.text('Empty: drag a clip here, or tap to add to it'),
       findsOneWidget,
@@ -319,6 +319,43 @@ void main() {
     await t.tap(find.text('Main copy'));
     await t.pumpAndSettle();
     expect(zoom(), wide);
+  });
+
+  testWidgets('a pinch up and down changes the height of the tracks', (
+    t,
+  ) async {
+    await open(t);
+    Size size() => t.getSize(find.bySemanticsLabel('Clip Photo').first);
+    final usual = size();
+    expect(usual.height, 50);
+    final at = t.getCenter(find.bySemanticsLabel('Clip Photo').first);
+    Future<void> pinch(Offset from, Offset by) async {
+      final a = await t.startGesture(at - from);
+      final b = await t.startGesture(at + from);
+      await t.pump();
+      for (var i = 0; i < 6; i++) {
+        await a.moveBy(-by);
+        await b.moveBy(by);
+        await t.pump();
+      }
+      await a.up();
+      await b.up();
+      await t.pumpAndSettle();
+    }
+
+    // Not quite straight, as fingers are.
+    await pinch(const Offset(3, 30), const Offset(1, 5));
+    final tall = size();
+    expect(tall.height, greaterThan(usual.height * 1.5));
+    expect(tall.width, usual.width);
+    await pinch(const Offset(30, 3), const Offset(5, 1));
+    expect(size().height, tall.height);
+    expect(size().width, greaterThan(usual.width * 1.2));
+    // Never too small to use.
+    for (var i = 0; i < 4; i++) {
+      await pinch(const Offset(3, 60), const Offset(0, -8));
+    }
+    expect(size().height, closeTo(54 * 0.7 - 4, 0.01));
   });
 
   testWidgets('the picture grows by its arrow and by a swipe', (t) async {

@@ -505,6 +505,9 @@ class EditorController extends ChangeNotifier {
   /// Pixels per second on the timeline.
   final zoom = ValueNotifier(60.0);
 
+  /// How tall the tracks are, 1 for the usual height.
+  final trackSize = ValueNotifier(1.0);
+
   /// The timeline in the preview: the open one, unless another is compared.
   Timeline get shown =>
       project.timelines.where((t) => t.id == _comparedId).firstOrNull ??
@@ -2411,6 +2414,7 @@ class EditorController extends ChangeNotifier {
     unawaited(_messages.close());
     position.dispose();
     zoom.dispose();
+    trackSize.dispose();
     scope.dispose();
     sketch.dispose();
     super.dispose();

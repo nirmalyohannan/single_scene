@@ -190,7 +190,9 @@ Built on 2026-12-28. How it works: ADR 0011.
 
 1. With the owner: a request with a real API key, and Tailscale.
 2. Stabilise a real walking shot and hide a real face, and look at both.
-3. Gyro data only with a file from a camera that writes it.
+3. Gyro data: pending until there is a file from a camera that writes it.
+4. Try the vertical pinch for the height of the tracks with real fingers; it has a widget test only.
+5. Open with the owner: small on-device AI (Gemini Nano through ML Kit) for short requests. The Find X9 is on Google's list for Nano 4, but the usual limit is 4,000 tokens, and our tools alone are about 58,000 characters. So it cannot run Auto Edit as it is.
 
 ## Handover history
 

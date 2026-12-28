@@ -37,7 +37,7 @@ class EditorLayout extends StatelessWidget {
   static const _tabs = 44.0;
   static const _controls = 48.0;
   static const _tools = 68.0;
-  static const _strip = 60.0;
+  static const _strip = 54.0;
 
   @override
   Widget build(BuildContext context) {

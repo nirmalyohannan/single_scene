@@ -37,7 +37,53 @@ class _TimelineViewState extends State<TimelineView>
     vsync: this,
   )..addListener(() => _c.seek(_fling.value.round()));
 
+  static const _minSize = 0.7;
+  static const _maxSize = 2.0;
+
   double _startZoom = 60;
+  double _startSize = 1;
+
+  /// The fingers on the timeline. Two of them pinch across for the time, or
+  /// up and down for the height of the tracks, whichever they do first.
+  final _fingers = <int, Offset>{};
+  Offset _startSpan = Offset.zero;
+  Axis? _pinch;
+
+  Offset get _span {
+    final [a, b, ...] = _fingers.values.toList();
+    return Offset((a.dx - b.dx).abs(), (a.dy - b.dy).abs());
+  }
+
+  void _fingerDown(PointerDownEvent e) {
+    _fingers[e.pointer] = e.position;
+    if (_fingers.length != 2) return;
+    _startSpan = _span;
+    _startSize = _c.trackSize.value;
+    // The list of tracks must not scroll with one of the fingers.
+    setState(() => _pinch = null);
+  }
+
+  void _fingerUp(PointerEvent e) {
+    if (_fingers.remove(e.pointer) != null && _fingers.length == 1) {
+      setState(() {});
+    }
+  }
+
+  void _resizeTracks(double focus) {
+    final before = _c.trackSize.value;
+    // Fingers that started side by side would jump between extremes.
+    final size = (_startSize * max(24, _span.dy) / max(24, _startSpan.dy))
+        .clamp(_minSize, _maxSize);
+    if (size == before) return;
+    _c.trackSize.value = size;
+    if (!_scroll.hasClients) return;
+    // What is between the fingers stays there.
+    final to = (_scroll.offset + focus) * size / before - focus;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.jumpTo(to.clamp(0.0, _scroll.position.maxScrollExtent));
+    });
+  }
 
   EditorController get _c => widget.controller;
   double get _zoom => _c.zoom.value;
@@ -182,7 +228,8 @@ class _TimelineViewState extends State<TimelineView>
       final rows = _listed;
       final (track, kind) =
           rows[rowAt([
-            for (final (track, kind) in rows) _TrackRow.heightOf(track, kind),
+            for (final (track, kind) in rows)
+              _TrackRow.heightOf(track, kind, _c.trackSize.value),
           ], box.globalToLocal(drag.at).dy + _scroll.offset)];
       if (kind == own.kind && !(track?.locked ?? false)) target = track;
     }
@@ -226,7 +273,8 @@ class _TimelineViewState extends State<TimelineView>
 
   /// The dragged clip under the finger.
   Widget _dragged(_Drag drag, double left, double viewWidth) {
-    final height = _TrackRow.heightOf(drag.track, drag.track.kind) - 4;
+    final height =
+        _TrackRow.heightOf(drag.track, drag.track.kind, _c.trackSize.value) - 4;
     return Positioned(
       left: left + _shift(drag) / _ticksPerPixel,
       top: drag.here.dy - height * 0.7,
@@ -251,7 +299,16 @@ class _TimelineViewState extends State<TimelineView>
   }
 
   void _onScale(ScaleUpdateDetails d) {
-    if (d.pointerCount > 1) {
+    if (d.pointerCount > 1 && !widget.strip && _fingers.length > 1) {
+      final change = _span - _startSpan;
+      _pinch ??= change.dy.abs() > change.dx.abs()
+          ? Axis.vertical
+          : Axis.horizontal;
+    }
+    if (d.pointerCount > 1 && _pinch == Axis.vertical) {
+      // Below the ruler.
+      if (_fingers.length > 1) _resizeTracks(d.localFocalPoint.dy - 24);
+    } else if (d.pointerCount > 1) {
       _c.zoom.value = (_startZoom * d.horizontalScale).clamp(
         _minZoom,
         _maxZoom,
@@ -283,124 +340,139 @@ class _TimelineViewState extends State<TimelineView>
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final middle = constraints.maxWidth / 2;
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.strip ? null : () => _c.select(null),
-        onScaleStart: (_) {
-          _fling.stop();
-          _startZoom = _zoom;
-        },
-        onScaleUpdate: _onScale,
-        onScaleEnd: _onScaleEnd,
-        child: ListenableBuilder(
-          listenable: Listenable.merge([_c, _c.position, _c.zoom]),
-          builder: (context, _) {
-            final timeline = _c.timeline;
-            final drag = _drag;
-            final landing = drag?.landing;
-            double x(int ticks) =>
-                middle + (ticks - _c.position.value) / _ticksPerPixel;
-            final playhead = Positioned(
-              left: middle - 1,
-              top: widget.strip ? 0 : 18,
-              bottom: 0,
-              child: IgnorePointer(
-                child: Container(width: 2, color: Colors.white),
-              ),
-            );
-            if (widget.strip) {
+      return Listener(
+        onPointerDown: _fingerDown,
+        onPointerMove: (e) => _fingers[e.pointer] = e.position,
+        onPointerUp: _fingerUp,
+        onPointerCancel: _fingerUp,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.strip ? null : () => _c.select(null),
+          onScaleStart: (_) {
+            _fling.stop();
+            _startZoom = _zoom;
+          },
+          onScaleUpdate: _onScale,
+          onScaleEnd: _onScaleEnd,
+          child: ListenableBuilder(
+            listenable: Listenable.merge([
+              _c,
+              _c.position,
+              _c.zoom,
+              _c.trackSize,
+            ]),
+            builder: (context, _) {
+              final timeline = _c.timeline;
+              final drag = _drag;
+              final landing = drag?.landing;
+              double x(int ticks) =>
+                  middle + (ticks - _c.position.value) / _ticksPerPixel;
+              final playhead = Positioned(
+                left: middle - 1,
+                top: widget.strip ? 0 : 18,
+                bottom: 0,
+                child: IgnorePointer(
+                  child: Container(width: 2, color: Colors.white),
+                ),
+              );
+              if (widget.strip) {
+                return Stack(
+                  children: [
+                    IgnorePointer(
+                      child: _TrackRow(
+                        controller: _c,
+                        track: _c.mainTrack,
+                        x: x,
+                        ticksPerPixel: _ticksPerPixel,
+                        width: constraints.maxWidth,
+                      ),
+                    ),
+                    playhead,
+                  ],
+                );
+              }
               return Stack(
                 children: [
-                  IgnorePointer(
-                    child: _TrackRow(
-                      controller: _c,
-                      track: _c.mainTrack,
-                      x: x,
-                      ticksPerPixel: _ticksPerPixel,
-                      width: constraints.maxWidth,
-                    ),
-                  ),
-                  playhead,
-                ],
-              );
-            }
-            return Stack(
-              children: [
-                Column(
-                  children: [
-                    SizedBox(
-                      height: 24,
-                      width: double.infinity,
-                      child: CustomPaint(
-                        painter: _Ruler(
-                          position: _c.position.value,
-                          zoom: _zoom,
-                          color: Theme.of(context).colorScheme.outline,
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        key: _rows,
-                        controller: _scroll,
-                        child: Column(
-                          children: [
-                            for (final (track, kind) in _listed)
-                              if (track == null)
-                                _NewTrack(
-                                  kind: kind,
-                                  onTap: () => _c.addTrack(kind),
-                                  landing:
-                                      drag?.track.kind == kind &&
-                                          landing!.track == null
-                                      ? (
-                                          x(landing.start),
-                                          drag!.clip.duration / _ticksPerPixel,
-                                        )
-                                      : null,
-                                )
-                              else
-                                _TrackRow(
-                                  key: ValueKey(track.id),
-                                  controller: _c,
-                                  track: track,
-                                  x: x,
-                                  ticksPerPixel: _ticksPerPixel,
-                                  width: constraints.maxWidth,
-                                  drag: this,
-                                ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                for (final marker in timeline.markers)
-                  if (x(marker.at) > -20 && x(marker.at) < middle * 2 + 20)
-                    Positioned(
-                      left: x(marker.at) - 14,
-                      top: 0,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => showMarkerDialog(context, _c, marker),
-                        child: SizedBox(
-                          width: 28,
-                          height: 24,
-                          child: Icon(
-                            SceneIcons.marker,
-                            size: 18,
-                            color: markerColor(marker.color),
-                            semanticLabel: 'Marker ${marker.name}',
+                  Column(
+                    children: [
+                      SizedBox(
+                        height: 24,
+                        width: double.infinity,
+                        child: CustomPaint(
+                          painter: _Ruler(
+                            position: _c.position.value,
+                            zoom: _zoom,
+                            color: Theme.of(context).colorScheme.outline,
                           ),
                         ),
                       ),
-                    ),
-                playhead,
-                if (drag != null)
-                  _dragged(drag, x(drag.clip.start), constraints.maxWidth),
-              ],
-            );
-          },
+                      Expanded(
+                        child: SingleChildScrollView(
+                          key: _rows,
+                          controller: _scroll,
+                          physics: _fingers.length > 1
+                              ? const NeverScrollableScrollPhysics()
+                              : null,
+                          child: Column(
+                            children: [
+                              for (final (track, kind) in _listed)
+                                if (track == null)
+                                  _NewTrack(
+                                    kind: kind,
+                                    onTap: () => _c.addTrack(kind),
+                                    landing:
+                                        drag?.track.kind == kind &&
+                                            landing!.track == null
+                                        ? (
+                                            x(landing.start),
+                                            drag!.clip.duration /
+                                                _ticksPerPixel,
+                                          )
+                                        : null,
+                                  )
+                                else
+                                  _TrackRow(
+                                    key: ValueKey(track.id),
+                                    controller: _c,
+                                    track: track,
+                                    x: x,
+                                    ticksPerPixel: _ticksPerPixel,
+                                    width: constraints.maxWidth,
+                                    drag: this,
+                                  ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  for (final marker in timeline.markers)
+                    if (x(marker.at) > -20 && x(marker.at) < middle * 2 + 20)
+                      Positioned(
+                        left: x(marker.at) - 14,
+                        top: 0,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => showMarkerDialog(context, _c, marker),
+                          child: SizedBox(
+                            width: 28,
+                            height: 24,
+                            child: Icon(
+                              SceneIcons.marker,
+                              size: 18,
+                              color: markerColor(marker.color),
+                              semanticLabel: 'Marker ${marker.name}',
+                            ),
+                          ),
+                        ),
+                      ),
+                  playhead,
+                  if (drag != null)
+                    _dragged(drag, x(drag.clip.start), constraints.maxWidth),
+                ],
+              );
+            },
+          ),
         ),
       );
     },
@@ -442,7 +514,7 @@ class _NewTrack extends StatelessWidget {
   /// The left edge and the width of a clip that would be dropped here.
   final (double, double)? landing;
 
-  static const height = 32.0;
+  static const height = 29.0;
 
   @override
   Widget build(BuildContext context) {
@@ -513,12 +585,15 @@ class _TrackRow extends StatelessWidget {
   final _TimelineViewState? drag;
   bool get plain => drag == null;
 
-  /// With the space around it. No [track] is the button for a new one.
-  static double heightOf(Track? track, TrackKind kind) => track == null
+  /// With the space around it. No [track] is the button for a new one, which
+  /// does not grow with the [size] of the others.
+  static double heightOf(Track? track, TrackKind kind, double size) =>
+      track == null
       ? _NewTrack.height
-      : kind == TrackKind.video
-      ? 60
-      : 40;
+      : (kind == TrackKind.video ? 54 : 36) * size;
+
+  double get _height =>
+      heightOf(track, track.kind, plain ? 1 : controller.trackSize.value) - 4;
   final EditorController controller;
   final Track track;
   final double Function(int ticks) x;
@@ -553,7 +628,7 @@ class _TrackRow extends StatelessWidget {
         dragged.track.id != track.id &&
         (dragged.track.kind != track.kind || track.locked);
     return Container(
-      height: heightOf(track, track.kind) - 4,
+      height: _height,
       margin: const EdgeInsets.symmetric(vertical: 2),
       color: Theme.of(context).colorScheme.surfaceContainerLow,
       foregroundDecoration: BoxDecoration(
@@ -609,7 +684,7 @@ class _TrackRow extends StatelessWidget {
                     x(track.clips[i].start) < width)
                   Positioned(
                     left: x(track.clips[i].start) - 14,
-                    top: 14,
+                    top: (_height - 28) / 2,
                     child: _CutButton(
                       controller: controller,
                       clip: track.clips[i],
