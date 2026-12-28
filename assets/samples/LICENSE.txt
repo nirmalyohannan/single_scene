@@ -1,6 +1,8 @@
-photo.jpg is a part of "Lighthouse Zadar" from Wikimedia Commons, which its
-author gave to the public domain under CC0 1.0. The pictures in log/ were made
-from it by tool/samples/generate_test.dart.
+photo.jpg is a part of "Lighthouse Zadar" and second.jpg a part of "Lighthouse
+Chania evening sun", both from Wikimedia Commons. Their authors gave them to
+the public domain under CC0 1.0. The pictures in log/ were made from photo.jpg
+by tool/samples/generate_test.dart.
 
 https://commons.wikimedia.org/wiki/File:Lighthouse_Zadar.jpg
+https://commons.wikimedia.org/wiki/File:Lighthouse_Chania_evening_sun.jpg
 https://creativecommons.org/publicdomain/zero/1.0/

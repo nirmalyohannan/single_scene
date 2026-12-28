@@ -4,6 +4,7 @@ import 'package:flutter/material.dart' hide Easing;
 import 'package:scene_core/scene_core.dart';
 
 import '../widgets/choice_row.dart';
+import '../widgets/sample_card.dart';
 import '../widgets/scene_icons.dart';
 import '../widgets/panel_tabs.dart';
 import '../widgets/setting_slider.dart';
@@ -158,17 +159,21 @@ class _ClipPanelState extends State<ClipPanel> {
                     selected: clip.flipY,
                     onSelected: (v) => _set(clip, {'flipY': v}),
                   ),
-                  for (final blend in Blend.values)
-                    ChoiceChip(
-                      label: Text(switch (blend) {
-                        Blend.normal => 'Normal',
-                        Blend.add => 'Add',
-                        Blend.screen => 'Screen',
-                        Blend.multiply => 'Multiply',
-                      }),
-                      selected: clip.blend == blend,
-                      onSelected: (_) => _set(clip, {'blend': blend.name}),
-                    ),
+                  if (!layer)
+                    SampleCards(label: 'Mix with what is below', [
+                      for (final blend in Blend.values)
+                        SampleCard(
+                          switch (blend) {
+                            Blend.normal => 'Normal',
+                            Blend.add => 'Add',
+                            Blend.screen => 'Screen',
+                            Blend.multiply => 'Multiply',
+                          },
+                          picture: _c.samples.blend(blend),
+                          selected: clip.blend == blend,
+                          onTap: () => _set(clip, {'blend': blend.name}),
+                        ),
+                    ]),
                 ],
               ),
           ],

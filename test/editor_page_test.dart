@@ -446,6 +446,14 @@ void main() {
       await t.tap(find.text(label));
     }
 
+    await t.scrollUntilVisible(
+      find.text('Object'),
+      80,
+      scrollable: find.descendant(
+        of: find.byType(SampleCards),
+        matching: find.byType(Scrollable),
+      ),
+    );
     await press('Object');
     await t.pumpAndSettle();
     expect(find.textContaining('Tap the object'), findsOneWidget);

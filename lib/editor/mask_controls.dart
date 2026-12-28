@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:scene_core/scene_core.dart';
 
+import '../engine/samples.dart';
+import '../widgets/person_picture.dart';
+import '../widgets/sample_card.dart';
 import '../widgets/scene_icons.dart';
 import '../widgets/setting_slider.dart';
 import 'draw_panel.dart' show toolName;
@@ -8,8 +11,6 @@ import 'editor_controller.dart';
 import 'object_picker.dart';
 import 'object_tools.dart';
 import 'placement.dart';
-import '../engine/samples.dart';
-import '../widgets/sample_card.dart';
 
 /// One value of what is being edited, with a button for keyframes.
 class PropSlider extends StatefulWidget implements SliderBox {
@@ -138,7 +139,7 @@ class ShapeChips extends StatelessWidget {
     this.first = const [],
   });
 
-  /// Shown in front of the shapes.
+  /// Shown below the shapes.
   final List<Widget> first;
   final EditorController controller;
 
@@ -152,20 +153,16 @@ class ShapeChips extends StatelessWidget {
     // A new area has no shape yet, whatever the clip's own mask is.
     final mask = areas && c.area == null ? null : clip.mask;
     final body = bodyPart(c.project, mask);
-    Widget shape(String label, Mask? shape) => ChoiceChip(
-      label: Text(label),
-      showCheckmark: false,
-      selected:
-          mask?.shape == shape?.shape &&
-          (shape?.shape != MaskShape.people ||
-              mask!.inverted == shape!.inverted) &&
-          (shape != null || !areas),
-      onSelected: (_) => c.setShape({
-        'shape': shape?.shape.name ?? 'none',
-        if (shape?.shape == MaskShape.people || mask?.shape == MaskShape.people)
-          'inverted': shape!.inverted,
-      }),
-    );
+    void choose(Mask? shape) => c.setShape({
+      'shape': shape?.shape.name ?? 'none',
+      if (shape?.shape == MaskShape.people || mask?.shape == MaskShape.people)
+        'inverted': shape!.inverted,
+    });
+    bool chosen(Mask? shape) =>
+        mask?.shape == shape?.shape &&
+        (shape?.shape != MaskShape.people ||
+            mask!.inverted == shape!.inverted) &&
+        (shape != null || !areas);
     final place = Placement.of(
       clip,
       c.project.mediaById(clip.mediaId),
@@ -179,79 +176,82 @@ class ShapeChips extends StatelessWidget {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                SampleCards([
+                  if (areas)
+                    for (final people in const [
+                      Mask(MaskShape.people),
+                      Mask(MaskShape.people, inverted: true),
+                    ])
+                      SampleCard.drawn(
+                        shapeName(people),
+                        PersonPicture(shapeName(people)),
+                        selected: chosen(people),
+                        onTap: () => choose(people),
+                      )
+                  else
+                    SampleCard(
+                      'None',
+                      selected: chosen(null),
+                      onTap: () => choose(null),
+                    ),
+                  for (final s in const [
+                    Mask(MaskShape.circle),
+                    Mask(MaskShape.rectangle),
+                    Mask(MaskShape.line),
+                    Mask(MaskShape.band),
+                  ])
+                    SampleCard(
+                      shapeName(s),
+                      picture: c.samples.shape(s.shape, area: areas),
+                      selected: chosen(s),
+                      onTap: () => choose(s),
+                    ),
+                  // Words and drawings can have any size, so they have no picture
+                  // to draw on.
+                  if (clip.text == null && clip.drawing == null) ...[
+                    for (final tool in const [DrawTool.heart, DrawTool.star])
+                      SampleCard(
+                        toolName(tool),
+                        picture: c.samples.shape(
+                          MaskShape.free,
+                          drawn: tool,
+                          area: areas,
+                        ),
+                        onTap: () => c.setMaskShape(clip, tool, place),
+                      ),
+                    SampleCard.action(
+                      'Draw it',
+                      SceneIcons.draw,
+                      selected: touch == PreviewTouch.maskDraw,
+                      onTap: () =>
+                          c.touch.value = touch == PreviewTouch.maskDraw
+                          ? PreviewTouch.mask
+                          : PreviewTouch.maskDraw,
+                    ),
+                  ],
+                  // A touch says why, where these cannot be used.
+                  if (!clip.isBuiltIn) ...[
+                    SampleCard.action(
+                      'Object',
+                      SceneIcons.touch,
+                      selected: mask?.shape == MaskShape.object && body == null,
+                      faded: !c.models.possible,
+                      onTap: () => pickObject(context, c),
+                    ),
+                    for (final part in ObjectPicker.body)
+                      SampleCard.drawn(
+                        part,
+                        PersonPicture(part),
+                        selected: body == part,
+                        faded: !c.models.possible,
+                        onTap: () => pickBody(context, c, part),
+                      ),
+                  ],
+                ]),
                 Wrap(
                   spacing: 8,
                   children: [
                     ...first,
-                    if (areas)
-                      for (final people in const [
-                        Mask(MaskShape.people),
-                        Mask(MaskShape.people, inverted: true),
-                      ])
-                        shape(shapeName(people), people)
-                    else
-                      shape('None', null),
-                    for (final s in const [
-                      Mask(MaskShape.circle),
-                      Mask(MaskShape.rectangle),
-                      Mask(MaskShape.line),
-                      Mask(MaskShape.band),
-                    ])
-                      shape(shapeName(s), s),
-                    // Words and drawings can have any size, so they have no picture
-                    // to draw on.
-                    if (clip.text == null && clip.drawing == null) ...[
-                      for (final tool in const [DrawTool.heart, DrawTool.star])
-                        ActionChip(
-                          label: Text(toolName(tool)),
-                          onPressed: () => c.setMaskShape(clip, tool, place),
-                        ),
-                      ChoiceChip(
-                        avatar: touch == PreviewTouch.maskDraw
-                            ? null
-                            : const Icon(SceneIcons.draw, size: 18),
-                        label: const Text('Draw it'),
-                        showCheckmark: false,
-                        selected: touch == PreviewTouch.maskDraw,
-                        onSelected: (on) => c.touch.value = on
-                            ? PreviewTouch.maskDraw
-                            : PreviewTouch.mask,
-                      ),
-                    ],
-                    if (!clip.isBuiltIn)
-                      ChoiceChip(
-                        avatar: mask?.shape == MaskShape.object
-                            ? null
-                            : const Icon(SceneIcons.touch, size: 18),
-                        // A touch says why, where it cannot be used.
-                        label: Text(
-                          'Object',
-                          style: c.models.possible
-                              ? null
-                              : TextStyle(
-                                  color: Theme.of(context).disabledColor,
-                                ),
-                        ),
-                        showCheckmark: false,
-                        selected:
-                            mask?.shape == MaskShape.object && body == null,
-                        onSelected: (_) => pickObject(context, c),
-                      ),
-                    if (!clip.isBuiltIn)
-                      for (final part in ObjectPicker.body)
-                        ChoiceChip(
-                          label: Text(
-                            part,
-                            style: c.models.possible
-                                ? null
-                                : TextStyle(
-                                    color: Theme.of(context).disabledColor,
-                                  ),
-                          ),
-                          showCheckmark: false,
-                          selected: body == part,
-                          onSelected: (_) => pickBody(context, c, part),
-                        ),
                     if (mask != null && mask.shape != MaskShape.people)
                       FilterChip(
                         label: Text(areas ? 'All but this' : 'Show outside'),

@@ -3,6 +3,7 @@ import 'package:scene_core/scene_core.dart';
 
 import '../widgets/choice_row.dart';
 import '../widgets/name_dialog.dart';
+import '../widgets/sample_card.dart';
 import '../widgets/scene_icons.dart';
 import '../widgets/setting_slider.dart';
 import 'editor_controller.dart';
@@ -55,13 +56,14 @@ class _TextPanelState extends State<TextPanel> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _c,
+    listenable: Listenable.merge([_c, _c.samples]),
     builder: (context, _) {
       final clip = _c.selected?.$2;
       final text = clip?.text;
       if (clip == null || text == null) {
         return const Center(child: Text('Select a text to change it'));
       }
+      loadFonts(_c.project);
       void set(String key, Object value, {String? group}) =>
           _c.edit('text_set', {'clipId': clip.id, key: value}, group: group);
       Widget slider(
@@ -94,33 +96,45 @@ class _TextPanelState extends State<TextPanel> {
             trailing: const Icon(SceneIcons.edit),
             onTap: () => _editWords(clip),
           ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Font'),
-            subtitle: Text(fontName(text, _c.project)),
-            trailing: const Icon(SceneIcons.editText),
-            onTap: () => showModalBottomSheet<void>(
-              context: context,
-              isScrollControlled: true,
-              // The words stay in view above it.
-              barrierColor: Colors.transparent,
-              builder: (_) => FontSheet(controller: _c),
+          SampleCards(label: 'Font', [
+            SampleCard.action(
+              'All fonts',
+              SceneIcons.editText,
+              onTap: () => showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                // The words stay in view above it.
+                barrierColor: Colors.transparent,
+                builder: (_) => FontSheet(controller: _c),
+              ),
             ),
-          ),
+            ...fontCards(_c, clip, group: fittingFonts(text), short: true),
+          ]),
           slider('Size', 'size', text.size, TextContent.minSize, 0.25, 0.06),
           ChoiceRow([
             FilterChip(
-              label: const Text('Bold'),
+              label: const Text(
+                'Bold',
+                style: TextStyle(fontWeight: FontWeight.w900),
+              ),
               selected: text.bold,
               onSelected: (v) => set('bold', v),
             ),
             FilterChip(
-              label: const Text('Italic'),
+              label: const Text(
+                'Italic',
+                style: TextStyle(fontStyle: FontStyle.italic),
+              ),
               selected: text.italic,
               onSelected: (v) => set('italic', v),
             ),
             FilterChip(
-              label: const Text('Shadow'),
+              label: const Text(
+                'Shadow',
+                style: TextStyle(
+                  shadows: [Shadow(offset: Offset(1.5, 2), color: Colors.grey)],
+                ),
+              ),
               selected: text.shadow,
               onSelected: (v) => set('shadow', v),
             ),
@@ -155,11 +169,10 @@ class _TextPanelState extends State<TextPanel> {
             ('Appear', 'motionIn', text.motionIn),
             ('Leave', 'motionOut', text.motionOut),
           ])
-            ChoiceRow(label: label, [
+            SampleCards(label: label, [
               for (final motion in TextMotion.values)
-                ChoiceChip(
-                  showCheckmark: false,
-                  label: Text(switch (motion) {
+                SampleCard.drawn(
+                  switch (motion) {
                     TextMotion.none => 'Cut',
                     TextMotion.fade => 'Fade',
                     TextMotion.rise => 'Rise',
@@ -172,9 +185,11 @@ class _TextPanelState extends State<TextPanel> {
                     TextMotion.words => 'Word by word',
                     TextMotion.wordsPop => 'Words pop',
                     TextMotion.letters => 'Letter by letter',
-                  }),
+                  },
+                  const Icon(SceneIcons.text),
+                  film: _c.samples.words(motion, leaving: key == 'motionOut'),
                   selected: value == motion,
-                  onSelected: (_) => _setMotion(clip, text, key, motion),
+                  onTap: () => _setMotion(clip, text, key, motion),
                 ),
             ]),
           if (text.motionIn != TextMotion.none ||

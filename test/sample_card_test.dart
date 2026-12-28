@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageByteFormat, PictureRecorder;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -62,6 +63,52 @@ void main() {
     expect(asked, hasLength(1));
   });
 
+  test(
+    'blending and shapes have pictures, for a mask and for an area',
+    () async {
+      final samples = Samples(MediaEngine());
+      expect(samples.blend(Blend.multiply), isNull);
+      await changed(samples);
+      expect(Blend.values.map(samples.blend), everyElement(isNotNull));
+      for (final area in [false, true]) {
+        final next = Samples(MediaEngine());
+        Uint8List? heart() =>
+            next.shape(MaskShape.free, drawn: DrawTool.heart, area: area);
+        expect(heart(), isNull);
+        await changed(next);
+        expect(heart(), isNotNull);
+        for (final s in [
+          MaskShape.circle,
+          MaskShape.rectangle,
+          MaskShape.line,
+          MaskShape.band,
+        ]) {
+          expect(next.shape(s, area: area), isNotNull);
+        }
+      }
+    },
+  );
+
+  test('every transition and every motion of words has a film', () async {
+    final samples = Samples(MediaEngine());
+    List<Film?> all() => [
+      for (final kind in [null, ...TransitionKind.values])
+        samples.transition(kind),
+      for (final motion in TextMotion.values)
+        for (final leaving in [false, true])
+          samples.words(motion, leaving: leaving),
+    ];
+    final count = all().length;
+    while (all().contains(null)) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    for (final film in all()) {
+      expect(film!.still, lessThan(film.frames.length));
+    }
+    // Each was made once.
+    expect(asked, hasLength(count));
+  });
+
   test('without the engine there are no pictures and no errors', () async {
     works = false;
     final printed = debugPrint;
@@ -116,4 +163,47 @@ void main() {
     await t.tap(find.byTooltip('Delete Card 21'));
     expect(done, ['tap 20', 'delete 21']);
   });
+
+  Future<Uint8List> dot(WidgetTester t, Color color) async =>
+      (await t.runAsync(() async {
+        final recorder = PictureRecorder();
+        Canvas(recorder).drawColor(color, BlendMode.src);
+        final image = await recorder.endRecording().toImage(2, 2);
+        final png = await image.toByteData(format: ImageByteFormat.png);
+        return Uint8List.sublistView(png!);
+      }))!;
+
+  for (final calm in [false, true]) {
+    testWidgets(calm ? 'a film stands still if asked' : 'a film moves', (
+      t,
+    ) async {
+      final frames = [
+        for (var i = 0; i < 15; i++) await dot(t, Color(0xFF000000 + i)),
+      ];
+      await t.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: calm),
+              child: Scaffold(
+                body: SampleCards([
+                  SampleCard('Film', film: Film(frames, 4), onTap: () {}),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      );
+      int shown() => frames.indexOf(
+        (t.widget<Image>(find.byType(Image)).image as MemoryImage).bytes,
+      );
+      final seen = <int>{};
+      for (var i = 0; i < 20; i++) {
+        await t.pump(const Duration(milliseconds: 70));
+        seen.add(shown());
+      }
+      expect(seen, calm ? {4} : hasLength(greaterThan(12)));
+      await t.pumpWidget(const SizedBox());
+    });
+  }
 }

@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:scene_core/scene_core.dart';
 
-import 'editor_controller.dart';
+import '../widgets/sample_card.dart';
 import '../widgets/setting_slider.dart';
+import 'editor_controller.dart';
 
 /// Chooses how [clip] takes over from the clip before it.
 class TransitionSheet extends StatefulWidget {
@@ -52,19 +53,20 @@ class _TransitionSheetState extends State<TransitionSheet> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Wrap(
-            spacing: 8,
-            children: [
+          ListenableBuilder(
+            listenable: widget.controller.samples,
+            builder: (_, _) => SampleCards([
               for (final MapEntry(:key, :value) in _labels.entries)
-                ChoiceChip(
-                  label: Text(value),
+                SampleCard(
+                  value,
+                  film: widget.controller.samples.transition(key),
                   selected: _kind == key,
-                  onSelected: (_) {
+                  onTap: () {
                     setState(() => _kind = key);
                     _apply();
                   },
                 ),
-            ],
+            ]),
           ),
           const SizedBox(height: 16),
           SettingSlider(
