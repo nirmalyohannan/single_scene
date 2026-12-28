@@ -81,6 +81,12 @@ Edits has only "Add version" in the project menu (S).
 - [x] P3 Filters with strength (S)
 - [x] P3 `.cube` LUT import, 1D and 3D (W for the Mac app; mobile not confirmed)
 - [x] P3 Log to Rec.709 conversion (W): O-Log, O-Log2, Apple Log, S-Log3, V-Log, C-Log3, F-Log, F-Log2, N-Log, LogC3, LogC4. O-Log checked with a recording from the Find X9, the others with their published formulas only
+- [x] Match a photo: a clip gets the light and colours of a photo from the gallery or files, by setting the app's own sliders and wheels (owner, 2026-12-28)
+- [ ] Match a photo with a small AI model on the phone, as a second way next to the sliders, so that users can choose (owner, 2026-12-28: pending). Found so far, on 2026-12-28:
+  - SA-LUT (ICCV 2025): 208 MB, and GitHub does not recognise its licence. Read the licence before use
+  - NLUT: its README says MIT; its code needs CUDA, so it must be converted, and the paper's way of adapting to each photo checked for speed on a phone
+  - Neural Preset: CC BY-NC-SA, so not usable in a GPL app
+  - To decide: how the user chooses between both ways. The download and the grey card on phones that cannot run it can work as for the other small models (section 12)
 - [x] P3 Copy grade; before/after; adjustment layer (+)
 - [x] P3 Scopes: histogram, waveform, parade, vectorscope (+)
 - [x] P7 Secondary grading: qualifiers and masked grades (+). A range of hue, saturation and light on any clip; a colour layer adds a second grade, also with a mask

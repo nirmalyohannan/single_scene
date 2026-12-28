@@ -596,6 +596,21 @@ class SceneTest {
         assertClose(grey(200), gradedColor(grey(200), Grade(vignette = 1f)), "middle")
     }
 
+    /** The app has the same formulas for matching photos: grading_test.dart expects the same colours. */
+    @Test
+    fun gradesAsTheAppExpects() {
+        fun two(vararg powers: Double) = FloatArray(3) { Math.pow(2.0, powers[it]).toFloat() }
+        val grade = Grade(
+            light = floatArrayOf(1.38748f, 1.32636f, 1.05151f), brightness = -0.2f, contrast = 0.3f, highlights = -0.4f,
+            shadows = 0.3f, whites = 0.2f, blacks = 0.25f, fade = 0.2f, saturation = -0.2f, vibrance = 0.3f,
+            lift = floatArrayOf(-0.025f, 0.005f, 0.02f), gamma = two(-0.1, 0.04, 0.06), gain = two(0.12, 0.0, -0.12),
+        )
+        for ((from, to) in listOf(
+            Color.rgb(200, 150, 120) to Color.rgb(226, 153, 101), Color.rgb(40, 60, 90) to Color.rgb(52, 71, 95),
+            Color.rgb(128, 128, 128) to Color.rgb(151, 132, 109), Color.rgb(90, 200, 60) to Color.rgb(102, 204, 59),
+        )) assertClose(to, gradedColor(from, grade), Integer.toHexString(from))
+    }
+
     @Test
     fun tonesNeverSwapDarkAndLight() {
         val tones = listOf(-1f, 1f).flatMap { v ->

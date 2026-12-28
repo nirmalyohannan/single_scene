@@ -17,6 +17,12 @@ class _Picker extends ImagePickerPlatform {
     asked++;
     return [];
   }
+
+  @override
+  Future<XFile?> getImageFromSource({
+    required ImageSource source,
+    ImagePickerOptions options = const ImagePickerOptions(),
+  }) async => XFile('assets/samples/second.jpg');
 }
 
 void main() {
@@ -77,6 +83,40 @@ void main() {
       expect(fake.asked, 1);
     },
   );
+
+  test('a clip is matched to a photo with its own controls', () async {
+    final picker = ImagePickerPlatform.instance;
+    ImagePickerPlatform.instance = _Picker();
+    addTearDown(() => ImagePickerPlatform.instance = picker);
+    final asked = <Map<Object?, Object?>>[];
+    final photo = await File('assets/samples/photo.jpg').readAsBytes();
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('single_scene/engine'),
+      (call) async {
+        if (call.method != 'stills') return null;
+        asked.add(call.arguments as Map);
+        return [photo, photo, photo];
+      },
+    );
+    final clip = c.mainTrack.clips[1];
+    c.select(clip.id);
+    c.editGrade('grade_set', {'sharpen': 0.4, 'exposure': 2});
+    await c.matchPhoto(fromFiles: false);
+    // It was judged without the old grade, and alone.
+    final [track as List] = (asked.single['scene'] as Map)['videoTracks'];
+    expect((track.single as Map)['grade'], isNull);
+    final grade = c.selected!.$2.grade;
+    expect(grade[GradeProp.sharpen], 0.4);
+    expect(grade[GradeProp.exposure], lessThan(1));
+    expect(grade.wheels, isNotEmpty);
+    expect(c.matching, isFalse);
+    // One undo brings the old grade back, and the photo works on others.
+    c.undo();
+    expect(c.selected!.$2.grade[GradeProp.exposure], 2);
+    c.select(c.mainTrack.clips[2].id);
+    await c.matchStyleOf(c.stylePhoto!);
+    expect(c.selected!.$2.grade.wheels, isNotEmpty);
+  });
 
   test('text and colour layers go above and are pasted above', () {
     final main = spans(c.mainTrack);

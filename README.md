@@ -22,7 +22,7 @@
 - Small copies of large videos for the preview, if you want them. Exports always use the originals
 
 **Colour**
-- Wheels, curves, HSL, white balance, filters, `.cube` looks, adjustment layers, and grading of a chosen colour range
+- Wheels, curves, HSL, white balance, filters, `.cube` looks, adjustment layers, grading of a chosen colour range, and matching a clip to the look of a photo
 - Histogram, waveform, parade and vectorscope
 - Camera log footage (O-Log, S-Log3, V-Log, C-Log3, LogC and others), HLG, HDR10 and Dolby Vision recordings that are HLG based
 

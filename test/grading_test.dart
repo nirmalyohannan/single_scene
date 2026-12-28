@@ -6,7 +6,9 @@ import 'package:scene_core/scene_core.dart';
 import 'package:single_scene/grading/auto_grade.dart';
 import 'package:single_scene/grading/color_wheel.dart';
 import 'package:single_scene/grading/curve_editor.dart';
+import 'package:single_scene/engine/media_engine.dart';
 import 'package:single_scene/grading/scopes.dart';
+import 'package:single_scene/grading/style_match.dart';
 
 void main() {
   test('a wheel point turns into channels and back', () {
@@ -161,6 +163,126 @@ void main() {
         isEmpty,
       );
       expect(autoGrade([]), isEmpty);
+    });
+  });
+
+  group('matching a photo', () {
+    // Not a real picture, but with greys, skin, sky and plants at every light.
+    final scene = ScopePixels(
+      40,
+      30,
+      Uint8List.fromList([
+        for (var i = 0; i < 1200; i++)
+          for (final v in switch (i % 4) {
+            0 => const [1.0, 1.0, 1.0],
+            1 => const [1.0, 0.78, 0.62],
+            2 => const [0.6, 0.8, 1.0],
+            _ => const [0.6, 0.9, 0.5],
+          }.followedBy(const [255.0]))
+            v == 255 ? 255 : (v * (10 + 235 * i / 1199)).round(),
+      ]),
+    );
+    ScopePixels graded(Grade g) {
+      final math = GradeMath(g);
+      final bytes = Uint8List.fromList(scene.bytes);
+      for (var i = 0; i < bytes.length; i += 4) {
+        final (r, gr, b) = math.apply(
+          bytes[i] / 255,
+          bytes[i + 1] / 255,
+          bytes[i + 2] / 255,
+        );
+        for (final (k, v) in [r, gr, b].indexed) {
+          bytes[i + k] = (v * 255).round().clamp(0, 255);
+        }
+      }
+      return ScopePixels(scene.width, scene.height, bytes);
+    }
+
+    double apart(ScopePixels a, ScopePixels b) {
+      var sum = 0.0;
+      for (var i = 0; i < a.bytes.length; i++) {
+        sum += (a.bytes[i] - b.bytes[i]).abs();
+      }
+      return sum / a.bytes.length;
+    }
+
+    test('single colours come out as in the engine', () {
+      // SceneTest.kt draws the same grade and colours.
+      const grade = Grade(
+        props: {
+          GradeProp.exposure: 0.4,
+          GradeProp.brightness: -0.2,
+          GradeProp.contrast: 0.3,
+          GradeProp.highlights: -0.4,
+          GradeProp.shadows: 0.3,
+          GradeProp.whites: 0.2,
+          GradeProp.blacks: 0.25,
+          GradeProp.fade: 0.2,
+          GradeProp.saturation: -0.2,
+          GradeProp.vibrance: 0.3,
+          GradeProp.temperature: 0.4,
+          GradeProp.tint: -0.3,
+        },
+        wheels: {
+          Wheel.lift: Rgb(-0.1, 0.02, 0.08),
+          Wheel.gamma: Rgb(0.1, -0.04, -0.06),
+          Wheel.gain: Rgb(0.12, 0, -0.12),
+        },
+      );
+      final math = GradeMath(grade);
+      final got = [
+        for (final (r, g, b) in const [
+          (200, 150, 120),
+          (40, 60, 90),
+          (128, 128, 128),
+          (90, 200, 60),
+        ])
+          () {
+            final (x, y, z) = math.apply(r / 255, g / 255, b / 255);
+            return [
+              for (final v in [x, y, z]) (v * 255).round(),
+            ];
+          }(),
+      ];
+      expect(got, [
+        [226, 153, 101],
+        [52, 71, 95],
+        [151, 132, 109],
+        [102, 204, 59],
+      ]);
+      final media = Project(id: 'p', name: '', media: const [], timelines: []);
+      expect(gradeOf(grade, media)['light'], [
+        for (final v in const [1.38748, 1.32636, 1.05151]) closeTo(v, 1e-3),
+      ]);
+    });
+
+    test('a clip gets the look of a graded photo', () {
+      for (final look in const [
+        Grade(props: {GradeProp.temperature: 0.4, GradeProp.contrast: 0.3}),
+        Grade(props: {GradeProp.exposure: -0.6, GradeProp.temperature: -0.4}),
+        Grade(props: {GradeProp.fade: 0.5, GradeProp.saturation: -0.3}),
+      ]) {
+        final photo = graded(look);
+        final found = matchStyle(photo, [scene])!;
+        expect(found.problem, isNull);
+        expect(
+          apart(graded(found), photo),
+          lessThan(apart(scene, photo) * 0.5),
+          reason: '${look.toJson()}: ${found.toJson()}',
+        );
+      }
+    });
+
+    test('a black and white photo takes the colours away', () {
+      final photo = graded(const Grade(props: {GradeProp.saturation: -1}));
+      final found = matchStyle(photo, [scene])!;
+      expect(found[GradeProp.saturation], lessThan(-0.8));
+    });
+
+    test('the same picture changes nothing, a plain one cannot be used', () {
+      expect(matchStyle(scene, [scene])!.isNone, isTrue);
+      expect(matchStyle(plain(90, 90, 90), [scene]), isNull);
+      expect(matchStyle(scene, [plain(0, 0, 0)]), isNull);
     });
   });
 }

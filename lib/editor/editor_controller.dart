@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 
 import 'package:file_selector/file_selector.dart';
@@ -16,6 +17,7 @@ import '../engine/samples.dart';
 import '../grading/auto_grade.dart';
 import '../grading/looks.dart';
 import '../grading/scopes.dart';
+import '../grading/style_match.dart';
 import '../smart/smart_models.dart';
 import 'beats.dart';
 import 'follow.dart';
@@ -1310,6 +1312,126 @@ class EditorController extends ChangeNotifier {
       _fail('Could not read the clip: ${e.message}');
     }
   }
+
+  /// The photo that a clip was last matched to, to use it on others too. It is
+  /// small, and gone when the project is closed.
+  StylePhoto? get stylePhoto => _stylePhoto;
+  StylePhoto? _stylePhoto;
+
+  /// Whether a clip is being matched to a photo.
+  bool get matching => _matching;
+  var _matching = false;
+
+  /// Lets the user choose a photo, from the file browser or the gallery, and
+  /// gives the selected clip its light and colours.
+  Future<void> matchPhoto({required bool fromFiles}) async {
+    final id = selected?.$2.id;
+    XFile? file;
+    try {
+      file = fromFiles
+          ? await openFile(
+              acceptedTypeGroups: const [
+                XTypeGroup(label: 'Photos', mimeTypes: ['image/*']),
+              ],
+            )
+          : await ImagePicker().pickImage(source: ImageSource.gallery);
+    } on PlatformException catch (e) {
+      return _fail('No photo could be chosen: ${e.message}');
+    }
+    if (file == null || _disposed) return;
+    final StylePhoto photo;
+    try {
+      photo = await StylePhoto.read(await file.readAsBytes());
+    } on Object {
+      return _fail('${file.name} is not a photo that can be read');
+    }
+    // The user may have gone on to another clip meanwhile.
+    if (_disposed || selected?.$2.id != id) return;
+    await matchStyleOf(photo);
+  }
+
+  /// Sets the sliders and wheels of the selected clip so that it looks like
+  /// [photo]. What only depends on the clip stays: sharpness, noise, corners,
+  /// a table for log footage and which colours are changed.
+  Future<void> matchStyleOf(StylePhoto photo) async {
+    final clip = selected?.$2;
+    if (clip == null || _matching) return;
+    final timelineId = _timelineId;
+    final media = project.mediaById(clip.mediaId);
+    if (!media.kind.isFile) return;
+    _matching = true;
+    notifyListeners();
+    try {
+      final old = clip.grade;
+      final lut = old.lut?.first == true ? old.lut : null;
+      final frames = [
+        for (final picture in await _engine.stills(
+          project,
+          _pictureOf(clip.copyWith(grade: Grade(lut: lut)), media),
+          [
+            for (final part in const [0.1, 0.5, 0.9])
+              timeline.frameRate.nearestFrame((clip.duration * part).round()),
+          ],
+          longest: 160,
+        ))
+          await smallPixels(picture),
+      ];
+      final pixels = photo.pixels;
+      final found = await Isolate.run(() => matchStyle(pixels, frames));
+      if (_disposed) return;
+      if (found == null) {
+        return _say(
+          'The photo or the clip is too plain to match',
+          NoticeKind.warning,
+        );
+      }
+      var grade = found.withLut(lut).withRange(old.range);
+      for (final p in const [
+        GradeProp.sharpen,
+        GradeProp.denoise,
+        GradeProp.vignette,
+      ]) {
+        grade = grade.withProp(p, old[p]);
+      }
+      if (run(gradeCalls(grade, timelineId, clip.id)) != null) {
+        _stylePhoto = photo;
+      }
+    } on PlatformException catch (e) {
+      _fail('Could not read the clip: ${e.message}');
+    } finally {
+      _matching = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  /// A timeline with nothing but the picture of [clip], filling the frame.
+  Timeline _pictureOf(Clip clip, MediaItem media) => Timeline(
+    id: 'alone',
+    name: '',
+    width: max(16, (media.width * clip.crop.width).round()),
+    height: max(16, (media.height * clip.crop.height).round()),
+    frameRate: timeline.frameRate,
+    tracks: [
+      Track(
+        id: 'alone',
+        kind: TrackKind.video,
+        clips: [
+          clip.copyWith(
+            start: 0,
+            props: const {},
+            blend: Blend.normal,
+            transition: () => null,
+            mask: () => null,
+            key: () => null,
+            steady: () => null,
+            onlyPeople: false,
+            smooth: false,
+            areas: const [],
+          ),
+        ],
+      ),
+    ],
+  );
 
   List<Look> get savedLooks => _savedLooks;
 

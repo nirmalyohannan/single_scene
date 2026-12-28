@@ -210,6 +210,36 @@ class _GradePanelState extends State<GradePanel> {
     );
   }
 
+  void _choosePhoto() => showModalBottomSheet<void>(
+    context: context,
+    builder: (sheet) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+            child: Text(
+              'The clip gets the light and colours of a photo you choose. '
+              'You can change every slider afterwards.',
+            ),
+          ),
+          for (final (icon, label, files) in const [
+            (SceneIcons.gallery, 'Gallery', false),
+            (SceneIcons.files, 'Files', true),
+          ])
+            ListTile(
+              leading: Icon(icon),
+              title: Text(label),
+              onTap: () {
+                Navigator.pop(sheet);
+                unawaited(_c.matchPhoto(fromFiles: files));
+              },
+            ),
+        ],
+      ),
+    ),
+  );
+
   Widget _looks(Grade grade) => ListView(
     padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
     children: packed([
@@ -220,8 +250,21 @@ class _GradePanelState extends State<GradePanel> {
           onTap: () => _c.applyLook(Grade.none),
         ),
         if (_c.area == null &&
-            _c.project.mediaById(_c.selected!.$2.mediaId).kind.isFile)
+            _c.project.mediaById(_c.selected!.$2.mediaId).kind.isFile) ...[
           SampleCard.action('Auto', SceneIcons.auto, onTap: _c.autoCorrect),
+          SampleCard.action(
+            _c.matching ? 'Matching…' : 'Match a photo',
+            SceneIcons.media,
+            faded: _c.matching,
+            onTap: _choosePhoto,
+          ),
+          if (_c.stylePhoto case final photo?)
+            SampleCard(
+              'Same photo',
+              picture: photo.picture,
+              onTap: () => _c.matchStyleOf(photo),
+            ),
+        ],
         for (final look in builtInLooks) _card(look, grade),
         for (final look in _c.savedLooks)
           _card(look, grade, onDelete: () => _c.deleteLook(look)),
