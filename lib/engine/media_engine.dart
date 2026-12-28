@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../grading/scopes.dart';
+import 'samples.dart';
 import 'work.dart';
 
 class MediaFacts {
@@ -80,6 +81,9 @@ class MediaEngine {
 
   /// What it is doing for the user now.
   late final work = Work(exportProgress, cancelExport);
+
+  /// Pictures of what filters and effects do.
+  late final samples = Samples(this);
 
   /// Position in ticks, and whether it is playing.
   Stream<(int, bool)> get positions => _positions.stream;

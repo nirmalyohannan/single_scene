@@ -12,6 +12,7 @@ import 'package:scene_core/scene_core.dart';
 import '../data/project_store.dart';
 import '../ai/attachment.dart';
 import '../engine/media_engine.dart';
+import '../engine/samples.dart';
 import '../grading/auto_grade.dart';
 import '../grading/looks.dart';
 import '../grading/scopes.dart';
@@ -57,6 +58,8 @@ class EditorController extends ChangeNotifier {
   final Editor editor;
   final ProjectStore _store;
   final MediaEngine _engine;
+
+  Samples get samples => _engine.samples;
 
   /// Small copies of the videos, for a smooth preview.
   late final proxies = Proxies(_store, _engine, project.id, _fail);

@@ -84,7 +84,7 @@ class _ClipPanelState extends State<ClipPanel> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([_c, _c.position]),
+    listenable: Listenable.merge([_c, _c.position, _c.samples]),
     builder: (context, _) {
       final selected = _c.selected;
       if (selected == null) {
@@ -367,17 +367,11 @@ class _ClipPanelState extends State<ClipPanel> {
   List<Widget> _effects(Clip clip) {
     final all = ClipProp.values.where((p) => p.isEffect);
     return [
-      Wrap(
-        spacing: 8,
-        children: [
-          for (final p in all)
-            FilterChip(
-              showCheckmark: false,
-              label: Text(effectName(p)),
-              selected: clip.props.containsKey(p),
-              onSelected: (on) => _set(clip, {p.name: on ? 0.5 : 0}),
-            ),
-        ],
+      effectCards(
+        _c.samples,
+        all,
+        clip.props,
+        (p, on) => _set(clip, {p.name: on ? 0.5 : 0}),
       ),
       ..._amounts(clip, all),
     ];

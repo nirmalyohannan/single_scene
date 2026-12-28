@@ -92,7 +92,7 @@ class _AreaPanelState extends State<AreaPanel> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([_c, _c.position]),
+    listenable: Listenable.merge([_c, _c.position, _c.samples]),
     builder: (context, _) {
       final (track, clip) = _c.selected ?? (null, null);
       if (track == null || clip == null) {
@@ -221,17 +221,11 @@ class _AreaPanelState extends State<AreaPanel> {
   List<Widget> _effects(Area area) {
     final all = ClipProp.values.where((p) => p.isEffect && Area.has(p));
     return [
-      Wrap(
-        spacing: 8,
-        children: [
-          for (final p in all)
-            FilterChip(
-              showCheckmark: false,
-              label: Text(effectName(p)),
-              selected: area.props.containsKey(p),
-              onSelected: (on) => _c.fixProp(p, on ? 0.5 : 0),
-            ),
-        ],
+      effectCards(
+        _c.samples,
+        all,
+        area.props,
+        (p, on) => _c.fixProp(p, on ? 0.5 : 0),
       ),
       for (final p in all)
         // At 0 the effect would be gone, and its slider too.

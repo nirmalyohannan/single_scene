@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../theme.dart';
 
@@ -55,7 +58,26 @@ class _ResetSliderState extends State<ResetSlider> {
       _changed = true;
       widget.onStart?.call();
     }
+    _feel(_value, value);
     widget.onChanged!(value);
+  }
+
+  /// Small ticks along the way, and a stronger one at the usual value and at
+  /// the ends.
+  void _feel(double from, double to) {
+    if (from == to) return;
+    final normal = widget.normal;
+    if (to == widget.min ||
+        to == widget.max ||
+        normal != null &&
+            (from - normal) * (to - normal) <= 0 &&
+            from != normal) {
+      unawaited(HapticFeedback.mediumImpact());
+      return;
+    }
+    int step(double v) =>
+        ((v - widget.min) / (widget.max - widget.min) * 20).floor();
+    if (step(from) != step(to)) unawaited(HapticFeedback.selectionClick());
   }
 
   void _end() {
@@ -64,6 +86,7 @@ class _ResetSliderState extends State<ResetSlider> {
   }
 
   void _reset() {
+    unawaited(HapticFeedback.mediumImpact());
     widget.onStart?.call();
     widget.onChanged!(widget.normal!);
     widget.onEnd?.call();

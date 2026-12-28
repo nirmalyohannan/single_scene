@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/scene_core.dart';
+import 'package:single_scene/widgets/sample_card.dart';
 import 'package:single_scene/grading/scopes.dart';
 import 'package:single_scene/ai/ai_session.dart';
 import 'package:single_scene/ai/background.dart';
@@ -278,9 +279,17 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Pixels'));
     await t.pumpAndSettle();
-    expect(find.text('Shake'), findsNothing);
+    final cards = t.widget<SampleCards>(find.byType(SampleCards)).cards;
+    expect(
+      [
+        for (final c in cards)
+          if (c.selected) c.name,
+      ],
+      ['Pixels'],
+    );
+    expect(cards.map((c) => c.name), isNot(contains('Shake')));
     final effects = find.ancestor(
-      of: find.widgetWithText(FilterChip, 'Pixels'),
+      of: find.byType(SampleCards),
       matching: find.byType(ListView),
     );
     await t.drag(effects.first, const Offset(0, -300));

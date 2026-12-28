@@ -8,6 +8,8 @@ import 'editor_controller.dart';
 import 'object_picker.dart';
 import 'object_tools.dart';
 import 'placement.dart';
+import '../engine/samples.dart';
+import '../widgets/sample_card.dart';
 
 /// One value of what is being edited, with a button for keyframes.
 class PropSlider extends StatefulWidget implements SliderBox {
@@ -94,6 +96,22 @@ String effectName(ClipProp p) => switch (p) {
   ClipProp.sndRobot => 'Robot',
   _ => throw ArgumentError.value(p),
 };
+
+/// Turns each of [effects] on and off, as [props] tell.
+SampleCards effectCards(
+  Samples samples,
+  Iterable<ClipProp> effects,
+  Map<ClipProp, Animated> props,
+  void Function(ClipProp effect, bool on) onChanged,
+) => SampleCards([
+  for (final p in effects)
+    SampleCard(
+      effectName(p),
+      picture: samples.effect(p),
+      selected: props.containsKey(p),
+      onTap: () => onChanged(p, !props.containsKey(p)),
+    ),
+]);
 
 String shapeName(Mask mask) => switch (mask.shape) {
   MaskShape.line => 'Line',

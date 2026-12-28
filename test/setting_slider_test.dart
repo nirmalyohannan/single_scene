@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:single_scene/widgets/setting_slider.dart';
 
@@ -73,6 +74,37 @@ void main() {
     await t.pumpAndSettle();
     expect(value, closeTo(0.3, 0.05));
     expect(starts, 1);
+  });
+
+  testWidgets('a drag can be felt, most of all at the usual value', (t) async {
+    final felt = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'HapticFeedback.vibrate') {
+          felt.add('${call.arguments}'.split('.').last);
+        }
+        return null;
+      },
+    );
+    await open(t);
+    final step = t.getSize(slider).width / 40;
+    final finger = await t.startGesture(at(t, 0.8));
+    // From 0.8 to 0.55, then over 0.5.
+    for (var i = 0; i < 10; i++) {
+      await finger.moveBy(Offset(-step, 0));
+      await t.pump();
+    }
+    expect(felt, isNotEmpty);
+    expect(felt.length, lessThan(8));
+    expect(felt.toSet(), {'selectionClick'});
+    for (var i = 0; i < 6; i++) {
+      await finger.moveBy(Offset(-step, 0));
+      await t.pump();
+    }
+    expect(felt.where((f) => f == 'mediumImpact'), hasLength(1));
+    await finger.up();
+    await t.pumpAndSettle();
   });
 
   testWidgets('touching it or scrolling over it changes nothing', (t) async {

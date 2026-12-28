@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../editor/editor_controller.dart';
 import '../editor/scopes_sheet.dart';
+import '../engine/samples.dart';
 import '../widgets/name_dialog.dart';
+import '../widgets/sample_card.dart';
 import '../widgets/scene_icons.dart';
 import '../widgets/panel_tabs.dart';
 import '../widgets/setting_slider.dart';
@@ -105,7 +108,7 @@ class _GradePanelState extends State<GradePanel> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _c,
+    listenable: Listenable.merge([_c, _c.samples]),
     builder: (context, _) {
       final clip = _c.edited;
       if (clip == null) {
@@ -194,45 +197,47 @@ class _GradePanelState extends State<GradePanel> {
     ],
   );
 
+  SampleCard _card(Look look, Grade grade, {VoidCallback? onDelete}) {
+    // How strong it is does not make it another one.
+    String colours(Grade g) =>
+        jsonEncode(g.withStrength(1).withRange(null).toJson());
+    return SampleCard(
+      look.name,
+      picture: _c.samples.look(look.grade),
+      selected: colours(look.grade) == colours(grade),
+      onTap: () => _c.applyLook(look.grade),
+      onDelete: onDelete,
+    );
+  }
+
   Widget _looks(Grade grade) => ListView(
     padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
     children: packed([
-      Wrap(
-        spacing: 8,
-        children: [
-          if (_c.area == null &&
-              _c.project.mediaById(_c.selected!.$2.mediaId).kind.isFile)
-            ActionChip(
-              avatar: const Icon(SceneIcons.auto, size: 18),
-              label: const Text('Auto'),
-              onPressed: _c.autoCorrect,
-            ),
-          for (final look in builtInLooks)
-            ActionChip(
-              label: Text(look.name),
-              onPressed: () => _c.applyLook(look.grade),
-            ),
-          for (final look in _c.savedLooks)
-            InputChip(
-              label: Text(look.name),
-              onPressed: () => _c.applyLook(look.grade),
-              onDeleted: () => _c.deleteLook(look),
-              deleteButtonTooltipMessage: 'Delete ${look.name}',
-            ),
-          if (!grade.isNone)
-            ActionChip(
-              avatar: const Icon(SceneIcons.save, size: 18),
-              label: const Text('Save this grade'),
-              onPressed: () async {
-                final name = await showNameDialog(
-                  context,
-                  title: 'Save this grade',
-                );
-                if (name != null) await _c.saveLook(Look(name, grade));
-              },
-            ),
-        ],
-      ),
+      SampleCards([
+        SampleCard(
+          'Original',
+          selected: grade.isNone,
+          onTap: () => _c.applyLook(Grade.none),
+        ),
+        if (_c.area == null &&
+            _c.project.mediaById(_c.selected!.$2.mediaId).kind.isFile)
+          SampleCard.action('Auto', SceneIcons.auto, onTap: _c.autoCorrect),
+        for (final look in builtInLooks) _card(look, grade),
+        for (final look in _c.savedLooks)
+          _card(look, grade, onDelete: () => _c.deleteLook(look)),
+        if (!grade.isNone)
+          SampleCard.action(
+            'Save this',
+            SceneIcons.save,
+            onTap: () async {
+              final name = await showNameDialog(
+                context,
+                title: 'Save this grade',
+              );
+              if (name != null) await _c.saveLook(Look(name, grade));
+            },
+          ),
+      ]),
       if (!grade.isNone)
         SettingSlider(
           label: 'Strength',
@@ -258,27 +263,24 @@ class _GradePanelState extends State<GradePanel> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       children: packed([
-        Wrap(
-          spacing: 8,
-          children: [
-            ChoiceChip(
-              label: const Text('None'),
-              selected: use == null,
-              onSelected: (_) => set(null),
-            ),
-            for (final lut in _c.project.luts)
-              ChoiceChip(
-                label: Text(lut.name),
-                selected: use?.lutId == lut.id,
-                onSelected: (_) => set(lut.id),
+        SampleCards([
+          SampleCard('None', selected: use == null, onTap: () => set(null)),
+          for (final lut in _c.project.luts)
+            SampleCard(
+              lut.name,
+              picture: _c.samples.look(
+                Grade(lut: LutUse(lut.id)),
+                _c.project.luts,
               ),
-            ActionChip(
-              avatar: const Icon(SceneIcons.add, size: 18),
-              label: const Text('Add .cube file'),
-              onPressed: _c.importLut,
+              selected: use?.lutId == lut.id,
+              onTap: () => set(lut.id),
             ),
-          ],
-        ),
+          SampleCard.action(
+            'Add .cube file',
+            SceneIcons.add,
+            onTap: _c.importLut,
+          ),
+        ]),
         if (use != null) ...[
           SettingSlider(
             label: 'Strength',
@@ -317,23 +319,32 @@ class _GradePanelState extends State<GradePanel> {
       children: [
         const Text('Flat, grey footage needs the format it was recorded in'),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final log in <CameraLog?>[null, ...CameraLog.values])
-              ChoiceChip(
-                label: Text(log?.label ?? 'Normal video'),
+        SampleCards([
+          SampleCard(
+            'Normal video',
+            note: 'Not log',
+            selected: media.log == null,
+            onTap: () => _c.setLog(null),
+          ),
+          for (final log in CameraLog.values)
+            if (log.label.split(' (') case [final name, ...final makers])
+              SampleCard(
+                name,
+                note: makers.firstOrNull?.replaceAll(')', '') ?? 'iPhone',
+                asset: Samples.logPhoto(log),
                 selected: media.log == log,
-                onSelected: (_) => _c.setLog(log),
+                onTap: () => _c.setLog(log),
               ),
-            if (others.length > 1)
-              ActionChip(
-                avatar: const Icon(SceneIcons.applyToAll, size: 18),
-                label: const Text('Same for all videos'),
-                onPressed: () => _c.setLog(media.log, everywhere: true),
-              ),
-          ],
-        ),
+        ]),
+        if (others.length > 1)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ActionChip(
+              avatar: const Icon(SceneIcons.applyToAll, size: 18),
+              label: const Text('Same for all videos'),
+              onPressed: () => _c.setLog(media.log, everywhere: true),
+            ),
+          ),
       ],
     );
   }
