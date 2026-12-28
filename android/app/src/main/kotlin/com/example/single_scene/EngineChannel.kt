@@ -17,6 +17,8 @@ import android.provider.MediaStore
 import android.util.Log
 import com.example.single_scene.engine.BodyFinder
 import com.example.single_scene.engine.Brightener
+import com.example.single_scene.engine.CameraFinder
+import com.example.single_scene.engine.CameraPath
 import com.example.single_scene.engine.Compositor
 import com.example.single_scene.engine.DepthFinder
 import com.example.single_scene.engine.DocumentText
@@ -26,6 +28,7 @@ import com.example.single_scene.engine.ExportSettings
 import com.example.single_scene.engine.Exporter
 import com.example.single_scene.engine.FindingReader
 import com.example.single_scene.engine.Footage
+import com.example.single_scene.engine.FoundFile
 import com.example.single_scene.engine.Footing
 import com.example.single_scene.engine.GlContext
 import com.example.single_scene.engine.GpuModel
@@ -41,6 +44,7 @@ import com.example.single_scene.engine.ObjectFinder
 import com.example.single_scene.engine.Onsets
 import com.example.single_scene.engine.OriginalCopy
 import com.example.single_scene.engine.PdfPages
+import com.example.single_scene.engine.Places
 import com.example.single_scene.engine.PreviewPlayer
 import com.example.single_scene.engine.Proxy
 import com.example.single_scene.engine.Remake
@@ -49,6 +53,8 @@ import com.example.single_scene.engine.SceneClip
 import com.example.single_scene.engine.SceneRenderer
 import com.example.single_scene.engine.SoundSplitter
 import com.example.single_scene.engine.SpeechCleaner
+import com.example.single_scene.engine.Steadier
+import com.example.single_scene.engine.Hold
 import com.example.single_scene.engine.TextLayout
 import com.example.single_scene.engine.TextStyle
 import com.example.single_scene.engine.TiledModel
@@ -352,6 +358,29 @@ class EngineChannel(
                 )
                 null
             }
+            "findCamera" -> keepRunning("Following the camera", result) { onProgress ->
+                CameraFinder.find(footing(call), call.argument<String>("target")!!, onProgress)
+                null
+            }
+            "steadyZoom" -> background(files, result) { steadier(call.argument<Map<*, *>>("steady"))!!.first.zoom }
+            "filmedPlace" -> background(files, result) {
+                val (steadier, offsetUs) = steadier(call.argument<Map<*, *>>("steady"))!!
+                val m = steadier.at(call.argument<Number>("timeUs")!!.toLong() + offsetUs)
+                val x = call.argument<Double>("x")!!
+                val y = call.argument<Double>("y")!!
+                doubleArrayOf(m[0] * x + m[1] * y + m[2], m[3] * x + m[4] * y + m[5])
+            }
+            "objectPlaces" -> background(files, result) {
+                Places.ofObject(FoundFile.from(call.argument<Map<*, *>>("object"))!!, call.argument<LongArray>("timesUs")!!, steadier(call.argument("steady")))
+            }
+            "scenePlaces" -> background(files, result) {
+                val camera = FoundFile.from(call.argument<Map<*, *>>("camera"))!!
+                Places.ofScene(
+                    CameraPath.read(camera.path), camera.offsetUs, call.argument<Number>("atUs")!!.toLong(),
+                    call.argument<Double>("x")!!, call.argument<Double>("y")!!, call.argument<LongArray>("timesUs")!!,
+                    steadier(call.argument("steady")),
+                )
+            }
             "findEdges" -> keepRunning("Finding the people", result) { onProgress ->
                 EdgeFinder.find(
                     File(call.argument<String>("model")!!, "model.tflite"), footing(call), call.argument<String>("target")!!,
@@ -447,6 +476,11 @@ class EngineChannel(
     private fun closeFinder() {
         finder?.close()
         finder = null
+    }
+
+    /** What holds a clip still, and what has to be added to the times of its file. */
+    private fun steadier(map: Map<*, *>?): Pair<Steadier, Long>? = Hold.from(map)?.let {
+        Steadier(CameraPath.read(it.file.path), it.strength, it.still) to it.file.offsetUs
     }
 
     /** The part of a file that a model should look at. */

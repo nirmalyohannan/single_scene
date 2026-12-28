@@ -22,6 +22,7 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
     /** What was found before, by clip and file. */
     private val maps = HashMap<Pair<String, FoundFile>, PersonMask>()
     private val smooth = HashMap<String, SmoothMotion>()
+    private val steadiers = LinkedHashMap<Hold, Steadier>()
     private val helper = Executors.newSingleThreadExecutor()
 
     init {
@@ -89,6 +90,7 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
                 val near = map(clip, clip.depth, picture, still, source, isDepth = true)
                 look = look.copy(focus = Focus(near, clip.focusAt.at(source).toFloat(), blur))
             }
+            clip.steady?.let { look = look.copy(steady = steadierOf(it).at(shownUs(clip, picture, still, source) + it.file.offsetUs)) }
             if (picture is TextPicture) look = picture.move(clip, timeUs, look)
             if (picture is DrawingPicture) picture.reveal(clip.drawn.at(source))
             compositor.draw(
@@ -155,8 +157,7 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
         isPeople: Boolean = false,
     ): PersonMask {
         val map = maps.getOrPut(clip.id to file) { if (isPeople) PersonMask(EdgeFinder.SIZE).also { it.isSoft = true } else PersonMask() }
-        // A made picture is between two frames, and so is what was found there.
-        val timeUs = (picture as? VideoReader)?.takeIf { it === still }?.shownUs ?: clip.pictureTimeUs(sourceUs)
+        val timeUs = shownUs(clip, picture, still, sourceUs)
         val key = Triple(clip.pictureKey, if (clip.isImage) 0 else timeUs, scene.hdr)
         if (map.still != key) {
             map.isKnown = found.value.show(
@@ -165,6 +166,17 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
             map.still = key
         }
         return map
+    }
+
+    /** The moment of the file that is shown. A made picture is between two frames, and so is what was found there. */
+    private fun shownUs(clip: SceneClip, picture: Picture, still: Picture, sourceUs: Long) =
+        (picture as? VideoReader)?.takeIf { it === still }?.shownUs ?: clip.pictureTimeUs(sourceUs)
+
+    private fun steadierOf(steady: Hold) = steadiers.getOrPut(steady) {
+        // While a value is changed, there are many of them.
+        if (steadiers.size >= 12) steadiers.remove(steadiers.keys.first())
+        val path = steadiers.entries.firstOrNull { it.key.file.path == steady.file.path }?.value?.path
+        Steadier(path ?: CameraPath.read(steady.file.path), steady.strength, steady.still)
     }
 
     /** A clip, and what a transition does to it at this moment. */

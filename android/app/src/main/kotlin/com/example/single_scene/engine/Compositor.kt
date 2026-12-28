@@ -32,6 +32,8 @@ data class LayerLook(
     val effects: Effects? = null,
     val areas: List<AreaLook> = emptyList(),
     val focus: Focus? = null,
+    /** Where each place of the picture is read instead, as from [Steadier.at]. Before cropping and mirroring. */
+    val steady: FloatArray? = null,
 )
 
 /** What a lens leaves sharp. [near] tells how near everything is, and 1 [at] the nearest. */
@@ -253,6 +255,13 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
             if (look.flipY) 1 - look.crop.bottom else look.crop.top,
             if (look.flipX) -across else across,
             if (look.flipY) -down else down,
+        )
+        val s = look.steady
+        GLES30.glUniform1i(at("uSharp"), if (s == null) 0 else 1)
+        // By columns.
+        GLES30.glUniformMatrix3fv(
+            at("uSteady"), 1, false,
+            if (s == null) floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f) else floatArrayOf(s[0], s[3], 0f, s[1], s[4], 0f, s[2], s[5], 1f), 0,
         )
         GLES30.glUniform1f(at("uOpacity"), look.opacity)
         GLES30.glUniform1f(at("uGain"), look.gain)
@@ -542,6 +551,7 @@ uniform vec4 uRect;
 uniform vec4 uCrop;
 uniform int uTurns;
 uniform vec4 uPart;
+uniform mat3 uSteady;
 uniform vec2 uTurn;
 uniform float uAspect;
 out vec2 vTexture;
@@ -554,7 +564,7 @@ void main() {
   vec2 p = uRect.xy + uRect.zw * 0.5 + d / vec2(uAspect, 1.0);
   gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
   vCorner = aCorner;
-  vec2 u = uPart.xy + aCorner * uPart.zw;
+  vec2 u = (uSteady * vec3(uPart.xy + aCorner * uPart.zw, 1.0)).xy;
   vUpright = u;
   vec2 t = u;
   if (uTurns == 1) t = vec2(u.y, 1.0 - u.x);
@@ -628,12 +638,35 @@ in vec2 vCorner;
 in vec2 vUpright;
 out vec4 color;
 ${FootageConverter.SHADER}
+uniform bool uSharp;
+
+// Between pixels without the blur of a plain mean, for pictures that are moved a little.
+vec4 sharp(vec2 at) {
+  vec2 p = at / uPixel - 0.5;
+  vec2 f = fract(p);
+  p = floor(p);
+  vec2 a = f * (-0.5 + f * (1.0 - 0.5 * f));
+  vec2 b = 1.0 + f * f * (-2.5 + 1.5 * f);
+  vec2 c = f * (0.5 + f * (2.0 - 1.5 * f));
+  vec2 d = f * f * (-0.5 + 0.5 * f);
+  vec2 bc = b + c;
+  vec2 low = uCrop.xy + uPixel * 0.5;
+  vec2 high = uCrop.xy + uCrop.zw - uPixel * 0.5;
+  vec2 m = clamp((p + 0.5 + c / bc) * uPixel, low, high);
+  vec2 l = clamp((p - 0.5) * uPixel, low, high);
+  vec2 h = clamp((p + 2.5) * uPixel, low, high);
+  vec4 sum = texture(uY, m) * bc.x * bc.y
+      + texture(uY, vec2(l.x, m.y)) * a.x * bc.y + texture(uY, vec2(h.x, m.y)) * d.x * bc.y
+      + texture(uY, vec2(m.x, l.y)) * bc.x * a.y + texture(uY, vec2(m.x, h.y)) * bc.x * d.y;
+  return sum / (bc.x * bc.y + (a.x + d.x) * bc.y + bc.x * (a.y + d.y));
+}
+
 vec4 read(vec2 at) {
   // Never blend in the padding outside the visible picture.
   vec2 p = clamp(at, uCrop.xy + uPixel * 0.5, uCrop.xy + uCrop.zw - uPixel * 0.5);
   // 4:2:0 chroma sits on the left luma sample, half a pixel from the middle.
   vec2 q = min(p + vec2(uPixel.x * 0.5, 0.0), uCrop.xy + uCrop.zw - uPixel);
-  vec4 first = texture(uY, p);
+  vec4 first = uSharp ? sharp(p) : texture(uY, p);
   if (uStorage == 1) return first;
   vec3 yuv = uStorage == 2 ? first.rgb
       : vec3(dot(first.rg, uPlane), dot(texture(uU, q).rg, uPlane), dot(texture(uV, q).rg, uPlane));

@@ -110,6 +110,8 @@ data class SceneClip(
     /** How much of what is not at [focusAt] is blurred. There 1 is the nearest thing and 0 the furthest. */
     val focusBlur: Animated = Animated(0.0),
     val focusAt: Animated = Animated(1.0),
+    /** Holds the picture still although the camera moved. */
+    val steady: Hold? = null,
 ) {
     /** Changes when its open picture can no longer be used. */
     val pictureKey: Any get() = text ?: drawing ?: nested?.let { "$path ${it.width} ${it.height}" } ?: path
@@ -204,6 +206,7 @@ data class SceneClip(
             depth = FoundFile.from(map["depth"] as Map<*, *>?),
             focusBlur = Animated.from(props["focusBlur"], 0.0),
             focusAt = Animated.from(props["focusAt"], 1.0),
+            steady = Hold.from(map["steady"] as Map<*, *>?),
             nested = (map["nested"] as Map<*, *>?)?.let(Scene::fromMap),
             )
         }

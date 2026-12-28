@@ -294,7 +294,7 @@ class ObjectEraser(
         if (copy.isInitialized()) copy.value.close()
     }
 
-    private companion object {
+    internal companion object {
         const val SIDE = 512
 
         /** The memory is this much wider and higher than the picture. */
