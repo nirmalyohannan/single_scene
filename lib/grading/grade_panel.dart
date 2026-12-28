@@ -38,12 +38,12 @@ class _GradePanelState extends State<GradePanel> {
   };
   static const _light = {
     GradeProp.exposure: 'Exposure',
-    GradeProp.brightness: 'Brightness',
     GradeProp.contrast: 'Contrast',
     GradeProp.highlights: 'Highlights',
     GradeProp.shadows: 'Shadows',
     GradeProp.whites: 'Whites',
     GradeProp.blacks: 'Blacks',
+    GradeProp.brightness: 'Brightness',
   };
   static const _color = {
     GradeProp.temperature: 'Warmth',
@@ -195,8 +195,8 @@ class _GradePanelState extends State<GradePanel> {
   );
 
   Widget _looks(Grade grade) => ListView(
-    padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-    children: [
+    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+    children: packed([
       Wrap(
         spacing: 8,
         children: [
@@ -244,7 +244,7 @@ class _GradePanelState extends State<GradePanel> {
           normal: 1,
           onChanged: (v) => _c.editGrade('grade_set', {'strength': v}, _group),
         ),
-    ],
+    ]),
   );
 
   Widget _luts(Grade grade) {
@@ -256,8 +256,8 @@ class _GradePanelState extends State<GradePanel> {
           'first': first ?? use?.first ?? false,
         }, group);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-      children: [
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      children: packed([
         Wrap(
           spacing: 8,
           children: [
@@ -298,7 +298,7 @@ class _GradePanelState extends State<GradePanel> {
             onChanged: (v) => set(use.lutId, first: v),
           ),
         ],
-      ],
+      ]),
     );
   }
 
@@ -313,7 +313,7 @@ class _GradePanelState extends State<GradePanel> {
     }
     final others = _c.project.media.where((m) => m.kind == MediaKind.video);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       children: [
         const Text('Flat, grey footage needs the format it was recorded in'),
         const SizedBox(height: 8),
@@ -340,8 +340,8 @@ class _GradePanelState extends State<GradePanel> {
 
   Widget _props(Grade grade, Map<GradeProp, String> labels) => ListView(
     key: ValueKey(_tab),
-    padding: const EdgeInsets.only(left: 16),
-    children: [
+    padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+    children: packed([
       for (final MapEntry(key: p, value: label) in labels.entries)
         SettingSlider(
           label: label,
@@ -355,14 +355,14 @@ class _GradePanelState extends State<GradePanel> {
           normal: 0,
           onChanged: (v) => _c.editGrade('grade_set', {p.name: v}, _group),
         ),
-    ],
+    ]),
   );
 
   Widget _hues(Grade grade) {
     final value = grade.hsl[_band] ?? const Hsl();
     return ListView(
-      padding: const EdgeInsets.only(left: 16),
-      children: [
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+      children: packed([
         Row(
           children: [
             for (final MapEntry(key: band, value: color) in _bandColors.entries)
@@ -401,7 +401,7 @@ class _GradePanelState extends State<GradePanel> {
               key: v,
             }, _group),
           ),
-      ],
+      ]),
     );
   }
 
@@ -430,8 +430,8 @@ class _GradePanelState extends State<GradePanel> {
     }
     final every = range.hueWidth >= 180;
     return ListView(
-      padding: const EdgeInsets.only(left: 16),
-      children: [
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+      children: packed([
         Wrap(
           spacing: 8,
           children: [
@@ -455,9 +455,6 @@ class _GradePanelState extends State<GradePanel> {
           ],
         ),
         for (final (label, key, value, low, high, normal) in [
-          if (!every) ('Hue', 'hue', range.hue, 0.0, 360.0, null),
-          ('Hue width', 'hueWidth', range.hueWidth, 1.0, 180.0, 180.0),
-          ('Saturation', 'saturationFrom', range.saturationFrom, 0.0, 1.0, 0.0),
           (
             'Light from',
             'lightFrom',
@@ -474,6 +471,9 @@ class _GradePanelState extends State<GradePanel> {
             1.0,
             1.0,
           ),
+          if (!every) ('Hue', 'hue', range.hue, 0.0, 360.0, null),
+          ('Hue width', 'hueWidth', range.hueWidth, 1.0, 180.0, 180.0),
+          ('Saturation', 'saturationFrom', range.saturationFrom, 0.0, 1.0, 0.0),
           ('Softness', 'softness', range.softness, 0.0, 1.0, 0.3),
         ])
           SettingSlider(
@@ -486,7 +486,7 @@ class _GradePanelState extends State<GradePanel> {
             normal: normal,
             onChanged: (v) => set({key: v}, _group),
           ),
-      ],
+      ]),
     );
   }
 

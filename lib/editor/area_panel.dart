@@ -8,6 +8,7 @@ import '../widgets/scene_icons.dart';
 import 'editor_controller.dart';
 import 'mask_controls.dart';
 import '../widgets/panel_tabs.dart';
+import '../widgets/setting_slider.dart';
 
 enum _Tab { area, colour, effects }
 
@@ -126,12 +127,14 @@ class _AreaPanelState extends State<AreaPanel> {
                 ? GradePanel(key: ValueKey(area.id), controller: _c)
                 : ListView(
                     key: ValueKey((area?.id, _tab)),
-                    padding: const EdgeInsets.fromLTRB(16, 8, 8, 16),
-                    children: area == null
-                        ? _new()
-                        : _tab == _Tab.area
-                        ? _place(area)
-                        : _effects(area),
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                    children: packed(
+                      area == null
+                          ? _new()
+                          : _tab == _Tab.area
+                          ? _place(area)
+                          : _effects(area),
+                    ),
                   ),
           ),
         ],

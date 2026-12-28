@@ -84,14 +84,17 @@ class ColorWheel extends StatelessWidget {
             ),
           ),
         ),
+        const SizedBox(height: 6),
         SizedBox(
-          height: 36,
+          height: SettingSlider.height,
           width: 150,
-          child: ResetSlider(
-            label: '$label level',
+          child: SettingSlider(
+            label: 'Level',
             value: level,
             min: -1,
+            max: 1,
             normal: 0,
+            format: (v) => '${(v * 100).round()}',
             onStart: onStart,
             onChanged: (v) => onChanged(pointToWheel(point, v)),
           ),

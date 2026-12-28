@@ -5,6 +5,7 @@ import 'package:single_scene/widgets/setting_slider.dart';
 void main() {
   late double value;
   late int starts;
+  final slider = find.byType(Slider);
 
   Future<void> open(WidgetTester t, {double? normal = 0.5}) async {
     value = 0.8;
@@ -32,7 +33,7 @@ void main() {
   }
 
   Offset at(WidgetTester t, double part) {
-    final box = t.getRect(find.byType(Slider));
+    final box = t.getRect(slider);
     return Offset(box.left + box.width * part, box.center.dy);
   }
 
@@ -60,30 +61,77 @@ void main() {
     }
   });
 
-  testWidgets('slow taps that move it first are one change with the reset', (
-    t,
-  ) async {
+  testWidgets('slow taps reset it as one change too', (t) async {
     await open(t);
     await doubleTap(t, at(t, 0.2), held: 150);
     expect((value, starts), (0.5, 1));
   });
 
-  testWidgets('one tap and a drag still move it', (t) async {
+  testWidgets('a drag moves it from where it is, as one change', (t) async {
     await open(t);
-    await t.tapAt(at(t, 0.2));
-    // It could still become a double tap.
-    await t.pump(const Duration(milliseconds: 400));
-    await t.pump(const Duration(milliseconds: 400));
-    expect(value, closeTo(0.2, 0.1));
-    await t.dragFrom(at(t, 0.2), const Offset(150, 0));
+    await t.dragFrom(at(t, 0.9), Offset(-t.getSize(slider).width / 2, 0));
     await t.pumpAndSettle();
-    expect(value, greaterThan(0.35));
-    expect(starts, 2);
+    expect(value, closeTo(0.3, 0.05));
+    expect(starts, 1);
   });
 
-  testWidgets('without a usual value a double tap is two taps', (t) async {
+  testWidgets('touching it or scrolling over it changes nothing', (t) async {
+    await open(t);
+    final finger = await t.startGesture(at(t, 0.2));
+    await t.pump(const Duration(seconds: 1));
+    await finger.up();
+    await t.pumpAndSettle();
+    await t.dragFrom(at(t, 0.2), const Offset(0, -100));
+    await t.pumpAndSettle();
+    expect((value, starts), (0.8, 0));
+  });
+
+  testWidgets('without a usual value a double tap does nothing', (t) async {
     await open(t, normal: null);
     await doubleTap(t, at(t, 0.2));
-    expect(value, closeTo(0.2, 0.1));
+    expect((value, starts), (0.8, 0));
+  });
+
+  testWidgets('sliders are side by side if there is room', (t) async {
+    SettingSlider box(String label) => SettingSlider(
+      label: label,
+      value: 0,
+      min: -1,
+      max: 1,
+      normal: 0,
+      format: (v) => '0',
+      onChanged: (_) {},
+    );
+    Future<void> show(double width, [double letters = 1]) => t.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(letters)),
+          child: Material(
+            child: Center(
+              child: SizedBox(
+                width: width,
+                child: ListView(
+                  children: packed([
+                    box('A'),
+                    box('B'),
+                    box('C'),
+                    const Text('Other'),
+                    box('Alone'),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    double top(String label) => t.getTopLeft(find.text(label)).dy;
+    await show(380);
+    expect(top('A'), top('B'));
+    expect(top('C'), greaterThan(top('A')));
+    expect(t.getSize(slider.last).width, 380);
+    await show(380, 2);
+    expect(top('B'), greaterThan(top('A')));
+    expect(t.takeException(), isNull);
   });
 }

@@ -4,6 +4,10 @@ import 'widgets/scene_icons.dart';
 
 /// Black and white, so that only the footage and the clips have colour.
 abstract final class SceneColors {
+  /// A slider's box, and the part of it that is filled.
+  static const box = Color(0xFF23282D);
+  static const boxFilled = Color(0xFF505962);
+
   static const background = Color(0xFF0C1014);
   static const track = Color(0xFF191C1F);
   static const muted = Color(0xFFAAABAD);

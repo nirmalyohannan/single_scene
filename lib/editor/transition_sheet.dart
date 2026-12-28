@@ -67,23 +67,17 @@ class _TransitionSheetState extends State<TransitionSheet> {
             ],
           ),
           const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: ResetSlider(
-                  label: 'Length',
-                  value: _seconds,
-                  min: 0.1,
-                  max: 3,
-                  normal: 0.5,
-                  onChanged: _kind == null
-                      ? null
-                      : (v) => setState(() => _seconds = v),
-                  onEnd: _apply,
-                ),
-              ),
-              Text('${_seconds.toStringAsFixed(1)} s'),
-            ],
+          SettingSlider(
+            label: 'Length',
+            value: _seconds,
+            min: 0.1,
+            max: 3,
+            normal: 0.5,
+            onChanged: _kind == null
+                ? null
+                : (v) => setState(() => _seconds = v),
+            format: (v) => '${v.toStringAsFixed(1)} s',
+            onEnd: _apply,
           ),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,

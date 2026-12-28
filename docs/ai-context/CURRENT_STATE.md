@@ -111,7 +111,7 @@ Built on 2026-12-28, asked for by the owner. Tried by hand on the emulator with 
 - "Copy" on a clip, then "Paste adjustments" on another or on several marked ones. Speed is left out, because it changes the length. Findings such as objects only go along within the same footage. Keyframes keep their time from the start of the clip.
 - Tools are 61 instead of 76 wide; long names take what they need.
 - The parts of the Adjust, Colour and Selection panels have icons (`lib/widgets/panel_tabs.dart`).
-- A double tap on a slider, its name or its number goes back to the usual value (`ResetSlider`); one undo brings the old one back. A value with keyframes is reset at the playhead only. A single tap on a slider therefore takes 0.3 s to count. Sliders without a usual value, such as Slip and Slide, have no reset.
+- Sliders are boxes with their name and value inside (`SettingSlider`), side by side where there is room (`packed`). A drag moves the value from where it is and a touch alone changes nothing, because the boxes cover the panel and scrolling would change values otherwise. A double tap goes back to the usual value; one undo brings the old one back. A value with keyframes is reset at the playhead only. Sliders without a usual value, such as Slip and Slide, have no reset.
 - The version is 0.0.1. Building with Gradle directly takes it from `android/local.properties`, which only `flutter build` renews from `pubspec.yaml`.
 - Settings show the version only. The licences of the parts are still registered in `lib/main.dart`, without a page.
 

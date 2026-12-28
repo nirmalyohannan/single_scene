@@ -10,7 +10,7 @@ import 'object_tools.dart';
 import 'placement.dart';
 
 /// One value of what is being edited, with a button for keyframes.
-class PropSlider extends StatefulWidget {
+class PropSlider extends StatefulWidget implements SliderBox {
   const PropSlider({
     super.key,
     required this.controller,
@@ -57,6 +57,7 @@ class _PropSliderState extends State<PropSlider> {
       onChanged: (v) => c.setProps({prop: v}, group: _group),
       normal: widget.normal ?? prop.initial,
       trailing: IconButton(
+        padding: EdgeInsets.zero,
         tooltip: here == null
             ? 'Add $label keyframe'
             : 'Delete $label keyframe',
@@ -280,12 +281,10 @@ List<Widget> maskSliders(EditorController c, Mask mask) {
   );
   if (mask.shape.isFound) return const [];
   return [
-    prop(ClipProp.maskFeather, 'Soft edge'),
     if (mask.shape != MaskShape.line && mask.shape != MaskShape.band)
       prop(ClipProp.maskWidth, 'Width', max: 3),
     if (mask.shape != MaskShape.line)
       prop(ClipProp.maskHeight, 'Height', max: 3),
-    if (mask.shape == MaskShape.rectangle) prop(ClipProp.maskRound, 'Corners'),
     prop(ClipProp.maskX, 'Left, right', min: -1),
     prop(ClipProp.maskY, 'Up, down', min: -1),
     prop(
@@ -295,5 +294,7 @@ List<Widget> maskSliders(EditorController c, Mask mask) {
       max: 180,
       format: (v) => '${v.round()}°',
     ),
+    prop(ClipProp.maskFeather, 'Soft edge'),
+    if (mask.shape == MaskShape.rectangle) prop(ClipProp.maskRound, 'Corners'),
   ];
 }

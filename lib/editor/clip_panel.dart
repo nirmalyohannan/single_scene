@@ -102,8 +102,6 @@ class _ClipPanelState extends State<ClipPanel> {
           'Picture': [
             if (!layer) ...[
               _prop(clip, ClipProp.scale, 'Size', _percent, max: 4, min: 0.05),
-              _prop(clip, ClipProp.x, 'Left, right', _percent, min: -1, max: 1),
-              _prop(clip, ClipProp.y, 'Up, down', _percent, min: -1, max: 1),
               _prop(
                 clip,
                 ClipProp.rotation,
@@ -112,6 +110,8 @@ class _ClipPanelState extends State<ClipPanel> {
                 min: -180,
                 max: 180,
               ),
+              _prop(clip, ClipProp.x, 'Left, right', _percent, min: -1, max: 1),
+              _prop(clip, ClipProp.y, 'Up, down', _percent, min: -1, max: 1),
             ],
             _prop(clip, ClipProp.opacity, 'Opacity', _percent),
             if (_c.easingHere case final easing?)
@@ -355,8 +355,8 @@ class _ClipPanelState extends State<ClipPanel> {
           Expanded(
             child: ListView(
               key: ValueKey(tab),
-              padding: const EdgeInsets.fromLTRB(16, 4, 8, 16),
-              children: tabs[tab]!,
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+              children: packed(tabs[tab]!),
             ),
           ),
         ],

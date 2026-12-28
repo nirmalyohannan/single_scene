@@ -7,6 +7,7 @@ import 'editor_controller.dart';
 import 'mask_controls.dart';
 import 'work_on.dart';
 import '../widgets/notice.dart';
+import '../widgets/setting_slider.dart';
 
 /// The edits that blur what is far away, once it is known how near things are.
 List<CommandCall> blurBehind(
@@ -77,7 +78,7 @@ class DepthTools extends StatelessWidget {
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
+      children: packed([
         const Text('Tap what should be sharp on the picture above.'),
         PropSlider(
           key: const ValueKey(ClipProp.focusBlur),
@@ -111,7 +112,7 @@ class DepthTools extends StatelessWidget {
               ),
           ],
         ),
-      ],
+      ]),
     );
   }
 }

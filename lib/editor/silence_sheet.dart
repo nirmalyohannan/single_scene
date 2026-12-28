@@ -94,35 +94,37 @@ class _SilenceSheetState extends State<SilenceSheet> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                SettingSlider(
-                  label: 'Quieter than',
-                  // Steps that sound alike, as ears hear them.
-                  value: 20 * log(_quiet!) / ln10,
-                  min: -48,
-                  max: -6,
-                  normal: _inDb(quietLevel(levels) ?? _usualQuiet),
-                  format: (v) => '${v.round()} dB',
-                  onChanged: (v) =>
-                      setState(() => _quiet = pow(10, v / 20).toDouble()),
-                ),
-                SettingSlider(
-                  label: 'Longer than',
-                  value: _shortest,
-                  min: 0.2,
-                  max: 3,
-                  normal: _usualShortest,
-                  format: (v) => '${v.toStringAsFixed(1)} s',
-                  onChanged: (v) => setState(() => _shortest = v),
-                ),
-                SettingSlider(
-                  label: 'Keep edges',
-                  value: _margin,
-                  min: 0,
-                  max: 0.5,
-                  normal: _usualMargin,
-                  format: (v) => '${v.toStringAsFixed(2)} s',
-                  onChanged: (v) => setState(() => _margin = v),
-                ),
+                ...packed([
+                  SettingSlider(
+                    label: 'Quieter than',
+                    // Steps that sound alike, as ears hear them.
+                    value: 20 * log(_quiet!) / ln10,
+                    min: -48,
+                    max: -6,
+                    normal: _inDb(quietLevel(levels) ?? _usualQuiet),
+                    format: (v) => '${v.round()} dB',
+                    onChanged: (v) =>
+                        setState(() => _quiet = pow(10, v / 20).toDouble()),
+                  ),
+                  SettingSlider(
+                    label: 'Longer than',
+                    value: _shortest,
+                    min: 0.2,
+                    max: 3,
+                    normal: _usualShortest,
+                    format: (v) => '${v.toStringAsFixed(1)} s',
+                    onChanged: (v) => setState(() => _shortest = v),
+                  ),
+                  SettingSlider(
+                    label: 'Keep edges',
+                    value: _margin,
+                    min: 0,
+                    max: 0.5,
+                    normal: _usualMargin,
+                    format: (v) => '${v.toStringAsFixed(2)} s',
+                    onChanged: (v) => setState(() => _margin = v),
+                  ),
+                ]),
               ],
               const SizedBox(height: 16),
               FilledButton(
