@@ -170,6 +170,7 @@ class Clip {
     this.peopleId,
     this.smooth = false,
     this.depthId,
+    this.steady,
     this.areas = const [],
     this.markers = const [],
   });
@@ -233,6 +234,9 @@ class Clip {
 
   /// The Finding that tells how near everything is, for a blurred background.
   final String? depthId;
+
+  /// How calm a shaky camera becomes, or null for the picture as filmed.
+  final Steady? steady;
 
   /// Parts with colours and effects of their own. Later ones are on top.
   final List<Area> areas;
@@ -354,6 +358,7 @@ class Clip {
     String? Function()? peopleId,
     bool? smooth,
     String? Function()? depthId,
+    Steady? Function()? steady,
     List<Area>? areas,
     List<Marker>? markers,
   }) => Clip(
@@ -384,6 +389,7 @@ class Clip {
     peopleId: peopleId == null ? this.peopleId : peopleId(),
     smooth: smooth ?? this.smooth,
     depthId: depthId == null ? this.depthId : depthId(),
+    steady: steady == null ? this.steady : steady(),
     areas: areas ?? this.areas,
     markers: markers ?? this.markers,
   );
@@ -424,6 +430,7 @@ class Clip {
     'peopleId': ?peopleId,
     if (smooth) 'smooth': true,
     'depthId': ?depthId,
+    if (steady != null) 'steady': steady!.toJson(),
     if (areas.isNotEmpty) 'areas': [for (final a in areas) a.toJson()],
     if (markers.isNotEmpty) 'markers': [for (final m in markers) m.toJson()],
   };
@@ -474,6 +481,9 @@ class Clip {
       peopleId: j['peopleId'] as String?,
       smooth: j['smooth'] as bool? ?? false,
       depthId: j['depthId'] as String?,
+      steady: j['steady'] == null
+          ? null
+          : Steady.fromJson((j['steady'] as Map).cast<String, Object?>()),
       areas: _list(j['areas'] ?? const [], Area.fromJson),
       markers: _list(j['markers'] ?? const [], Marker.fromJson),
       key: j['key'] == null
@@ -719,6 +729,35 @@ enum FindingKind {
   /// Where the hair, skin or clothes of people are. Like [object], but it can
   /// not be taken out of the picture.
   body,
+
+  /// How the camera moved.
+  camera,
+}
+
+/// A calm picture from a shaky camera. The edges that would show are cut off.
+class Steady {
+  const Steady(this.cameraId, {this.strength = 0.5, this.still = false});
+
+  /// The [Finding] that tells how the camera moved.
+  final String cameraId;
+
+  /// From 0, only the fastest shaking, to 1, slow and even movement.
+  final double strength;
+
+  /// Whether the picture stands still, as from a tripod, if that is possible.
+  final bool still;
+
+  Map<String, Object?> toJson() => {
+    'cameraId': cameraId,
+    'strength': strength,
+    if (still) 'still': true,
+  };
+
+  factory Steady.fromJson(Map<String, Object?> j) => Steady(
+    j['cameraId'] as String,
+    strength: (j['strength'] as num).toDouble(),
+    still: j['still'] as bool? ?? false,
+  );
 }
 
 /// What a model on the phone found in the pictures of a file. Only the part of
@@ -935,6 +974,7 @@ class Project {
           for (final (kind, id) in [
             (FindingKind.depth, clip.depthId),
             (FindingKind.people, clip.peopleId),
+            (FindingKind.camera, clip.steady?.cameraId),
             (FindingKind.object, clip.mask?.objectId),
             for (final a in clip.areas) (FindingKind.object, a.mask.objectId),
           ]) {
@@ -1047,6 +1087,12 @@ class Project {
         (media.kind != MediaKind.video || track.kind != TrackKind.video)) {
       fail('has no moving picture to make smooth');
     }
+    if (clip.steady case final steady?) {
+      if (media.kind != MediaKind.video) fail('has no camera to hold still');
+      if (!(steady.strength >= 0 && steady.strength <= 1)) {
+        fail('can be 0 to 1 steady');
+      }
+    }
     if (clip.mask?.problem case final problem?) fail(problem);
     if (clip.mask?.shape == MaskShape.people) {
       fail('shows only its people in another way');
@@ -1057,6 +1103,7 @@ class Project {
     if (track.kind != TrackKind.video &&
         (clip.depthId != null ||
             clip.peopleId != null ||
+            clip.steady != null ||
             clip.mask?.shape == MaskShape.object)) {
       fail('has no picture');
     }

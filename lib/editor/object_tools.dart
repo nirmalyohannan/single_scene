@@ -104,8 +104,17 @@ class _ErasePanelState extends State<ErasePanel> {
 
 /// Selects an object by touches, then follows it through the clip.
 class ObjectTools extends StatefulWidget {
-  const ObjectTools({super.key, required this.controller, this.erases = false});
+  const ObjectTools({
+    super.key,
+    required this.controller,
+    this.erases = false,
+    this.use,
+  });
   final EditorController controller;
+
+  /// What is done with the object, instead of making it a shape. The group is
+  /// that of the undo step.
+  final Future<void> Function(Finding object, String group)? use;
 
   /// Whether the object is taken out, instead of becoming a shape.
   final bool erases;
@@ -141,11 +150,10 @@ class _ObjectToolsState extends State<ObjectTools> {
       say: _c.report,
     );
     if (id == null) return;
+    final object = _c.project.findings.firstWhere((f) => f.id == id);
+    if (widget.use case final use?) return use(object, group);
     if (!widget.erases) return _use(_c, id, group: group);
-    await _erase(
-      _c.project.findings.firstWhere((f) => f.id == id),
-      group: group,
-    );
+    await _erase(object, group: group);
   }
 
   Future<void> _erase(Finding object, {String? group}) async {
@@ -163,7 +171,7 @@ class _ObjectToolsState extends State<ObjectTools> {
 
   @override
   Widget build(BuildContext context) {
-    final clip = _c.selected?.$2;
+    final clip = _c.touched?.$2;
     if (clip == null) return const SizedBox.shrink();
     final still = _c.project.mediaById(clip.mediaId).kind == MediaKind.image;
     return ListenableBuilder(
@@ -221,10 +229,12 @@ class _ObjectToolsState extends State<ObjectTools> {
                   for (final f in _known(_c, clip))
                     ActionChip(
                       label: Text(widget.erases ? 'Remove ${f.name}' : f.name),
-                      onPressed: () =>
-                          widget.erases ? _erase(f) : _use(_c, f.id),
+                      onPressed: () => switch (widget.use) {
+                        final use? => use(f, randomId()),
+                        null => widget.erases ? _erase(f) : _use(_c, f.id),
+                      },
                     ),
-                  if (!widget.erases)
+                  if (!widget.erases && widget.use == null)
                     ActionChip(
                       avatar: const Icon(SceneIcons.back, size: 18),
                       label: const Text('Other shapes'),

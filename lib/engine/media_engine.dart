@@ -539,6 +539,79 @@ class MediaEngine {
         'y': at.dy,
       }))!;
 
+  /// Finds how the camera moved in [part]. Needs no model.
+  Future<void> findCamera(FootagePart part, String target) =>
+      _channel.invokeMethod('findCamera', {...part.toMap(), 'target': target});
+
+  /// How much larger a picture is shown so that holding it [steady], as in
+  /// [steadyOf], shows no edges.
+  Future<double> steadyZoom(Map<String, Object?> steady) async =>
+      (await _channel.invokeMethod<double>('steadyZoom', {'steady': steady}))!;
+
+  /// The place on the picture as filmed that is shown at [at] when it is held
+  /// [steady].
+  Future<Offset> filmedPlace(
+    Map<String, Object?> steady,
+    int ticks,
+    Offset at,
+  ) async {
+    final place = (await _channel.invokeMethod<Float64List>('filmedPlace', {
+      'steady': steady,
+      'timeUs': ticksToMicros(ticks),
+      'x': at.dx,
+      'y': at.dy,
+    }))!;
+    return Offset(place[0], place[1]);
+  }
+
+  /// Where [object] is at each of [ticks] of its file, or null where it is not
+  /// seen. Places are from 0 to 1 of the whole picture, held [steady].
+  Future<List<ObjectPlace?>> objectPlaces(
+    Finding object,
+    List<int> ticks, {
+    Map<String, Object?>? steady,
+  }) async {
+    final v = (await _channel.invokeMethod<Float64List>('objectPlaces', {
+      'object': foundOf(object),
+      'timesUs': Int64List.fromList([for (final t in ticks) ticksToMicros(t)]),
+      'steady': ?steady,
+    }))!;
+    return [
+      for (var i = 0; i < v.length; i += 7)
+        v[i + 6] == 0
+            ? null
+            : (
+                middle: Offset(v[i], v[i + 1]),
+                box: Rect.fromLTRB(v[i + 2], v[i + 3], v[i + 4], v[i + 5]),
+              ),
+    ];
+  }
+
+  /// Where the place of the scene that is at [at] at the moment [from] is at
+  /// each of [ticks], or null in another scene.
+  Future<List<ScenePlace?>> scenePlaces(
+    Finding camera,
+    int from,
+    Offset at,
+    List<int> ticks, {
+    Map<String, Object?>? steady,
+  }) async {
+    final v = (await _channel.invokeMethod<Float64List>('scenePlaces', {
+      'camera': foundOf(camera),
+      'atUs': ticksToMicros(from),
+      'x': at.dx,
+      'y': at.dy,
+      'timesUs': Int64List.fromList([for (final t in ticks) ticksToMicros(t)]),
+      'steady': ?steady,
+    }))!;
+    return [
+      for (var i = 0; i < v.length; i += 5)
+        v[i + 4] == 0
+            ? null
+            : (at: Offset(v[i], v[i + 1]), size: v[i + 2], degrees: v[i + 3]),
+    ];
+  }
+
   /// Frees what [touchObject] and [followObject] keep for the next time.
   Future<void> closeFinder() => _channel.invokeMethod('closeFinder');
 
@@ -668,11 +741,35 @@ int ticksToMicros(int ticks) => ticks * 10 ~/ 7056;
 /// Rounds up, so converting back gives the same microsecond.
 int microsToTicks(int micros) => (micros * 7056 + 9) ~/ 10;
 
+/// The middle of an object, and the box around it.
+typedef ObjectPlace = ({Offset middle, Rect box});
+
+/// A place in a scene, and how much larger and turned it became.
+typedef ScenePlace = ({Offset at, double size, double degrees});
+
+Map<String, Object?> foundOf(Finding f) => {
+  'path': f.path,
+  'offsetUs': ticksToMicros(f.offset),
+};
+
+/// How the engine holds [clip] still, if it should.
+Map<String, Object?>? steadyOf(Project project, Clip clip) =>
+    switch (clip.steady) {
+      null => null,
+      final s => {
+        'camera': foundOf(
+          project.findings.firstWhere((f) => f.id == s.cameraId),
+        ),
+        'strength': s.strength,
+        'still': s.still,
+      },
+    };
+
 /// Describes a timeline for the engine, optionally in another size. The clip
 /// or area [ungradedId] is left without its grade. The picture of [showRangeOf]
 /// is grey where its grade changes nothing, and [tintedArea] is only red. [proxies] are pictures to show instead of
 /// the original files, by the id of their media: only for the preview. With
-/// [onlyClip] no other picture is there.
+/// [onlyClip] no other picture is there. Without [steady] all is as filmed.
 Map<String, Object?> sceneOf(
   Project project,
   Timeline timeline, {
@@ -684,6 +781,7 @@ Map<String, Object?> sceneOf(
   String? tintedArea,
   Map<String, String> proxies = const {},
   String? onlyClip,
+  bool steady = true,
 }) {
   final size = (height ?? timeline.height) / timeline.height;
 
@@ -697,6 +795,7 @@ Map<String, Object?> sceneOf(
       height: even(media.height),
       graded: graded,
       proxies: proxies,
+      steady: steady,
     );
     return {
       ...scene,
@@ -722,10 +821,8 @@ Map<String, Object?> sceneOf(
       ? gradeOf(grade, project)
       : null;
 
-  Map<String, Object?> found(String id) {
-    final f = project.findings.firstWhere((f) => f.id == id);
-    return {'path': f.path, 'offsetUs': ticksToMicros(f.offset)};
-  }
+  Map<String, Object?> found(String id) =>
+      foundOf(project.findings.firstWhere((f) => f.id == id));
 
   List<Object> mask(Mask m) => switch (m.objectId) {
     null => m.toJson(),
@@ -769,6 +866,7 @@ Map<String, Object?> sceneOf(
       if (c.smooth) 'smooth': true,
       if (c.mask != null) 'mask': mask(c.mask!),
       if (picture && c.depthId != null) 'depth': found(c.depthId!),
+      if (picture && steady) 'steady': ?steadyOf(project, c),
       if (c.key case final key?)
         'key': [...key.rgb, key.strength, key.edge, key.spill],
       'grade': ?shownGrade(c.id, c.grade),

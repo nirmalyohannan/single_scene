@@ -205,6 +205,109 @@ class ToolHost {
       required: ['timelineId', 'clipId', 'atFrame', 'x', 'y', 'name'],
     ),
     _tool(
+      stabilise,
+      'Take the shaking out of a handheld video clip. No new file is made, and '
+      'the edges are cut off a little. Do it before anything follows objects '
+      'in the clip. Afterwards clip_steady changes it. Can take a while.',
+      {
+        'timelineId': {'type': 'string'},
+        'clipId': {'type': 'string'},
+        'strength': {
+          'type': 'number',
+          'minimum': 0,
+          'maximum': 1,
+          'description':
+              '0 only takes out fast shaking, 1 makes every movement slow. '
+              'Default 0.5',
+        },
+        'still': {
+          'type': 'boolean',
+          'description':
+              'As from a tripod, for a camera that stayed in one place',
+        },
+      },
+      required: ['timelineId', 'clipId'],
+    ),
+    _tool(
+      followObject,
+      'Let a clip above a video, such as text or a sticker, go along with '
+      'something in that video. Put it where it should be at atFrame first. '
+      'It keeps that distance. Replaces the keyframes of its place. Look at a '
+      'few frames afterwards.',
+      {
+        'timelineId': {'type': 'string'},
+        'clipId': {
+          'type': 'string',
+          'description': 'The text, sticker or other clip that moves',
+        },
+        'objectId': {
+          'type': 'string',
+          'description':
+              'From object_find in the video clip below. Leave out to stay at '
+              'a place of the scene, such as a wall, while the camera moves',
+        },
+        'atFrame': {
+          'type': 'integer',
+          'minimum': 0,
+          'description':
+              'Timeline frame at which it is in the right place already',
+        },
+        'changeSize': {
+          'type': 'boolean',
+          'description':
+              'Whether it grows when the object comes nearer. Default false',
+        },
+      },
+      required: ['timelineId', 'clipId', 'atFrame'],
+    ),
+    _tool(
+      keepInMiddle,
+      'Move and enlarge a video clip so that something in it stays in the '
+      'middle of the frame. Good for a wide video in an upright timeline. '
+      'Replaces its place, size and turn.',
+      {
+        'timelineId': {'type': 'string'},
+        'clipId': {'type': 'string'},
+        'objectId': {
+          'type': 'string',
+          'description': 'From object_find, for this clip',
+        },
+        'closeness': {
+          'type': 'number',
+          'minimum': 1,
+          'maximum': 3,
+          'description':
+              '1 only fills the frame, 2 is twice as large. Default 1.3',
+        },
+      },
+      required: ['timelineId', 'clipId', 'objectId'],
+    ),
+    _tool(
+      hideObject,
+      'Make something in a clip unrecognisable everywhere, such as a face or '
+      'a number plate. Find it with object_find first. Look at several frames '
+      'afterwards, and tell the user to check the whole clip.',
+      {
+        'timelineId': {'type': 'string'},
+        'clipId': {'type': 'string'},
+        'objectId': {
+          'type': 'string',
+          'description': 'From object_find, for this clip',
+        },
+        'how': {
+          'type': 'string',
+          'enum': ['blur', 'pixels'],
+          'description': 'Default blur',
+        },
+        'shape': {
+          'type': 'string',
+          'enum': ['circle', 'rectangle'],
+          'description': 'Default circle, for faces',
+        },
+      },
+      required: ['timelineId', 'clipId', 'objectId'],
+    ),
+    _tool(
       findDepth,
       'Find how near everything in a clip is, and blur what is not in focus. '
       'Afterwards change focusBlur and focusAt with clip_set or keyframe_set. '
@@ -300,6 +403,10 @@ class ToolHost {
   static const attachmentToProject = 'attachment_to_project';
   static const addSoundEffect = 'sound_effect_add';
   static const findObject = 'object_find';
+  static const stabilise = 'clip_stabilise';
+  static const followObject = 'clip_follow';
+  static const keepInMiddle = 'clip_keep_middle';
+  static const hideObject = 'object_hide';
   static const findDepth = 'find_depth';
   static const removeObject = 'object_remove';
   static const improveClip = 'clip_improve';
@@ -434,7 +541,6 @@ class ToolHost {
     );
   }
 
-  /// Reads which clip [findObject] and the tools after it should look at.
   /// The clip that [args] name, for a tool that looks at its pictures, or with
   /// [sound] for one that listens to it.
   (Timeline, Track, Clip) clipToSearch(
@@ -455,6 +561,22 @@ class ToolHost {
           throw const EditException('Only videos and photos can be searched');
         }
         return (timeline, track, clip);
+      }
+    }
+    throw EditException('No clip "${args['clipId']}" in this timeline');
+  }
+
+  /// Any clip with a picture that [args] name, such as text.
+  (Timeline, Clip) clipToMove(Map<String, Object?> args) {
+    final timeline = _timeline(args['timelineId']);
+    _checkEditable(timeline.id);
+    for (final track in timeline.tracks) {
+      for (final clip in track.clips) {
+        if (clip.id != args['clipId']) continue;
+        if (track.kind != TrackKind.video) {
+          throw const EditException('A sound has no place');
+        }
+        return (timeline, clip);
       }
     }
     throw EditException('No clip "${args['clipId']}" in this timeline');
@@ -691,6 +813,7 @@ class ToolHost {
                   if (c.smooth) 'smooth': true,
                   'depthId': ?c.depthId,
                   'peopleId': ?c.peopleId,
+                  if (c.steady != null) 'steady': c.steady!.toJson(),
                   if (c.areas.isNotEmpty)
                     'areas': [
                       for (final x in c.areas)

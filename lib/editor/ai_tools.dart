@@ -6,6 +6,8 @@ import 'package:scene_core/scene_core.dart';
 import '../widgets/scene_icons.dart';
 import 'cut_out_sheet.dart';
 import 'editor_controller.dart';
+import 'follow.dart';
+import 'follow_panels.dart';
 import 'improver.dart';
 import 'object_tools.dart';
 import 'tool_search.dart';
@@ -35,8 +37,27 @@ List<ToolItem> aiTools(
   EditorController c, {
   required VoidCallback onBlur,
   required VoidCallback onErase,
+  required VoidCallback onSteady,
+  required ValueChanged<FollowUse> onFollow,
 }) {
   final clip = c.selected?.$2;
+
+  /// Why nothing can be attached to a video below the clip.
+  String? whyNotAttach() {
+    final (track, clip) = c.selected ?? (null, null);
+    if (track == null || clip == null) return 'Select a clip first';
+    if (track.kind != TrackKind.video || clip.mediaId == 'adjustment') {
+      return 'This is for text, stickers and pictures above a video';
+    }
+    return Follower.below(c.project, c.timeline, clip, c.position.value) == null
+        ? 'This is for text, stickers and pictures above a video. Move to '
+              'where both are seen'
+        : null;
+  }
+
+  void follow(FollowUse use) => unawaited(() async {
+    if (await canStartFollowing(context, c)) onFollow(use);
+  }());
   final kind = clip == null ? null : c.project.mediaById(clip.mediaId).kind;
   void sheet(WidgetBuilder builder) => unawaited(
     showModalBottomSheet<void>(
@@ -62,6 +83,32 @@ List<ToolItem> aiTools(
     tool(SceneIcons.erase, 'Erase object', whyNot(c), () async {
       if (await canStartErasing(context, c)) onErase();
     }),
+    tool(
+      SceneIcons.steady,
+      'Stabilise',
+      whyNot(c, model: false, videoOnly: true) ??
+          (clip!.freezeAt != null ? 'This clip stands still' : null),
+      onSteady,
+    ),
+    // A place in the scene needs no model, so the panel asks for it.
+    tool(
+      SceneIcons.link,
+      'Attach',
+      whyNotAttach(),
+      () => onFollow(FollowUse.attach),
+    ),
+    tool(
+      SceneIcons.middle,
+      'Keep in middle',
+      whyNot(c, videoOnly: true),
+      () => follow(FollowUse.middle),
+    ),
+    tool(
+      SceneIcons.hideObject,
+      'Hide face',
+      whyNot(c),
+      () => follow(FollowUse.hide),
+    ),
     tool(
       SceneIcons.focus,
       'Blur behind',

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -497,6 +498,9 @@ void main() {
       );
       // Parts of people are for colours only.
       await run('object_remove', {'objectId': body.id});
+      final object = {'objectId': c.project.findings.first.id};
+      // The clip has other footage now.
+      await run('clip_keep_middle', object);
       return 'Done';
     };
     addTearDown(() => c.models.folder.deleteSync(recursive: true));
@@ -516,6 +520,7 @@ void main() {
       true,
       false,
       false,
+      true,
       true,
     ]);
     expect('${results[7]}', contains('minutes'));
@@ -549,6 +554,133 @@ void main() {
       'v without Red car, less noise, brighter',
     );
     expect(edited.valueAt(ClipProp.focusBlur, edited.start), 0.5);
+  });
+
+  test('the AI can hold clips still and let things follow', () async {
+    final engine = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(const MethodChannel('single_scene/engine'), (
+          call,
+        ) async {
+          engine.add(call);
+          final args = call.arguments;
+          return switch (call.method) {
+            'modelSupport' => 'yes',
+            'steadyZoom' => 1.0823,
+            'filmedPlace' => Float64List.fromList([0.4, 0.6]),
+            'objectPlaces' => Float64List.fromList([
+              for (final t in (args as Map)['timesUs'] as Int64List) ...[
+                0.3 + t / 1e7,
+                0.5,
+                0.2 + t / 1e7,
+                0.4,
+                0.4 + t / 1e7,
+                0.6,
+                1.0,
+              ],
+            ]),
+            'scenePlaces' => Float64List.fromList([
+              for (final _ in (args as Map)['timesUs'] as Int64List) ...[
+                0.5,
+                0.5,
+                1.0,
+                0.0,
+                1.0,
+              ],
+            ]),
+            _ => null,
+          };
+        });
+    await c.models.check();
+    for (final m in SmartModel.values) {
+      Directory(c.models.path(m)).createSync(recursive: true);
+    }
+    addTearDown(() => c.models.folder.deleteSync(recursive: true));
+    final media = c
+        .run([
+          const CommandCall('media_add', {
+            'kind': 'video',
+            'path': '/v',
+            'name': 'v',
+            'durationTicks': 4 * ticksPerSecond,
+            'width': 1920,
+            'height': 1080,
+          }),
+        ])!
+        .createdIds
+        .single;
+    c.edit('clip_add', {'trackId': c.mainTrack.id, 'mediaId': media});
+    final results = <Map<String, Object?>>[];
+    late String text, clip;
+    fake.answer = (_, tool) async {
+      final timeline = c.timeline.id;
+      clip = c.mainTrack.clips.last.id;
+      final from = c.timeline.frameRate.floorFrame(
+        c.mainTrack.clips.last.start,
+      );
+      Future<Map<String, Object?>> run(
+        String name,
+        Map<String, Object?> args,
+      ) async {
+        final result = await tool(name, {'timelineId': timeline, ...args});
+        results.add(result);
+        return result;
+      }
+
+      await run('clip_stabilise', {'clipId': clip, 'strength': 0.8});
+      await run('object_find', {
+        'clipId': clip,
+        'atFrame': from + 30,
+        'x': 0.5,
+        'y': 0.5,
+        'name': 'Face',
+      });
+      final face = c.project.findings
+          .firstWhere((f) => f.kind == FindingKind.object)
+          .id;
+      c.editor.apply([
+        CommandCall('text_add', {
+          'timelineId': timeline,
+          'startFrame': from,
+          'durationFrames': 30,
+          'text': 'Hi',
+        }),
+      ]);
+      text = c.timeline.tracks.last.clips.last.id;
+      await run('clip_follow', {
+        'clipId': text,
+        'objectId': face,
+        'atFrame': from,
+      });
+      await run('clip_follow', {'clipId': text, 'atFrame': from});
+      await run('clip_follow', {'clipId': clip, 'atFrame': from});
+      await run('object_hide', {
+        'clipId': clip,
+        'objectId': face,
+        'how': 'pixels',
+      });
+      await run('object_hide', {'clipId': clip, 'objectId': 'nothing'});
+      await run('clip_keep_middle', {'clipId': clip, 'objectId': face});
+      return 'Done';
+    };
+    await ask('Hold it still');
+    expect(results.map((r) => r['isError'] ?? false), reason: '$results', [
+      false, false, false, false, true, false, true, false, //
+    ]);
+    expect('${results.first}', contains('1.082'));
+    // It chose a place on the steady picture.
+    final followed =
+        engine.singleWhere((c) => c.method == 'followObject').arguments as Map;
+    expect(followed['touches'], [0.4, 0.6, 1]);
+    final asked =
+        engine.lastWhere((c) => c.method == 'objectPlaces').arguments as Map;
+    expect((asked['steady'] as Map)['strength'], 0.8);
+    final edited = c.mainTrack.clips.firstWhere((x) => x.id == clip);
+    final area = edited.areas.single;
+    expect(area.mask.shape, MaskShape.circle);
+    expect(area.props[ClipProp.fxPixels]!.fixed, greaterThan(0.5));
+    expect(area.props[ClipProp.maskX]!.moves, isTrue);
+    expect(edited.prop(ClipProp.x).moves, isTrue);
   });
 
   test('the AI can place sound effects', () async {

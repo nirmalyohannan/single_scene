@@ -1168,6 +1168,51 @@ final _specs = <CommandSpec>[
   ),
 
   CommandSpec._(
+    'clip_steady',
+    'Change how calm the camera of a clip is, once clip_stabilise found how '
+        'it moved',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'cameraId': _optional(
+        ParamType.string,
+        'How the camera moved. Default: what the clip uses already',
+      ),
+      'strength': _optional(
+        ParamType.number,
+        '0 takes out only fast shaking, 1 makes every movement slow. '
+        'Default 0.5',
+      ),
+      'still': _optional(
+        ParamType.boolean,
+        'As from a tripod. Only for a camera that stayed in one place',
+      ),
+      'off': _optional(ParamType.boolean, 'Show the clip as filmed again'),
+    },
+    (p, a, _) => _onClip(p, a, (t, track, clip) {
+      if (a.flag('off')) return [clip.copyWith(steady: () => null)];
+      final old = clip.steady;
+      final camera = a.opt<String>('cameraId') ?? old?.cameraId;
+      if (camera == null) {
+        throw const EditException(
+          'It is not known how the camera of this clip moved. Use '
+          'clip_stabilise first',
+        );
+      }
+      return [
+        clip.copyWith(
+          steady: () => Steady(
+            camera,
+            strength:
+                a.opt<num>('strength')?.toDouble() ?? old?.strength ?? 0.5,
+            still: a.opt<bool>('still') ?? old?.still ?? false,
+          ),
+        ),
+      ];
+    }),
+  ),
+
+  CommandSpec._(
     'transition_set',
     'Set how a clip takes over from the one before it. Timing stays the same',
     {
@@ -1203,6 +1248,23 @@ final _specs = <CommandSpec>[
       ),
     },
     _keyframeSet,
+  ),
+
+  CommandSpec._(
+    'keyframe_path',
+    'Give a property many values at once. Replaces its keyframes from the '
+        'first to the last of these moments. It moves evenly between them',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      'areaId': _areaId,
+      'property': _property,
+      'points': const Param(
+        ParamType.pairs,
+        '[timeline frame, value] of each keyframe',
+      ),
+    },
+    _keyframePath,
   ),
 
   CommandSpec._('keyframe_delete', 'Delete the keyframe at a moment', {
@@ -1730,6 +1792,7 @@ Project _clipFreeze(Project p, _Args a, String Function() newId) => _onTimeline(
       onlyPeople: clip.onlyPeople,
       peopleId: clip.peopleId,
       depthId: clip.depthId,
+      steady: clip.steady,
       areas: [
         for (final x in clip.areas)
           x.withProps({
@@ -1902,6 +1965,7 @@ Clip _soundOf(Clip clip, String id) => clip.copyWith(
   peopleId: () => null,
   smooth: false,
   depthId: () => null,
+  steady: () => null,
   areas: const [],
   markers: const [],
   transition: () => null,
@@ -2566,6 +2630,14 @@ Project _clipUseMedia(Project p, _Args a, String Function() newId) {
         mask: () => clip.mask == null ? null : mask(clip.mask!),
         depthId: () => same(clip.depthId),
         peopleId: () => same(clip.peopleId),
+        steady: () => switch (clip.steady) {
+          null => null,
+          final s => Steady(
+            same(s.cameraId)!,
+            strength: s.strength,
+            still: s.still,
+          ),
+        },
         areas: [
           for (final x in shown.areas)
             Area(id: x.id, mask: mask(x.mask), props: x.props, grade: x.grade),
@@ -2639,6 +2711,45 @@ Project _keyframeSet(Project p, _Args a, String Function() _) =>
               : Easing.values.byName(easing),
         ),
       ]);
+    });
+
+/// Replaces how a property moves between the first and last of the points.
+/// They come from following something, so there can be many.
+Project _keyframePath(Project p, _Args a, String Function() _) =>
+    _onClip(p, a, (t, track, clip) {
+      final prop = ClipProp.values.byName(a.str('property'));
+      if (a.opt<String>('areaId') != null && !Area.has(prop)) {
+        throw EditException('An area has no ${prop.name} of its own');
+      }
+      final keys = <int, Keyframe>{};
+      for (final point in a.opt<List<Object?>>('points')!) {
+        if (point case [final num frame, final num value]) {
+          final at = clip.sourceAt(_insideClip(t, clip, frame.round()));
+          keys[at] = Keyframe(at, value.toDouble(), Easing.linear);
+        } else {
+          throw const EditException('Each point is [frame, value]');
+        }
+      }
+      if (keys.isEmpty) throw const EditException('There are no points');
+      final from = keys.keys.reduce(min);
+      final to = keys.keys.reduce(max);
+      return [
+        _orArea(clip, a, (c) {
+          final all = [
+            for (final k in c.prop(prop).keys)
+              if (k.at < from || k.at > to) k,
+            ...keys.values,
+          ];
+          // What stays the same needs no keyframes.
+          final value = all.first.value;
+          return c.withProp(
+            prop,
+            all.every((k) => k.value == value)
+                ? Animated(value)
+                : Animated.keyed(all),
+          );
+        }),
+      ];
     });
 
 Project _keyframeDelete(Project p, _Args a, String Function() _) =>

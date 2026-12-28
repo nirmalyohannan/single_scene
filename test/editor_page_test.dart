@@ -544,6 +544,10 @@ void main() {
     await tapClip();
     expect(find.text('Cut out'), findsNothing);
     await group('AI tools');
+    // A photo does not shake, whatever the phone can do.
+    await t.tap(find.text('Stabilise'));
+    await t.pumpAndSettle();
+    expect(find.text('This is only for videos'), findsOneWidget);
     await t.tap(find.text('Erase object'));
     await t.pumpAndSettle();
     expect(find.textContaining('needs more memory'), findsOneWidget);

@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:scene_core/scene_core.dart';
+
 import '../engine/media_engine.dart';
 
 /// Shows how far [work] is, with a way to stop it. Returns null if it did not
@@ -25,6 +27,8 @@ Future<T?> withProgress<T>(
     return await work();
   } on PlatformException catch (e) {
     if (e.code != 'cancelled') say(e.message ?? 'It did not work');
+  } on EditException catch (e) {
+    say(e.message);
   } on FormatException catch (e) {
     say(e.message);
   } on FileSystemException catch (e) {

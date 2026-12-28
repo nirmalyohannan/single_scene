@@ -150,6 +150,15 @@ abstract final class SceneIcons {
   /// link-simple
   static const link = IconData(0xe2e6, fontFamily: _lines);
 
+  /// vibrate
+  static const steady = IconData(0xe4d8, fontFamily: _lines);
+
+  /// crosshair
+  static const middle = IconData(0xe1d6, fontFamily: _lines);
+
+  /// detective
+  static const hideObject = IconData(0xe83e, fontFamily: _lines);
+
   /// lock-simple
   static const lock = IconData(0xe308, fontFamily: _lines);
 

@@ -375,6 +375,104 @@ void main() {
         );
       });
 
+      test('a shaky clip can be held still', () {
+        final camera = found('camera');
+        run('clip_steady', on({'cameraId': camera}));
+        expect(clips().single.steady!.strength, 0.5);
+        run('clip_steady', on({'strength': 1, 'still': true}));
+        final c = clips().single;
+        final again = Clip.fromJson(
+          (jsonDecode(jsonEncode(c.toJson())) as Map).cast(),
+        );
+        for (final s in [c.steady!, again.steady!]) {
+          expect((s.cameraId, s.strength, s.still), (camera, 1, true));
+        }
+        for (final wrong in [
+          {'strength': 2},
+          {'cameraId': object},
+        ]) {
+          expect(
+            () => run('clip_steady', on(wrong)),
+            throwsA(isA<EditException>()),
+          );
+        }
+        // An improved file moves the same way.
+        final better = run('media_add', {
+          'kind': 'video',
+          'path': '/better.mp4',
+          'name': 'Better',
+          'durationTicks': 2 * ticksPerSecond,
+          'width': 100,
+          'height': 100,
+        }).createdIds.single;
+        run(
+          'clip_use_media',
+          on({'mediaId': better, 'offsetTicks': clips().single.sourceIn}),
+        );
+        final moved = clips().single.steady!;
+        expect(moved.cameraId, isNot(camera));
+        expect(moved.still, isTrue);
+        run('clip_steady', on({'off': true}));
+        expect(clips().single.steady, isNull);
+        expect(
+          () => run('clip_steady', on({'strength': 1})),
+          throwsA(isA<EditException>()),
+        );
+      });
+
+      test('a path replaces the keyframes between its ends', () {
+        void path(List<List<num>> points, [Map<String, Object?>? more]) => run(
+          'keyframe_path',
+          on({'property': 'x', 'points': points, ...?more}),
+        );
+        for (final f in [0, 10, 40]) {
+          run(
+            'keyframe_set',
+            on({'property': 'x', 'atFrame': f, 'value': f / 100}),
+          );
+        }
+        path([
+          [5, 0.5],
+          [20, 1],
+        ]);
+        final c = clips().single;
+        expect(
+          [for (final k in c.prop(ClipProp.x).keys) k.value],
+          [0, 0.5, 1, 0.4],
+        );
+        expect(c.valueAt(ClipProp.x, fps.toTicks(20)), 1);
+        // What stays the same is one value.
+        path([
+          [0, 2],
+          [40, 2],
+        ]);
+        expect(clips().single.prop(ClipProp.x).moves, isFalse);
+        expect(clips().single.valueAt(ClipProp.x, 0), 2);
+        final area = run('area_set', on({'shape': 'circle'})).createdIds.single;
+        path(
+          [
+            [0, 0.1],
+            [9, 0.2],
+          ],
+          {'areaId': area, 'property': 'maskX'},
+        );
+        expect(
+          clips().single.areas.single.props[ClipProp.maskX]!.keys,
+          hasLength(2),
+        );
+        for (final wrong in [
+          <List<num>>[],
+          [
+            [900, 1],
+          ],
+          [
+            [1, 99],
+          ],
+        ]) {
+          expect(() => path(wrong), throwsA(isA<EditException>()));
+        }
+      });
+
       test('a sound is split into parts that play in its place', () {
         String part(String name) => run('media_add', {
           'kind': 'audio',

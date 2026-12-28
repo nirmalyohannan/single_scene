@@ -64,7 +64,7 @@ class ObjectPicker extends ChangeNotifier {
 
   /// Selects with a touch at [point], a place in the drawn part of the clip.
   Future<void> touch(Offset point) async {
-    final (track, clip) = _c.selected ?? (null, null);
+    final (track, clip) = _c.touched ?? (null, null);
     if (track == null || clip == null || !models.has(SmartModel.tracker)) {
       return;
     }
@@ -142,7 +142,7 @@ class ObjectPicker extends ChangeNotifier {
 
   /// Follows what was selected through the whole clip, and returns its id.
   Future<String?> follow({required String group}) async {
-    final (track, clip) = _c.selected ?? (null, null);
+    final (track, clip) = _c.touched ?? (null, null);
     if (track == null || clip == null || touches.isEmpty) return null;
     if (clip.id != _about?.$1) return null;
     final id = await followAt(_c.project, track, clip, _moment, [
@@ -217,6 +217,25 @@ class ObjectPicker extends ChangeNotifier {
       group,
       (part, target) =>
           _engine.findEdges(models.path(SmartModel.cutter), part, target),
+    );
+  }
+
+  /// Finds how the camera of a clip moved, unless it is known already.
+  Future<String> findCamera(
+    Project project,
+    Track track,
+    Clip clip, {
+    required String group,
+  }) async {
+    if (known(clip, FindingKind.camera).firstOrNull case final old?) {
+      return old.id;
+    }
+    return _find(
+      FindingKind.camera,
+      footageOf(project, track, clip),
+      'Camera',
+      group,
+      _engine.findCamera,
     );
   }
 

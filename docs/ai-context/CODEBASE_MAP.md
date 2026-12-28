@@ -115,7 +115,9 @@
 | Blur by depth | `android/app/src/main/kotlin/com/example/single_scene/engine/Lens.kt`, `lib/editor/depth_tools.dart` | `Lens`, `DepthTools` |
 | Improved copies of footage | `android/app/src/main/kotlin/com/example/single_scene/engine/Remake.kt`, `lib/editor/improver.dart` | `Remake`, `Change`, `improve` |
 | Removing objects | `android/app/src/main/kotlin/com/example/single_scene/engine/ObjectEraser.kt` | `ObjectEraser` |
-| Movement of the camera | `android/app/src/main/kotlin/com/example/single_scene/engine/Movement.kt` | `Grey.findIn` |
+| Movement between two pictures | `android/app/src/main/kotlin/com/example/single_scene/engine/Movement.kt` | `Grey.findIn`, `Grey.vote` |
+| Path of the camera, stabilising, where things are | `android/app/src/main/kotlin/com/example/single_scene/engine/Camera.kt` | `CameraFinder`, `CameraPath`, `Steadier`, `Places` |
+| Attaching, keeping in the middle, hiding | `lib/editor/follow.dart`, `lib/editor/follow_panels.dart` | `Follower`, `SteadyPanel`, `FollowPanel`, `hideObject()` |
 | Less noise, enlarging | `android/app/src/main/kotlin/com/example/single_scene/engine/Improve.kt` | `NoiseEraser`, `TiledModel` |
 | Brightening, haze, best slow motion | `android/app/src/main/kotlin/com/example/single_scene/engine/Light.kt` | `Brightener`, `HazeRemover`, `InBetween` |
 | Fine cut out, hair, skin and clothes | `android/app/src/main/kotlin/com/example/single_scene/engine/People.kt`, `lib/editor/object_picker.dart` | `EdgeFinder`, `BodyFinder` |

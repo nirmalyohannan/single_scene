@@ -17,6 +17,7 @@ import '../grading/looks.dart';
 import '../grading/scopes.dart';
 import '../smart/smart_models.dart';
 import 'beats.dart';
+import 'follow.dart';
 import 'object_picker.dart';
 import 'placement.dart';
 import 'proxies.dart';
@@ -44,6 +45,7 @@ class EditorController extends ChangeNotifier {
     : editor = Editor(project),
       _timelineId = project.timelines.first.id {
     proxies.addListener(_onProxies);
+    touch.addListener(_onTouch);
     models.addListener(notifyListeners);
     _subscriptions = [
       _engine.positions.listen(_onPosition),
@@ -349,6 +351,37 @@ class EditorController extends ChangeNotifier {
     return null;
   }
 
+  /// The clip that a touch of the preview is about: the selected one, or the
+  /// video below it while that is what [touchesBelow] asks for.
+  (Track, Clip)? get touched {
+    final over = selected;
+    if (over == null || !_touchesBelow) return over;
+    return Follower.below(project, timeline, over.$2, position.value);
+  }
+
+  var _touchesBelow = false;
+  set touchesBelow(bool on) {
+    if (on == _touchesBelow || _disposed) return;
+    _touchesBelow = on;
+    notifyListeners();
+  }
+
+  /// Whether the picture is as filmed, because a place on it is being chosen.
+  bool get _asFilmed => const {
+    PreviewTouch.object,
+    PreviewTouch.focus,
+    PreviewTouch.keyColor,
+  }.contains(touch.value);
+  var _wasAsFilmed = false;
+
+  void _onTouch() {
+    if (_disposed || _asFilmed == _wasAsFilmed) return;
+    _wasAsFilmed = _asFilmed;
+    if (timeline.tracks.any((t) => t.clips.any((c) => c.steady != null))) {
+      unawaited(_updatePreview());
+    }
+  }
+
   /// Shows a message to the user.
   void report(String message) => _report(message);
 
@@ -410,6 +443,7 @@ class EditorController extends ChangeNotifier {
       tintedArea: _original ? null : _tintedArea,
       proxies: proxies.shown,
       onlyClip: range == null || !_alone ? null : _selectedClipId,
+      steady: !_asFilmed,
     );
     // The microphone would pick up the sound.
     if (recording) scene['audioClips'] = const <Object?>[];

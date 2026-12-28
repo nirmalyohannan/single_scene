@@ -22,6 +22,7 @@ import '../audio/find_sound_page.dart';
 import '../audio/youtube.dart';
 import '../theme.dart';
 import 'editor_controller.dart';
+import 'follow_panels.dart';
 import 'editor_layout.dart';
 import 'export_sheet.dart';
 import 'format_sheet.dart';
@@ -86,7 +87,12 @@ class _EditorPageState extends State<EditorPage>
     // While one clip is worked on, nothing else gets in the way.
     _c.stayInClip(
       panel != null,
-      alone: panel == _Panel.erase || panel == _Panel.blur,
+      alone: const {
+        _Panel.erase,
+        _Panel.blur,
+        _Panel.steady,
+        _Panel.hide,
+      }.contains(panel),
     );
   }
 
@@ -241,6 +247,22 @@ class _EditorPageState extends State<EditorPage>
                     tab: ClipPanel.blurTab,
                   ),
                   _Panel.erase => ErasePanel(controller: _c),
+                  _Panel.steady => SteadyPanel(controller: _c),
+                  _Panel.attach => FollowPanel(
+                    key: const ValueKey(_Panel.attach),
+                    controller: _c,
+                    use: FollowUse.attach,
+                  ),
+                  _Panel.middle => FollowPanel(
+                    key: const ValueKey(_Panel.middle),
+                    controller: _c,
+                    use: FollowUse.middle,
+                  ),
+                  _Panel.hide => FollowPanel(
+                    key: const ValueKey(_Panel.hide),
+                    controller: _c,
+                    use: FollowUse.hide,
+                  ),
                   _Panel.area => AreaPanel(controller: _c),
                   _Panel.grade => GradePanel(controller: _c),
                   _Panel.text => TextPanel(controller: _c),
@@ -619,7 +641,19 @@ class _Transport extends StatelessWidget {
 }
 
 /// What is shown in place of the timeline.
-enum _Panel { adjust, mask, blur, erase, area, grade, text }
+enum _Panel {
+  adjust,
+  mask,
+  blur,
+  erase,
+  steady,
+  attach,
+  middle,
+  hide,
+  area,
+  grade,
+  text,
+}
 
 class _Tools extends StatelessWidget {
   const _Tools({
@@ -809,6 +843,12 @@ class _Tools extends StatelessWidget {
         c,
         onBlur: () => onPanel(_Panel.blur),
         onErase: () => onPanel(_Panel.erase),
+        onSteady: () => onPanel(_Panel.steady),
+        onFollow: (use) => onPanel(switch (use) {
+          FollowUse.attach => _Panel.attach,
+          FollowUse.middle => _Panel.middle,
+          FollowUse.hide => _Panel.hide,
+        }),
       ),
     );
     final usual = [

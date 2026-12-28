@@ -10,6 +10,8 @@ import 'package:scene_core/scene_core.dart';
 
 import '../editor/editor_controller.dart';
 import '../editor/depth_tools.dart' show blurBehind;
+import '../editor/follow.dart';
+import '../editor/follow_panels.dart' show hideObject;
 import '../editor/improver.dart';
 import '../editor/object_picker.dart';
 import '../editor/placement.dart';
@@ -736,6 +738,10 @@ class AiSession extends ChangeNotifier {
       ToolHost.attachmentToProject => await _useAttachment(turn, args),
       ToolHost.findObject => await _findObject(turn, args),
       ToolHost.findDepth => await _findDepth(turn, args),
+      ToolHost.stabilise => await _stabilise(turn, args),
+      ToolHost.followObject => await _follow(turn, args),
+      ToolHost.keepInMiddle => await _keepInMiddle(turn, args),
+      ToolHost.hideObject => await _hide(turn, args),
       ToolHost.removeObject => await _removeObject(turn, args),
       ToolHost.improveClip => await _improveClip(turn, args),
       ToolHost.findPeople => await _findPeople(turn, args),
@@ -986,6 +992,17 @@ class AiSession extends ChangeNotifier {
     if (point == null) {
       throw const EditException('The clip is not at that point of the frame');
     }
+    final moment = ObjectPicker.momentOf(c.project, clip, at);
+    var place = ObjectPicker.onPicture(clip, point);
+    // The AI saw the steady picture, but the file is as filmed.
+    if (steadyOf(c.project, clip) case final steady?) {
+      final shown = place;
+      place = await _search(
+        turn,
+        null,
+        () => c.engine.filmedPlace(steady, moment, shown),
+      );
+    }
     final id = await _search(
       turn,
       SmartModel.tracker,
@@ -993,13 +1010,172 @@ class AiSession extends ChangeNotifier {
         c.project,
         track,
         clip,
-        ObjectPicker.momentOf(c.project, clip, at),
-        [(ObjectPicker.onPicture(clip, point), true)],
+        moment,
+        [(place, true)],
         group: turn.group,
         name: args['name'] as String?,
       ),
     );
     return {'revision': c.editor.revision, 'objectId': id};
+  }
+
+  static Future<Map<String, Object?>> _stabilise(
+    _Turn turn,
+    Map<String, Object?> args,
+  ) async {
+    final c = turn.controller;
+    final (timeline, track, clip) = turn.host.clipToSearch(args);
+    if (c.project.mediaById(clip.mediaId).kind != MediaKind.video) {
+      throw const EditException('Only videos can shake');
+    }
+    final id = await _search(
+      turn,
+      null,
+      () => c.objects.findCamera(c.project, track, clip, group: turn.group),
+    );
+    c.editor.apply([
+      CommandCall('clip_steady', {
+        'timelineId': timeline.id,
+        'clipId': clip.id,
+        'cameraId': id,
+        'strength': ?args['strength'],
+        'still': ?args['still'],
+      }),
+    ], group: turn.group);
+    final now = _clipNow(c, timeline.id, clip.id);
+    final zoom = await _search(
+      turn,
+      null,
+      () => c.engine.steadyZoom(steadyOf(c.project, now)!),
+    );
+    return {
+      'revision': c.editor.revision,
+      'cameraId': id,
+      'enlargedBy': double.parse(zoom.toStringAsFixed(3)),
+    };
+  }
+
+  static Clip _clipNow(EditorController c, String timelineId, String clipId) =>
+      c.project
+          .timelineById(timelineId)
+          .tracks
+          .expand((t) => t.clips)
+          .firstWhere(
+            (x) => x.id == clipId,
+            orElse: () => throw const EditException('The clip is gone'),
+          );
+
+  /// The object that [args] names, if it is in the footage of [clip].
+  static Finding _objectIn(
+    EditorController c,
+    Clip clip,
+    Map<String, Object?> args,
+  ) => c.project.findings.firstWhere(
+    (f) =>
+        f.id == args['objectId'] &&
+        f.kind == FindingKind.object &&
+        f.mediaId == clip.mediaId,
+    orElse: () => throw const EditException(
+      'That object is not known in the footage of this clip. Use object_find '
+      'first',
+    ),
+  );
+
+  static Future<Map<String, Object?>> _follow(
+    _Turn turn,
+    Map<String, Object?> args,
+  ) async {
+    final c = turn.controller;
+    final frame = args['atFrame'];
+    if (frame is! int) throw const EditException('It needs "atFrame"');
+    final (timeline, over) = turn.host.clipToMove(args);
+    final at = timeline.frameRate.toTicks(frame);
+    final (track, under) =
+        Follower.below(c.project, timeline, over, at) ??
+        (throw const EditException('No video is below the clip at that frame'));
+    Follower follower() =>
+        Follower(c.engine, c.project, c.project.timelineById(timeline.id));
+    final List<CommandCall> edits;
+    if (args['objectId'] == null) {
+      final id = await _search(
+        turn,
+        null,
+        () => c.objects.findCamera(c.project, track, under, group: turn.group),
+      );
+      edits = await _search(
+        turn,
+        null,
+        () => follower().attachToScene(
+          over,
+          under,
+          c.project.findings.firstWhere((f) => f.id == id),
+          at: at,
+        ),
+      );
+    } else {
+      edits = await _search(
+        turn,
+        null,
+        () => follower().attachToObject(
+          over,
+          under,
+          _objectIn(c, under, args),
+          at: at,
+          sized: args['changeSize'] == true,
+        ),
+      );
+    }
+    c.editor.apply(edits, group: turn.group);
+    return {'revision': c.editor.revision};
+  }
+
+  static Future<Map<String, Object?>> _keepInMiddle(
+    _Turn turn,
+    Map<String, Object?> args,
+  ) async {
+    final c = turn.controller;
+    final (timeline, _, clip) = turn.host.clipToSearch(args);
+    final closeness = args['closeness'] ?? 1.3;
+    if (closeness is! num || closeness < 1 || closeness > 3) {
+      throw const EditException('"closeness" is from 1 to 3');
+    }
+    final edits = await _search(
+      turn,
+      null,
+      () => Follower(c.engine, c.project, timeline).keepInMiddle(
+        clip,
+        _objectIn(c, clip, args),
+        closeness: closeness.toDouble(),
+      ),
+    );
+    c.editor.apply(edits, group: turn.group);
+    return {'revision': c.editor.revision};
+  }
+
+  static Future<Map<String, Object?>> _hide(
+    _Turn turn,
+    Map<String, Object?> args,
+  ) async {
+    final c = turn.controller;
+    final (timeline, _, clip) = turn.host.clipToSearch(args);
+    final edits = await _search(
+      turn,
+      null,
+      () => hideObject(
+        c,
+        timeline.id,
+        clip.id,
+        _objectIn(c, clip, args),
+        round: args['shape'] != 'rectangle',
+        hiding: args['how'] == 'pixels' ? Hiding.pixels : Hiding.blur,
+        group: turn.group,
+      ),
+    );
+    c.editor.apply(edits, group: turn.group);
+    return {
+      'revision': c.editor.revision,
+      'areaId': edits.first.args['areaId'],
+    };
   }
 
   static Future<Map<String, Object?>> _findDepth(

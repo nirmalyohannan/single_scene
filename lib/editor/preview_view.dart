@@ -48,7 +48,7 @@ class _PreviewViewState extends State<PreviewView> {
 
   /// The selected clip, if it is a picture at the playhead that can be edited.
   Clip? get _target {
-    final selected = _c.selected;
+    final selected = _c.touched;
     if (selected == null || _c.shown != _c.timeline || widget.large) {
       return null;
     }

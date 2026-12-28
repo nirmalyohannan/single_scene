@@ -15,6 +15,8 @@
 - Keyframes, transitions, masks (also drawn by hand), selections with colours and effects of their own, blend modes, green screen, cutting out people, effects, stickers and drawings
 - On phones with a strong graphics chip: select any object with a tap and follow it, blur the background by distance, remove objects, take noise out of photos, and enlarge small footage. It all happens on the phone, after downloading each model once
 - Less noise in videos, on every phone
+- Stabilising of shaky videos, also as if from a tripod, without a new file
+- Text, stickers and pictures that go along with something in the video, or stay at a place of the scene; a person kept in the middle; a face or number plate hidden wherever it goes
 - With a small download each: brighten dark footage, clear haze, slow motion that understands movement, fine edges when cutting out people, and hair, skin or clothes as a selection for colours
 - Undo that survives closing the app; backups of projects in one file
 - Small copies of large videos for the preview, if you want them. Exports always use the originals
