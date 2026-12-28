@@ -58,8 +58,9 @@ class SampleCard {
   /// Shown instead of [asset] as soon as there is one.
   final Uint8List? picture;
 
-  /// Shown instead of all others as soon as there is one.
-  final Film? film;
+  /// Shown instead of all others as soon as there is one. It is only asked for
+  /// while the card is near the screen, because making it takes a while.
+  final Film? Function()? film;
   final String? asset;
   final IconData? icon;
   final Widget? child;
@@ -113,11 +114,10 @@ class _SampleCardsState extends State<SampleCards>
     _run();
   }
 
-  void _run() {
-    final film = widget.cards.map((c) => c.film).nonNulls.firstOrNull;
-    if (film == null || MediaQuery.disableAnimationsOf(context)) {
+  void _run([Film? film]) {
+    if (MediaQuery.disableAnimationsOf(context)) {
       _clock.stop();
-    } else if (!_clock.isAnimating) {
+    } else if (film != null && !_clock.isAnimating) {
       _clock.repeat(
         period: Duration(seconds: 1) * film.frames.length ~/ Film.frameRate,
       );
@@ -143,8 +143,17 @@ class _SampleCardsState extends State<SampleCards>
         scrollDirection: Axis.horizontal,
         itemCount: widget.cards.length,
         separatorBuilder: (_, _) => const SizedBox(width: _gap),
-        itemBuilder: (_, i) =>
-            SampleCardView(widget.cards[i], width: widget.width, clock: _clock),
+        itemBuilder: (_, i) {
+          final card = widget.cards[i];
+          final film = card.film?.call();
+          _run(film);
+          return SampleCardView(
+            card,
+            film: film,
+            width: widget.width,
+            clock: _clock,
+          );
+        },
       ),
     );
     if (widget.label case final label?) {
@@ -165,8 +174,15 @@ class _SampleCardsState extends State<SampleCards>
 
 /// One card of [SampleCards], or of a grid.
 class SampleCardView extends StatelessWidget {
-  const SampleCardView(this.card, {super.key, required this.width, this.clock});
+  const SampleCardView(
+    this.card, {
+    super.key,
+    this.film,
+    required this.width,
+    this.clock,
+  });
   final SampleCard card;
+  final Film? film;
   final double width;
 
   /// Where films are, from 0 to 1.
@@ -197,7 +213,7 @@ class SampleCardView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final picture = switch (card) {
-      SampleCard(:final film?) => _film(context, film),
+      _ when film != null => _film(context, film!),
       SampleCard(:final picture?) => Image.memory(
         picture,
         fit: BoxFit.cover,

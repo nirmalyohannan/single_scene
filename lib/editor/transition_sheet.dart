@@ -20,14 +20,6 @@ class TransitionSheet extends StatefulWidget {
 }
 
 class _TransitionSheetState extends State<TransitionSheet> {
-  static const _labels = {
-    null: 'None',
-    TransitionKind.dissolve: 'Dissolve',
-    TransitionKind.black: 'Through black',
-    TransitionKind.slide: 'Slide',
-    TransitionKind.wipe: 'Wipe',
-  };
-
   /// Trying several here is one undo step.
   final _group = randomId();
   late TransitionKind? _kind = widget.clip.transition?.kind;
@@ -56,13 +48,13 @@ class _TransitionSheetState extends State<TransitionSheet> {
           ListenableBuilder(
             listenable: widget.controller.samples,
             builder: (_, _) => SampleCards([
-              for (final MapEntry(:key, :value) in _labels.entries)
+              for (final kind in [null, ...TransitionKind.values])
                 SampleCard(
-                  value,
-                  film: widget.controller.samples.transition(key),
-                  selected: _kind == key,
+                  kind?.label ?? 'None',
+                  film: () => widget.controller.samples.transition(kind),
+                  selected: _kind == kind,
                   onTap: () {
-                    setState(() => _kind = key);
+                    setState(() => _kind = kind);
                     _apply();
                   },
                 ),

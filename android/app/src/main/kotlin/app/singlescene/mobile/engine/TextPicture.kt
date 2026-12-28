@@ -16,6 +16,9 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** Words and their style. See TextContent in text.dart. */
 data class TextStyle(
@@ -106,6 +109,9 @@ class TextLayout(private val style: TextStyle, frameAspect: Float) {
     val words = wordsOf(style.text)
     private val letters by lazy { lettersOf(style.text) }
 
+    /** When each letter has its turn, in an order that looks like chance but is always the same. */
+    private val mixed by lazy { letters.indices.shuffled(kotlin.random.Random(letters.size)) }
+
     init {
         val face = (if (style.bold) Typeface.BOLD else 0) or (if (style.italic) Typeface.ITALIC else 0)
         paint.typeface = style.fontPath?.let { fontOf(it, if (!style.fontWeighted) 0 else if (style.bold) 700 else 400) }
@@ -156,26 +162,58 @@ class TextLayout(private val style: TextStyle, frameAspect: Float) {
     }
 
     private fun drawPieces(canvas: Canvas, look: TextLook) {
-        val pieces = if (look.pieces == "letters") letters else words
+        val now = look.step.toFloat() / TextLook.STEPS
+        if (look.pieces == "wipe") {
+            val rightToLeft = layout.getParagraphDirection(0) == Layout.DIR_RIGHT_TO_LEFT
+            val from = left - padding
+            val until = if (rightToLeft) from + width * (1 - now) else from + width * now
+            if (rightToLeft) canvas.clipRect(until, -padding, from + width, height)
+            else canvas.clipRect(from, -padding, until, height)
+            return drawAll(canvas, look.word)
+        }
+        if (look.pieces == "lines") return drawLines(canvas, look.word, now)
+        val pieces = if (look.pieces!!.startsWith("words")) words else letters
+        val together = look.pieces == "spread"
         // Each takes as long as four of the steps between them, so they overlap.
         val length = pieces.size - 1 + OVERLAP
-        val now = look.step.toFloat() / TextLook.STEPS * length
         for ((i, piece) in pieces.withIndex()) {
-            val t = ((now - i) / OVERLAP).coerceIn(0f, 1f)
-            if (t <= 0) break
+            val turn = if (look.pieces == "lettersMixed") mixed[i] else i
+            val t = if (together) now else ((now * length - turn) / OVERLAP).coerceIn(0f, 1f)
+            if (t <= 0) continue
             val box = boxOf(piece)
             canvas.save()
             if (t < 1) {
                 val rest = (1 - t) * (1 - t)
                 when (look.pieces) {
                     "letters" -> canvas.translate(0f, paint.textSize * 0.3f * rest)
-                    "wordsPop" -> popped(t).let { canvas.scale(it, it, box.centerX(), box.centerY()) }
+                    "lettersFall" -> canvas.translate(0f, -paint.textSize * 0.35f * (1 - bounced(t)))
+                    "spread" -> canvas.translate((left + width / 2 - padding - box.centerX()) * rest, 0f)
+                    "wordsPop", "lettersPop" -> popped(t).let { canvas.scale(it, it, box.centerX(), box.centerY()) }
                 }
-                canvas.saveLayerAlpha(box, (255 * minOf(1f, t * if (look.pieces == "wordsPop") 2f else 1f)).toInt())
+                canvas.saveLayerAlpha(box, (255 * minOf(1f, t * if (look.pieces.endsWith("Pop") || look.pieces == "lettersFall") 2f else 1f)).toInt())
             }
             canvas.clipRect(box)
             drawAll(canvas, look.word)
             if (t < 1) canvas.restore()
+            canvas.restore()
+        }
+    }
+
+    /** One line after another comes up from behind its own lower edge. */
+    private fun drawLines(canvas: Canvas, word: Int, now: Float) {
+        val count = layout.lineCount
+        val length = 1 + (count - 1) * 0.5f
+        for (line in 0 until count) {
+            val t = (now * length - line * 0.5f).coerceIn(0f, 1f)
+            if (t <= 0) break
+            val top = layout.getLineTop(line) - if (line == 0) padding else 0f
+            val bottom = layout.getLineBottom(line) + if (line == count - 1) padding else 0f
+            canvas.save()
+            canvas.clipRect(left - padding, top, left - padding + width, bottom)
+            canvas.translate(0f, (bottom - top) * (1 - t) * (1 - t) * (1 - t))
+            // Without its neighbours.
+            canvas.clipRect(left - padding, top, left - padding + width, bottom)
+            drawAll(canvas, word)
             canvas.restore()
         }
     }
@@ -276,6 +314,18 @@ class TextLayout(private val style: TextStyle, frameAspect: Float) {
             return 1 + 2.7f * u * u * u + 1.7f * u * u
         }
 
+        /** Where a falling ball is: 0 at the top, 1 on the ground. */
+        fun bounced(t: Float): Float {
+            val n = 7.5625f
+            val d = 2.75f
+            return when {
+                t < 1 / d -> n * t * t
+                t < 2 / d -> n * (t - 1.5f / d).let { it * it } + 0.75f
+                t < 2.5f / d -> n * (t - 2.25f / d).let { it * it } + 0.9375f
+                else -> n * (t - 2.625f / d).let { it * it } + 0.984375f
+            }
+        }
+
         /** What is between spaces, as in text.dart. Scripts without spaces are split by a dictionary. */
         fun wordsOf(text: String): List<IntRange> = Regex("\\S+").findAll(text).flatMap { match ->
             if (match.value.none { needsDictionary(it) }) return@flatMap listOf(match.range)
@@ -329,6 +379,10 @@ class TextPicture(private val style: TextStyle, private val layout: TextLayout, 
     constructor(style: TextStyle, frameWidth: Int, frameHeight: Int) :
         this(style, TextLayout(style, frameWidth.toFloat() / frameHeight), frameWidth, frameHeight)
 
+    /** What its motion adds to the clip's effects, since [move]. */
+    var effects = emptyMap<String, Float>()
+        private set
+
     /** Shows it as it is at one moment. */
     fun show(look: TextLook) = redraw(look) { layout.draw(it, look) }
 
@@ -336,6 +390,7 @@ class TextPicture(private val style: TextStyle, private val layout: TextLayout, 
     fun move(clip: SceneClip, timeUs: Long, look: LayerLook): LayerLook {
         val length = minOf(style.motionUs, clip.durationUs / 2).toDouble()
         var next = look
+        effects = emptyMap()
         var shown = TextLook(style.text.length, word = said(clip, timeUs))
         for ((motion, time, sign) in listOf(
             Triple(style.motionIn, timeUs - clip.startUs, -1),
@@ -349,6 +404,8 @@ class TextPicture(private val style: TextStyle, private val layout: TextLayout, 
             if (motion == "none" || t >= 1) continue
             val part = t.toFloat()
             val eased = 1 - (1 - part) * (1 - part)
+            // How far it still has to go if it slows down.
+            val late = (1 - part) * (1 - part) * (1 - part)
             when (motion) {
                 "type" -> shown = shown.copy(
                     count = minOf(shown.count, Math.round(style.text.length * t).toInt().coerceIn(0, style.text.length)),
@@ -357,22 +414,50 @@ class TextPicture(private val style: TextStyle, private val layout: TextLayout, 
                 "rise" -> next = next.copy(
                     opacity = next.opacity * eased, top = next.top + 0.04f * (1 - eased),
                 )
+                "fall" -> next = next.copy(
+                    opacity = next.opacity * eased, top = next.top - 0.04f * (1 - eased),
+                )
                 "pop" -> next = resized(next, TextLayout.popped(part)).copy(opacity = next.opacity * minOf(1f, eased * 2))
                 "zoom" -> next = resized(next, 1 + 1.5f * (1 - eased)).copy(opacity = next.opacity * eased)
                 "slide" -> next = next.copy(
                     opacity = next.opacity * minOf(1f, part * 3),
                     // From outside the frame, slowing down.
-                    left = next.left + sign * (if (sign < 0) next.left + next.width else 1 - next.left) *
-                        (1 - part) * (1 - part) * (1 - part),
+                    left = next.left + sign * (if (sign < 0) next.left + next.width else 1 - next.left) * late,
                 )
+                "slideLeft" -> next = next.copy(
+                    opacity = next.opacity * minOf(1f, part * 3),
+                    left = next.left - sign * (if (sign < 0) 1 - next.left else next.left + next.width) * late,
+                )
+                "slideUp" -> next = next.copy(
+                    opacity = next.opacity * minOf(1f, part * 3),
+                    top = next.top - sign * (if (sign < 0) 1 - next.top else next.top + next.height) * late,
+                )
+                "spin" -> next = resized(next, eased).copy(
+                    opacity = next.opacity * eased, rotation = next.rotation + sign * 180 * (1 - eased),
+                )
+                "swing" -> next = next.copy(
+                    opacity = next.opacity * minOf(1f, part * 4),
+                    rotation = next.rotation + sign * 25 * cos(part * 3 * PI.toFloat()) * (1 - part) * (1 - part),
+                )
+                "flip" -> next = resized(next, 1f, sin(part * PI.toFloat() / 2)).copy(
+                    opacity = next.opacity * minOf(1f, part * 4),
+                )
+                "stretch" -> next = resized(next, 1 + 2 * late, TextLayout.popped(part)).copy(
+                    opacity = next.opacity * minOf(1f, part * 3),
+                )
+                "flicker" -> next = next.copy(opacity = next.opacity * FLICKER[(part * FLICKER.size).toInt()])
+                "glitch" -> {
+                    next = next.copy(opacity = next.opacity * minOf(1f, part * 3))
+                    effects = mapOf("fxGlitch" to 1 - part, "fxSplit" to 1 - part)
+                }
                 "bounce" -> next = next.copy(
-                    opacity = next.opacity * minOf(1f, part * 4), top = next.top - 0.25f * (1 - bounced(part)),
+                    opacity = next.opacity * minOf(1f, part * 4), top = next.top - 0.25f * (1 - TextLayout.bounced(part)),
                 )
                 "blur" -> {
                     next = next.copy(opacity = next.opacity * eased)
                     shown = shown.copy(blur = Math.round((1 - eased) * TextLook.STEPS))
                 }
-                "words", "wordsPop", "letters" ->
+                "words", "wordsPop", "letters", "lettersPop", "lettersFall", "lettersMixed", "spread", "lines", "wipe" ->
                     shown = shown.copy(pieces = motion, step = Math.round(part * TextLook.STEPS))
                 else -> error("Unknown motion $motion")
             }
@@ -399,26 +484,17 @@ class TextPicture(private val style: TextStyle, private val layout: TextLayout, 
         return words.lastIndex
     }
 
-    private fun resized(look: LayerLook, size: Float) = look.copy(
-        left = look.left + look.width * (1 - size) / 2,
-        top = look.top + look.height * (1 - size) / 2,
-        width = look.width * size,
-        height = look.height * size,
+    private fun resized(look: LayerLook, across: Float, down: Float = across) = look.copy(
+        left = look.left + look.width * (1 - across) / 2,
+        top = look.top + look.height * (1 - down) / 2,
+        width = look.width * across,
+        height = look.height * down,
     )
 
     private companion object {
         const val TYPE_US = 50_000L
 
-        /** Where a falling ball is: 0 at the top, 1 on the ground. */
-        fun bounced(t: Float): Float {
-            val n = 7.5625f
-            val d = 2.75f
-            return when {
-                t < 1 / d -> n * t * t
-                t < 2 / d -> n * (t - 1.5f / d).let { it * it } + 0.75f
-                t < 2.5f / d -> n * (t - 2.25f / d).let { it * it } + 0.9375f
-                else -> n * (t - 2.625f / d).let { it * it } + 0.984375f
-            }
-        }
+        /** Like a neon light that is switched on. */
+        val FLICKER = floatArrayOf(0f, 0.8f, 0.1f, 0.1f, 0.9f, 0.2f, 0.5f, 1f, 0.1f, 1f, 0.6f, 1f)
     }
 }

@@ -162,7 +162,39 @@ class Crop {
   }
 }
 
-enum TransitionKind { dissolve, black, slide, wipe }
+/// Named by the way that the picture moves; [slide] and [wipe] go to the left.
+enum TransitionKind {
+  dissolve('Dissolve'),
+  black('Through black'),
+  white('Through white'),
+  flash('Flash'),
+  blur('Blur'),
+  slide('Slide'),
+  slideRight('Slide right'),
+  slideUp('Slide up'),
+  slideDown('Slide down'),
+  cover('Cover'),
+  whip('Whip'),
+  whipUp('Whip up'),
+  zoomIn('Zoom in'),
+  zoomOut('Zoom out'),
+  spin('Spin'),
+  wipe('Wipe'),
+  wipeRight('Wipe right'),
+  wipeUp('Wipe up'),
+  wipeDown('Wipe down'),
+  diagonal('Diagonal'),
+  doors('Doors'),
+  circle('Circle'),
+  clock('Clock'),
+  blinds('Blinds'),
+  glitch('Glitch'),
+  pixels('Pixels'),
+  ripple('Ripple');
+
+  const TransitionKind(this.label);
+  final String label;
+}
 
 /// How a clip takes over from the one before it on its track. Centred on the
 /// cut, using footage beyond it, so it does not change any timing.

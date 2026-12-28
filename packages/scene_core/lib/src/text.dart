@@ -15,33 +15,74 @@ enum TextFont {
 
 enum TextSide { left, center, right }
 
+/// How words appear. They leave in the same way backwards.
 enum TextMotion {
-  none,
-  fade,
-  rise,
-  pop,
-  type,
+  none('Cut'),
+  fade('Fade'),
+  rise('Rise'),
+  fall('Fall'),
+  pop('Pop'),
+  type('Type'),
 
   /// In from the left, out to the right.
-  slide,
+  slide('Slide'),
+
+  /// In from the right, out to the left.
+  slideLeft('Slide left'),
+
+  /// In from below the frame, out above it.
+  slideUp('Slide up'),
 
   /// Large at first, or getting large.
-  zoom,
+  zoom('Zoom'),
 
   /// Out of focus.
-  blur,
+  blur('Blur'),
 
   /// Falls from above and bounces.
-  bounce,
+  bounce('Bounce'),
+
+  /// Half a turn while growing.
+  spin('Spin'),
+
+  /// Like a sign on a nail.
+  swing('Swing'),
+
+  /// Turns over from its edge.
+  flip('Flip'),
+
+  /// Wide and flat at first.
+  stretch('Stretch'),
+
+  /// Uncovered from its first letter on.
+  wipe('Wipe'),
+
+  /// Like a neon light that is switched on.
+  flicker('Flicker'),
+  glitch('Glitch'),
+
+  /// Letters move apart from the middle.
+  spread('Spread'),
+
+  /// One line after another comes up from behind an edge.
+  lines('Line by line'),
 
   /// One word after another fades in.
-  words,
+  words('Word by word'),
 
   /// One word after another pops up.
-  wordsPop,
+  wordsPop('Words pop'),
 
   /// One letter after another rises.
-  letters,
+  letters('Letter by letter'),
+  lettersPop('Letters pop'),
+  lettersFall('Letters fall'),
+
+  /// Letters fade in, in no order.
+  lettersMixed('Letters mixed');
+
+  const TextMotion(this.label);
+  final String label;
 }
 
 /// Words shown by a clip, and their style.

@@ -1238,7 +1238,10 @@ final _specs = <CommandSpec>[
       'clipId': _clipId,
       'kind': Param(
         ParamType.string,
-        'black fades out and in; none removes it',
+        'black and white fade out and in; none removes it. dissolve, slide and '
+        'wipe suit nearly everything. whip, zoomIn, zoomOut, spin, flash and '
+        'glitch are loud: use few, about 0.4 seconds long, on a beat. slide, '
+        'whip and wipe go to the left unless the name says otherwise',
         oneOf: ['none', for (final k in TransitionKind.values) k.name],
       ),
       'durationFrames': _optional(
@@ -2235,7 +2238,7 @@ final _textStyle = {
   'motionLength': _optional(
     ParamType.number,
     'Seconds that appearing and leaving take, 0.1 to 5. Default 0.4. Give '
-    'words and letters more, such as 1',
+    'lines, words and letters more, such as 1',
   ),
   'highlight': _optional(
     ParamType.string,

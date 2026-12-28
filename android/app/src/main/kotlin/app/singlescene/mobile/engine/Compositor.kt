@@ -19,8 +19,11 @@ data class LayerLook(
     val flipY: Boolean = false,
     val opacity: Float = 1f,
     val blend: String = "normal",
-    /** Only the frame to the right of this is drawn, from 0 to 1. */
-    val from: Float = 0f,
+    val cut: Cut? = null,
+    /** How much of it is plain white, from 0 to 1. */
+    val white: Float = 0f,
+    /** Moves everything that the layer shows. */
+    val swing: Swing? = null,
     val gain: Float = 1f,
     val grade: Grade? = null,
     val mask: Mask? = null,
@@ -71,6 +74,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
     private val alone = lazy { Surface(width, height) }
     private val lens = lazy { Lens(width, height, vertices[0]) }
     private val effectPass = lazy { EffectPass(width, height, vertices[0]) }
+    private val swingPass = lazy { SwingPass(width, height, vertices[0]) }
     private val luts = LinkedHashMap<String, LoadedLut>()
 
     /** Drawn masks by their points: the texture, and half the size of the shape. */
@@ -133,11 +137,11 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         val effects = look.effects
         val moved = effects?.move(look, width.toFloat() / height) ?: look
         val changes = effects?.changesPicture == true
-        if (!changes && look.areas.isEmpty() && look.focus == null) return paint(picture, moved)
+        if (!changes && look.areas.isEmpty() && look.focus == null && look.swing == null) return paint(picture, moved)
         var layer = alone.value
         layer.clear()
         GLES30.glDisable(GLES30.GL_BLEND)
-        paint(picture, moved.copy(opacity = 1f, blend = "normal", from = 0f))
+        paint(picture, moved.copy(opacity = 1f, blend = "normal", cut = null, white = 0f))
         look.focus?.let { focus ->
             val glass = lens.value
             glass.near.clear()
@@ -145,7 +149,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
             paint(
                 picture,
                 moved.copy(
-                    opacity = 1f, blend = "normal", from = 0f, gain = 1f, key = null, grade = null, mask = null,
+                    opacity = 1f, blend = "normal", cut = null, white = 0f, gain = 1f, key = null, grade = null, mask = null,
                     people = focus.near,
                 ),
                 isDepth = true,
@@ -153,9 +157,15 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
             layer = glass.run(layer, focus)
         }
         for (area in look.areas) paintArea(layer, picture, moved, area)
-        val result = if (changes) effectPass.value.run(layer, effects!!) else layer
+        var result = if (changes) effectPass.value.run(layer, effects!!) else layer
+        look.swing?.let { result = swingPass.value.run(result, it) }
         useFrame()
-        paint(result, LayerLook(footage = own, flipY = true, opacity = look.opacity, blend = look.blend, from = look.from))
+        paint(
+            result,
+            LayerLook(
+                footage = own, flipY = true, opacity = look.opacity, blend = look.blend, cut = look.cut, white = look.white,
+            ),
+        )
     }
 
     /** Changes a part of what [layer] shows of a [picture] that was drawn there with [look]. */
@@ -168,7 +178,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         paint(
             picture,
             look.copy(
-                opacity = 1f, blend = "normal", from = 0f, gain = 1f, key = null,
+                opacity = 1f, blend = "normal", cut = null, white = 0f, gain = 1f, key = null,
                 grade = area.grade, mask = area.mask, people = area.people,
             ),
             over = before to after,
@@ -286,19 +296,17 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         }
         setGrade(look.grade, ::at)
         GLES30.glBindVertexArray(vertices[0])
-        if (look.from > 0) {
-            val edge = Math.round(look.from * width)
-            GLES30.glEnable(GLES30.GL_SCISSOR_TEST)
-            GLES30.glScissor(edge, 0, width - edge, height)
-        }
+        GLES30.glUniform1i(at("uCut"), look.cut?.let { cut -> 1 + CUTS.indexOf(cut.shape).also { check(it >= 0) } } ?: 0)
+        GLES30.glUniform1f(at("uCutPart"), look.cut?.part ?: 1f)
+        // The brightest light of an HDR frame would be blinding.
+        GLES30.glUniform2f(at("uWhite"), look.white, if (hdr) 0.75f else 1f)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
-        GLES30.glDisable(GLES30.GL_SCISSOR_TEST)
         checkGl("draw")
     }
 
     /** Changes everything drawn so far. */
     fun adjust(
-        grade: Grade?, opacity: Float, from: Float = 0f, mask: Mask? = null, effects: Effects? = null,
+        grade: Grade?, opacity: Float, cut: Cut? = null, mask: Mask? = null, effects: Effects? = null,
     ) {
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, target[0])
         val copy = copyInto()
@@ -307,7 +315,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         useFrame()
         val whole = LayerLook(flipY = true, footage = own)
         val place = effects?.move(whole, width.toFloat() / height) ?: whole
-        paint(changed, place.copy(opacity = opacity, grade = grade, from = from, mask = mask))
+        paint(changed, place.copy(opacity = opacity, grade = grade, cut = cut, mask = mask))
     }
 
     /** Lengths are parts of the frame's height, so turning does not skew them. */
@@ -526,6 +534,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         if (alone.isInitialized()) alone.value.close()
         converter.close()
         if (effectPass.isInitialized()) effectPass.value.close()
+        if (swingPass.isInitialized()) swingPass.value.close()
         if (lens.isInitialized()) lens.value.close()
         for (field in fields.values) GLES30.glDeleteTextures(1, intArrayOf(field.first), 0)
         for (lut in luts.values) GLES30.glDeleteTextures(1, intArrayOf(lut.texture), 0)
@@ -544,6 +553,8 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
 
         /** In the order of the shader's numbers, from 1. */
         private val MASKS = listOf("line", "band", "circle", "rectangle", "free")
+        private val CUTS =
+            listOf("wipe", "wipeRight", "wipeUp", "wipeDown", "diagonal", "doors", "circle", "clock", "blinds")
 
         private const val LAYER_VERTEX = """#version 300 es
 layout(location = 0) in vec2 aCorner;
@@ -630,6 +641,9 @@ uniform bool uIsArea;
 uniform sampler2D uBefore;
 uniform sampler2D uAfter;
 uniform vec2 uFrame;
+uniform int uCut;
+uniform float uCutPart;
+uniform vec2 uWhite;
 uniform bool uHasKey;
 uniform vec3 uKey;
 uniform vec3 uKeyHow;
@@ -854,6 +868,27 @@ float masked() {
   return uMaskEdge.z > 0.5 ? 1.0 - part : part;
 }
 
+// How much of this pixel is within the part of the frame that a transition shows.
+float cutOut() {
+  if (uCutPart <= 0.0) return 0.0;
+  if (uCutPart >= 1.0) return 1.0;
+  // In heights of the frame, from the top left.
+  float wide = uFrame.y / uFrame.x;
+  vec2 p = vec2(gl_FragCoord.x, 1.0 / uFrame.y - gl_FragCoord.y) * uFrame.y;
+  vec2 q = p - vec2(wide, 1.0) * 0.5;
+  // Distance to the edge, above 0 inside.
+  float d = p.x - (1.0 - uCutPart) * wide;
+  if (uCut == 2) d = uCutPart * wide - p.x;
+  if (uCut == 3) d = p.y - (1.0 - uCutPart);
+  if (uCut == 4) d = uCutPart - p.y;
+  if (uCut == 5) d = (uCutPart * (wide + 1.0) - p.x - p.y) * 0.7071;
+  if (uCut == 6) d = uCutPart * wide * 0.5 - abs(q.x);
+  if (uCut == 7) d = uCutPart * length(vec2(wide, 1.0)) * 0.5 - length(q);
+  if (uCut == 8) d = (uCutPart * 6.2832 - mod(atan(q.x, -q.y), 6.2832)) * length(q);
+  if (uCut == 9) d = (uCutPart - fract(p.y * 8.0)) / 8.0;
+  return clamp(d / uFrame.y + 0.5, 0.0, 1.0);
+}
+
 // How likely a pixel belongs to a person, or how near it is. The answer is much smaller than the
 // picture, so of the answers nearby those for a similar colour count most.
 float found(vec3 c) {
@@ -923,6 +958,7 @@ void main() {
   vec2 inside = min(vCorner, 1.0 - vCorner) / fwidth(vCorner) + 0.5;
   float cover = clamp(min(inside.x, inside.y), 0.0, 1.0) * uOpacity;
   if (uMask > 0) cover *= masked();
+  if (uCut > 0) cover *= cutOut();
   if (uShowNear) {
     color = sum.a > 0.0 ? vec4(found(sum.rgb / sum.a)) : vec4(0.0);
     return;
@@ -969,6 +1005,7 @@ void main() {
     c = uShowRange ? mix(vec3(lumaOf(c) * 0.35), c, part) : mix(c, g, uStrength * part);
     c *= sum.a;
   }
+  c = mix(c, vec3(uWhite.y * sum.a), uWhite.x);
   color = vec4(c, sum.a) * cover;
   if (uIsArea) color = mix(texture(uBefore, gl_FragCoord.xy * uFrame), vec4(c, sum.a), cover);
 }"""

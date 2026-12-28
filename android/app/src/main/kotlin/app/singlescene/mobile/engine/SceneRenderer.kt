@@ -58,15 +58,16 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
         compositor.begin()
         for (layer in layers) {
             val clip = layer.clip
+            val passing = layer.passing
             // Transitions use footage beyond the cut. Where there is none, the
             // first or last frame stays.
             val source = clip.sourceTimeUs(timeUs)
-            val opacity = clip.opacity.at(source) * layer.opacity
+            val opacity = clip.opacity.at(source) * if (clip.isAdjustment) layer.adjusting else passing.opacity
             if (opacity <= 0) continue
             if (clip.isAdjustment) {
                 val effects = Effects.of(clip, source, timeUs)
                 if (clip.grade != null || effects != null) {
-                    compositor.adjust(clip.grade, opacity.toFloat(), layer.from, mask(clip, source), effects)
+                    compositor.adjust(clip.grade, opacity.toFloat(), passing.cut, mask(clip, source), effects)
                 }
                 continue
             }
@@ -96,10 +97,15 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
             compositor.draw(
                 still,
                 look.copy(
-                    left = look.left + layer.shift,
-                    blend = layer.blend ?: look.blend,
-                    from = layer.from,
-                    effects = Effects.of(clip, source, timeUs),
+                    left = look.left + passing.shiftX,
+                    top = look.top + passing.shiftY,
+                    blend = passing.blend ?: look.blend,
+                    cut = passing.cut,
+                    white = passing.white,
+                    swing = passing.swing,
+                    effects = Effects.of(
+                        clip, source, timeUs, more = passing.effects + ((picture as? TextPicture)?.effects ?: emptyMap()),
+                    ),
                     areas = clip.areas.mapNotNull { area ->
                         val effects = Effects.of(clip, source, timeUs, area.effects)
                         if (area.grade == null && effects == null) return@mapNotNull null
@@ -179,16 +185,12 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
         Steadier(path ?: CameraPath.read(steady.file.path), steady.strength, steady.still)
     }
 
-    /** A clip, and what a transition does to it at this moment. */
-    private class Layer(
-        val clip: SceneClip,
-        val opacity: Double = 1.0,
-        /** Sideways, in frame widths. */
-        val shift: Float = 0f,
-        /** Only the frame to the right of this is drawn, from 0 to 1. */
-        val from: Float = 0f,
-        val blend: String? = null,
-    )
+    /** A clip, and what a transition does to it at this moment, which is [t] of the way. */
+    private class Layer(val clip: SceneClip, val passing: Passing = Passing(false), private val t: Double = 1.0) {
+        /** For a clip that only changes what is below it. That cannot move, so it fades instead. */
+        val adjusting get() = passing.opacity *
+            if (passing.shiftX == 0f && passing.shiftY == 0f) 1.0 else if (passing.isNext) t else 1 - t
+    }
 
     private fun layersAt(track: List<SceneClip>, timeUs: Long, isLowest: Boolean): List<Layer> {
         for (i in 1 until track.size) {
@@ -197,22 +199,7 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
             if (half <= 0 || timeUs < next.startUs - half || timeUs >= next.startUs + half) continue
             val before = track[i - 1]
             val t = (timeUs - next.startUs + half).toDouble() / (2 * half)
-            return when (next.transition) {
-                // Nothing is below the lowest track, so an exact mix is possible.
-                "dissolve" -> if (isLowest) {
-                    listOf(Layer(before, 1 - t), Layer(next, t, blend = "add"))
-                } else {
-                    listOf(Layer(before), Layer(next, t))
-                }
-                "black" -> listOf(
-                    if (t < 0.5) Layer(before, 1 - 2 * t) else Layer(next, 2 * t - 1),
-                )
-                "slide" -> listOf(
-                    Layer(before, shift = -t.toFloat()), Layer(next, shift = 1 - t.toFloat()),
-                )
-                "wipe" -> listOf(Layer(before), Layer(next, from = 1 - t.toFloat()))
-                else -> error("Unknown transition ${next.transition}")
-            }
+            return Transitions.at(next.transition!!, t, isLowest).map { Layer(if (it.isNext) next else before, it, t) }
         }
         return listOfNotNull(track.firstOrNull { it.contains(timeUs) }?.let { Layer(it) })
     }

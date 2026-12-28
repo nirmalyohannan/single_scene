@@ -61,7 +61,7 @@ Edits has only "Add version" in the project menu (S).
 - [x] P2 On-canvas move, scale, rotate; crop; mirror (S)
 - [x] P2 Overlay clips (S); opacity and blend modes (+)
 - [x] P2 Keyframes on every animatable value (S for the button); easing editor (+)
-- [x] P2 Transitions between clips (W)
+- [x] P2 Transitions between clips (W); 27 kinds, among them whip, zoom, spin and glitch (+)
 - [x] P4 Masks (S), also on colour layers (+)
 - [x] P8 Heart, star and hand-drawn masks (+)
 - [x] P8 Selections: parts of a clip (a shape, a drawn line, the people or the background) with colours and effects of their own (+)

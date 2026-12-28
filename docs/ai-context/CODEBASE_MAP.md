@@ -24,6 +24,7 @@
 | Timeline gestures and drawing | `lib/editor/timeline_view.dart` | `TimelineView` |
 | Dragging clips between tracks, empty tracks | `lib/editor/timeline_view.dart`, `lib/editor/timeline_math.dart`, `packages/scene_core/lib/src/commands.dart` | `_Drag`, `_NewTrack`, `rowAt`, `clip_move`, `track_move` |
 | Animatable properties, easing, transitions | `packages/scene_core/lib/src/animation.dart` | `ClipProp`, `Animated`, `Transition` |
+| What transitions do to the picture | `android/app/src/main/kotlin/app/singlescene/mobile/engine/Transitions.kt` | `Transitions.at`, `Passing`, `Cut`, `SwingPass` |
 | The same values in the engine | `android/app/src/main/kotlin/app/singlescene/mobile/engine/Animated.kt` | `Animated` |
 | Speed curves, reverse, freeze | `packages/scene_core/lib/src/retime.dart`, `android/app/src/main/kotlin/app/singlescene/mobile/engine/Retime.kt`, `lib/editor/speed_sheet.dart` | `SpeedPoint`, `Clip.mediaAt`, `SceneClip.pictureTimeUs` |
 | Waveforms | `android/app/src/main/kotlin/app/singlescene/mobile/engine/Waveform.kt`, `lib/editor/waveform_painter.dart` | `Waveform`, `WaveformPainter` |

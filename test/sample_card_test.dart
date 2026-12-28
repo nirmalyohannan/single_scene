@@ -109,6 +109,32 @@ void main() {
     expect(asked, hasLength(count));
   });
 
+  testWidgets('films are only made for cards near the screen', (t) async {
+    final wanted = <int>{};
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SampleCards([
+            for (var i = 0; i < 60; i++)
+              SampleCard(
+                '$i',
+                film: () {
+                  wanted.add(i);
+                  return null;
+                },
+                onTap: () {},
+              ),
+          ]),
+        ),
+      ),
+    );
+    expect(wanted, contains(0));
+    expect(wanted, isNot(contains(50)));
+    await t.drag(find.byType(SampleCards), const Offset(-4400, 0));
+    await t.pump();
+    expect(wanted, contains(50));
+  });
+
   test('without the engine there are no pictures and no errors', () async {
     works = false;
     final printed = debugPrint;
@@ -187,7 +213,7 @@ void main() {
               data: MediaQuery.of(context).copyWith(disableAnimations: calm),
               child: Scaffold(
                 body: SampleCards([
-                  SampleCard('Film', film: Film(frames, 4), onTap: () {}),
+                  SampleCard('Film', film: () => Film(frames, 4), onTap: () {}),
                 ]),
               ),
             ),

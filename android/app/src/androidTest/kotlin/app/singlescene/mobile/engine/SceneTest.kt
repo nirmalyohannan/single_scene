@@ -389,7 +389,12 @@ class SceneTest {
         }
         val a = Color.rgb(20, 200, 90)
         val b = Color.rgb(200, 0, 0)
-        for (kind in listOf("dissolve", "black", "slide", "wipe")) {
+        val kinds = listOf(
+            "dissolve", "black", "white", "flash", "blur", "slide", "slideRight", "slideUp", "slideDown", "cover", "whip",
+            "whipUp", "zoomIn", "zoomOut", "spin", "wipe", "wipeRight", "wipeUp", "wipeDown", "diagonal", "doors",
+            "circle", "clock", "blinds", "glitch", "pixels", "ripple",
+        )
+        for (kind in kinds) {
             assertColor(a, at(kind, 599_000, 120), "$kind before")
             assertColor(b, at(kind, 1_400_000, 120), "$kind after")
         }
@@ -401,6 +406,37 @@ class SceneTest {
             assertColor(b, at(kind, 800_000, 190), "$kind right")
         }
         assertColor(Color.BLACK, at("black", 1_000_000, 120), "middle of black")
+        assertColor(Color.WHITE, at("white", 1_000_000, 120), "middle of white")
+        assertColor(Color.WHITE, at("flash", 1_000_000, 120), "middle of a flash")
+        // The next clip comes from the left, or from the middle.
+        for (kind in listOf("slideRight", "wipeRight")) {
+            assertColor(b, at(kind, 800_000, 50), "$kind left")
+            assertColor(a, at(kind, 800_000, 70), "$kind right")
+        }
+        for (kind in listOf("doors", "circle")) {
+            assertColor(b, at(kind, 1_000_000, 120), "$kind middle")
+            assertColor(a, at(kind, 1_000_000, 10), "$kind side")
+        }
+        assertColor(b, at("clock", 1_000_000, 170), "clock right")
+        assertColor(a, at("clock", 1_000_000, 70), "clock left")
+        // Pictures that fill the frame leave no black anywhere, also when they are small or turned.
+        for (kind in listOf("whip", "whipUp", "zoomIn", "zoomOut", "spin", "blur", "ripple", "pixels", "glitch")) {
+            for (time in listOf(800_000L, 950_000L, 1_050_000L, 1_200_000L)) {
+                for (x in listOf(2, 120, 237)) {
+                    val c = at(kind, time, x)
+                    assertTrue("$kind at $time, $x: ${Integer.toHexString(c)}", Color.red(c) + Color.green(c) > 190)
+                }
+            }
+        }
+    }
+
+    /** A quick turn of a small picture on an upper track must not fill the rest with copies of it. */
+    @Test
+    fun movesAreNotMirroredOnUpperTracks() {
+        val small = SceneClip(image(), 0, 1_000_000, isImage = true, scale = Animated(0.2))
+        val next = small.copy(id = "n", startUs = 1_000_000, transition = "zoomIn", transitionHalfUs = 400_000)
+        val scene = Scene(240, 240, 30, 1, listOf(emptyList(), listOf(small.copy(id = "s"), next)), emptyList())
+        rendered(scene, 1_010_000) { assertColor(Color.BLACK, it(200, 120), "beside it") }
     }
 
     /** Which frame of counter.mp4 is shown at each of [times]. */
@@ -1316,14 +1352,30 @@ class SceneTest {
         assertEquals(small / 2, lit(320, 240, style.copy(motionIn = "fade"), 200_000), small * 0.05)
         assertEquals(small, lit(320, 240, style.copy(motionIn = "pop", motionOut = "rise")), small * 0.001)
         assertTrue("box", lit(320, 240, style.copy(background = "#FFFFFF")) > small * 2)
+        // The second line, a single dot, must not bring the first one with it again.
+        val lines = style.copy(text = "HHHH\n.")
+        val both = lit(320, 240, lines)
+        for (time in listOf(200_000L, 250_000L, 300_000L)) {
+            assertTrue("lines at $time", lit(320, 240, lines.copy(motionIn = "lines"), time) < both * 1.02)
+        }
+        // These have all of the light at once, but elsewhere or in other colours.
+        for (motion in listOf("swing", "glitch")) {
+            assertEquals("$motion over", small, lit(320, 240, style.copy(motionIn = motion)), small * 0.001)
+            assertTrue(motion, lit(320, 240, style.copy(motionIn = motion), 40_000) < small * 0.9)
+            assertEquals("$motion outside", 0.0, lit(320, 240, style.copy(motionIn = motion), 0), small * 0.03)
+        }
         assertTrue("sliding in", lit(320, 240, style.copy(motionIn = "slide"), 60_000) < small * 0.6)
         // Halfway, all of it is there, only higher up.
         assertTrue("bouncing in", lit(320, 240, style.copy(motionIn = "bounce"), 20_000) < small * 0.6)
-        for (motion in listOf("zoom", "blur", "words", "wordsPop", "letters")) {
+        val motions = listOf(
+            "zoom", "blur", "words", "wordsPop", "letters", "fall", "slideLeft", "slideUp", "spin", "flip", "stretch",
+            "wipe", "flicker", "spread", "lines", "lettersPop", "lettersFall", "lettersMixed",
+        )
+        for (motion in motions) {
             for (way in listOf(style.copy(motionIn = motion), style.copy(motionOut = motion))) {
                 val moved = if (way.motionIn == motion) 200_000L else 1_800_000L
                 assertEquals("$motion over", small, lit(320, 240, way), small * 0.001)
-                val half = lit(320, 240, way, moved)
+                val half = lit(320, 240, way, if (motion.startsWith("slide")) (if (moved < 1_000_000) 60_000 else 1_940_000) else moved)
                 assertTrue("$motion halfway: $half of $small", half > small * 0.1 && abs(half - small) > small * 0.005)
                 assertEquals("$motion outside", 0.0, lit(320, 240, way, if (moved < 1_000_000) 0 else 1_999_999), small * 0.03)
             }

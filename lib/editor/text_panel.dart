@@ -172,22 +172,10 @@ class _TextPanelState extends State<TextPanel> {
             SampleCards(label: label, [
               for (final motion in TextMotion.values)
                 SampleCard.drawn(
-                  switch (motion) {
-                    TextMotion.none => 'Cut',
-                    TextMotion.fade => 'Fade',
-                    TextMotion.rise => 'Rise',
-                    TextMotion.pop => 'Pop',
-                    TextMotion.type => 'Type',
-                    TextMotion.slide => 'Slide',
-                    TextMotion.zoom => 'Zoom',
-                    TextMotion.blur => 'Blur',
-                    TextMotion.bounce => 'Bounce',
-                    TextMotion.words => 'Word by word',
-                    TextMotion.wordsPop => 'Words pop',
-                    TextMotion.letters => 'Letter by letter',
-                  },
+                  motion.label,
                   const Icon(SceneIcons.text),
-                  film: _c.samples.words(motion, leaving: key == 'motionOut'),
+                  film: () =>
+                      _c.samples.words(motion, leaving: key == 'motionOut'),
                   selected: value == motion,
                   onTap: () => _setMotion(clip, text, key, motion),
                 ),
