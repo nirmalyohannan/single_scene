@@ -594,12 +594,15 @@ internal fun undone(m: FloatArray): FloatArray {
 object Places {
     /**
      * For each moment: the middle of the object that [finding] knows, the left, top, right and
-     * bottom of all of it, and 1 if it was there. Else the rest is 0.
+     * bottom of all of it, and 1 if it was there. Else the rest is 0. Of what is partly outside
+     * the picture, this also counts the part that is not seen.
      */
     fun ofObject(finding: FoundFile, timesUs: LongArray, steady: Pair<Steadier, Long>?): DoubleArray {
-        val out = DoubleArray(timesUs.size * 7)
+        val boxes = arrayOfNulls<DoubleArray>(timesUs.size)
+        var cell = 0.0
         FindingReader(finding.path).use { reader ->
             val n = reader.size
+            cell = 1.0 / n
             for ((t, timeUs) in timesUs.withIndex()) {
                 val map = reader.at(timeUs + finding.offsetUs, holds = true) ?: continue
                 val rows = DoubleArray(n)
@@ -623,26 +626,61 @@ object Places {
                     return 0.5
                 }
                 fun middle(v: DoubleArray) = v.indices.sumOf { (it + 0.5) * v[it] } / sum / n
-                var box = doubleArrayOf(
+                boxes[t] = doubleArrayOf(
                     middle(columns), middle(rows), edge(columns, 0 until n), edge(rows, 0 until n),
                     edge(columns, n - 1 downTo 0), edge(rows, n - 1 downTo 0),
                 )
-                if (steady != null) {
-                    val m = undone(steady.first.at(timeUs + steady.second))
-                    fun x(u: Double, v: Double) = m[0] * u + m[1] * v + m[2]
-                    fun y(u: Double, v: Double) = m[3] * u + m[4] * v + m[5]
-                    val cx = (box[2] + box[4]) / 2
-                    val cy = (box[3] + box[5]) / 2
-                    val wide = (box[4] - box[2]) * hypot(m[0].toDouble(), 0.0) / 2
-                    val high = (box[5] - box[3]) * hypot(m[4].toDouble(), 0.0) / 2
-                    val (mx, my) = x(cx, cy) to y(cx, cy)
-                    box = doubleArrayOf(x(box[0], box[1]), y(box[0], box[1]), mx - wide, my - high, mx + wide, my + high)
-                }
-                box.copyInto(out, t * 7)
-                out[t * 7 + 6] = 1.0
             }
         }
+        for (axis in 0..1) complete(boxes, axis, cell * 1.5)
+        val out = DoubleArray(timesUs.size * 7)
+        for ((t, timeUs) in timesUs.withIndex()) {
+            var box = boxes[t] ?: continue
+            if (steady != null) {
+                val m = undone(steady.first.at(timeUs + steady.second))
+                fun x(u: Double, v: Double) = m[0] * u + m[1] * v + m[2]
+                fun y(u: Double, v: Double) = m[3] * u + m[4] * v + m[5]
+                val cx = (box[2] + box[4]) / 2
+                val cy = (box[3] + box[5]) / 2
+                val wide = (box[4] - box[2]) * abs(m[0]) / 2
+                val high = (box[5] - box[3]) * abs(m[4]) / 2
+                val (mx, my) = x(cx, cy) to y(cx, cy)
+                box = doubleArrayOf(x(box[0], box[1]), y(box[0], box[1]), mx - wide, my - high, mx + wide, my + high)
+            }
+            box.copyInto(out, t * 7)
+            out[t * 7 + 6] = 1.0
+        }
         return out
+    }
+
+    /**
+     * Where an edge of the picture, closer than [near], cuts something off, its place is told by
+     * the side that is still seen, with the size that it had at the nearest moment when all of it
+     * was seen. Else what goes along with it would slide over it. [axis] is 0 across and 1 down.
+     */
+    internal fun complete(boxes: Array<DoubleArray?>, axis: Int, near: Double) {
+        fun low(b: DoubleArray) = b[2 + axis]
+        fun high(b: DoubleArray) = b[4 + axis]
+        val whole = boxes.indices.filter { i -> boxes[i]?.let { low(it) > near && high(it) < 1 - near } ?: false }
+        if (whole.isEmpty()) return
+        var next = 0
+        for ((i, box) in boxes.withIndex()) {
+            if (box == null) continue
+            while (next < whole.size - 1 && abs(whole[next + 1] - i) <= abs(whole[next] - i)) next++
+            val cutLow = low(box) <= near
+            // Cut off on both sides, nothing tells where it is.
+            if (cutLow == (high(box) >= 1 - near)) continue
+            val like = boxes[whole[next]]!!
+            val size = high(like) - low(like)
+            if (size <= high(box) - low(box)) continue
+            if (cutLow) {
+                box[axis] = high(box) - (high(like) - like[axis])
+                box[2 + axis] = high(box) - size
+            } else {
+                box[axis] = low(box) + (like[axis] - low(like))
+                box[4 + axis] = low(box) + size
+            }
+        }
     }
 
     /**

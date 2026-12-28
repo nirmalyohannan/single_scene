@@ -240,6 +240,20 @@ class CameraTest {
             assertEquals(still[0], still[i * 7], 0.005)
             assertEquals(still[1], still[i * 7 + 1], 0.005)
         }
+        // One that comes in from the left and leaves on the right moves on as it did.
+        fun across(i: Int) = -0.05 + 1.1 * i / (count - 1)
+        val passing = FindingWriter(n)
+        for (i in 0 until count) passing.add(times[i], ByteArray(n * n) {
+            val far = hypot((it % n + 0.5) / n - across(i), (it / n + 0.5) / n - 0.5)
+            FoundMaps.packed(((0.1 - far) * 100).toFloat())
+        })
+        passing.save(File(files, "object.found").path)
+        val passed = Places.ofObject(found, times, null)
+        for (i in 0 until count) {
+            assertEquals("$i", across(i), passed[i * 7], 0.012)
+            assertEquals("$i", 0.5, passed[i * 7 + 1], 0.012)
+            assertEquals("$i", 0.2, passed[i * 7 + 4] - passed[i * 7 + 2], 0.03)
+        }
         // Drawn while the picture is held still, it stays in place too.
         assertTrue(abs(Steadier(CameraPath.read(file.path), 1.0, true).zoom - steadier.zoom) < 1e-9)
     }

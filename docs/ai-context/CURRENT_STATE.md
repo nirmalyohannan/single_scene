@@ -1,6 +1,6 @@
 # Current State
 
-> **Last updated:** 2026-12-27 · **Observed at commit:** `2a4366d` and the commits after it · **Updated by:** Find X9 session
+> **Last updated:** 2026-12-28 · **Observed at commit:** `4598ff5` and the commits after it · **Updated by:** Find X9 session
 
 ## Snapshot
 
@@ -150,6 +150,17 @@ Built on 2026-12-26, after Phase 7.
 - `ColorTest` on the emulator: 3 HDR tests fail, because its decoder gives up on 10-bit video. All pass on the Find X9.
 - YouTube through the Mac was tried with real videos on the Mac itself, and from the phone's code in tests. Not from the phone over Wi-Fi.
 
+## Stabilisation and tracking (P10)
+
+Built on 2026-12-28. How it works: ADR 0011.
+
+- On the Find X9 with made-up clips: the camera path is at most 0.5 pixels off at 720p. Following takes about 50 ms a picture, or 110 to 125 ms with a large moving thing in front.
+- By hand there, with a made-up clip: Stabilise, attaching text to a moving thing and to the scene, "Hide face" with pixels, and "Keep in middle".
+- That found one fault: text slid over an object that was partly outside the picture. The side that is still seen now tells where it is.
+- "Keep in middle" is slow on purpose, so quick bobbing up and down stays.
+- The Find X9 writes no gyro data into its recordings.
+- Not tried: real walking footage, a real face, and a real AI using these tools.
+
 ## Still open on the Find X9
 
 - A real request with a real API key. The owner has to enter it.
@@ -178,7 +189,8 @@ Built on 2026-12-26, after Phase 7.
 ## Next steps
 
 1. With the owner: a request with a real API key, and Tailscale.
-2. Section 11 of `docs/FEATURE_TASKS.md`: the camera path first.
+2. Stabilise a real walking shot and hide a real face, and look at both.
+3. Gyro data only with a file from a camera that writes it.
 
 ## Handover history
 

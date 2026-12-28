@@ -153,19 +153,22 @@ On phones whose graphics chip cannot run the models, these are grey and say why 
 - [x] P9 Enlarge photos 2 or 4 times and videos 2 times
 - [x] P9 The AI can use all of these. Tested without a real AI
 
-## 11. Stabilisation and tracking (planned, P10)
+## 11. Stabilisation and tracking (P10)
 
-In this order, because each step uses the one before. The finding files, the object tracker and the camera movement search (`Movement.kt`) exist already.
+Measured on the Find X9 with made-up clips whose movement is known, and tried there by hand with such a clip.
 
-- [ ] P10 Camera path: find the movement of the camera in every frame of a clip once, and keep it as a finding. Moving objects must not mislead it. Check: a made-up shaky clip, compared with the known movement
-- [ ] P10 Stabilisation: smooth that path, with a strength and "Tripod" for no movement at all. Crops as little as needed and shows how much. The renderer moves each frame, so no new file is made and quality stays. Check: remaining shake measured, and by eye on a walking shot
-- [ ] P10 Rolling shutter: correct pictures that lean during fast turns, only if the step before shows that it is needed
-- [ ] P10 Attach to an object: text, stickers and overlays follow a selected object's place, and its size if wanted. Written as keyframes, with fewer of them where the movement is even, so that they can be corrected by hand
-- [ ] P10 Attach to the camera: text that seems to stand in the scene, from the camera path
-- [ ] P10 Keep in the middle: crop and move the frame so that the selected person or thing stays in place, also to turn wide clips into upright ones
-- [ ] P10 Blur or pixelate a followed face or number plate in one step
-- [ ] P10 AI tools for all of these
-- [ ] P10 Gyro stabilisation, for files that contain gyro data (GoPro, Sony, Insta360, DJI). First check whether the Find X9 writes any into its recordings. Gyroflow's code is GPL too, so parts could be used; check its licence first
+- [x] Camera path, kept as a finding. At most 0.5 pixels off at 720p, also with a large thing moving in front. If one covers about a third of the picture, the first frames can be wrong
+- [x] Stabilisation with a strength and "Tripod", without a new file. It shows how much is cut off. Shaking goes down to about 1% or less, with 6 to 8% larger pictures in the test
+- [ ] Look at a real walking shot by eye
+- [x] Rolling shutter: pictures that lean during fast turns are straightened together with the stabilisation, as one value for the whole clip
+- [x] Attach to an object: place, and size if wanted, as few ordinary keyframes. Also while the object is partly outside the picture
+- [x] Attach to a place in the scene, from the camera path
+- [x] Keep a person or thing in the middle, also to turn wide clips into upright ones
+- [x] Blur or pixelate a followed face or number plate in one step
+- [x] AI tools for all of these. Tested without a real AI
+- [ ] Gyro stabilisation, for files that contain gyro data (GoPro, Sony, Insta360, DJI). The Find X9 writes no motion track into its recordings (checked on 2026-12-28 with a 4K recording of its camera app), so this needs a file from such a camera. Gyroflow's code is GPL too; check its licence first
+
+After changing the stabilisation of a clip, attach things to it again: their keyframes stay as they were.
 
 ## 12. More small models (P9)
 
