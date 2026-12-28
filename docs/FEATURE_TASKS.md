@@ -33,7 +33,7 @@ Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator o
 - [x] P2 Freeze frame, reverse (S)
 - [x] P2 Speed: constant and curve (S)
 - [x] P8 Smooth slow motion: makes the pictures between the frames (+)
-- [x] P2 Named, coloured markers (+)
+- [x] P2 Named, coloured markers (+), on the timeline or on a clip
 - [x] P7 Reorderable toolbar and tool search (S)
 - [x] P7 Large picture to watch, by an arrow or a swipe, with a one-row timeline (S)
 

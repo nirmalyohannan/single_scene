@@ -13,23 +13,36 @@ Color markerColor(MarkerColor color) => switch (color) {
   MarkerColor.purple => Colors.purpleAccent,
 };
 
-/// Goes to [marker] and offers to rename, recolour or delete it.
+/// Goes to [marker] and offers to rename, recolour or delete it. It belongs to
+/// [clip], or else to the timeline.
 Future<void> showMarkerDialog(
   BuildContext context,
   EditorController controller,
-  Marker marker,
-) {
-  controller.seek(marker.at);
+  Marker marker, {
+  Clip? clip,
+}) {
+  final rate = controller.timeline.frameRate;
+  controller.seek(
+    clip == null
+        ? marker.at
+        : rate.toTicks(rate.nearestFrame(clip.ticksAt(marker.at))),
+  );
   return showDialog<void>(
     context: context,
-    builder: (_) => _MarkerDialog(controller: controller, marker: marker),
+    builder: (_) =>
+        _MarkerDialog(controller: controller, marker: marker, clip: clip),
   );
 }
 
 class _MarkerDialog extends StatefulWidget {
-  const _MarkerDialog({required this.controller, required this.marker});
+  const _MarkerDialog({
+    required this.controller,
+    required this.marker,
+    this.clip,
+  });
   final EditorController controller;
   final Marker marker;
+  final Clip? clip;
 
   @override
   State<_MarkerDialog> createState() => _MarkerDialogState();
@@ -46,13 +59,17 @@ class _MarkerDialogState extends State<_MarkerDialog> {
   }
 
   void _close(String command, [Map<String, Object?> args = const {}]) {
-    widget.controller.edit(command, {'markerId': widget.marker.id, ...args});
+    widget.controller.edit(command, {
+      'markerId': widget.marker.id,
+      'clipId': ?widget.clip?.id,
+      ...args,
+    });
     Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Marker'),
+    title: Text(widget.clip == null ? 'Marker' : 'Clip marker'),
     content: Column(
       mainAxisSize: MainAxisSize.min,
       children: [

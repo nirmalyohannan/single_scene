@@ -965,6 +965,42 @@ class _ClipBoxState extends State<_ClipBox> {
                     (dx) => _end += dx,
                   ),
                 ],
+                for (final (marker, at) in _clip.shownMarkers)
+                  if (at >= _newStart && at < _newEnd)
+                    Positioned(
+                      // Whole, and above the handles, also at the clip's ends.
+                      left: ((at - _newStart) / widget.ticksPerPixel - 12)
+                          .clamp(0, max(0, width - 24)),
+                      top: 0,
+                      child: IgnorePointer(
+                        // Taps choose whole clips now.
+                        ignoring: _c.marked != null,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => showMarkerDialog(
+                            context,
+                            _c,
+                            marker,
+                            clip: _clip,
+                          ),
+                          child: SizedBox(
+                            width: 24,
+                            height: 22,
+                            child: Icon(
+                              SceneIcons.marker,
+                              size: 14,
+                              color: markerColor(marker.color),
+                              // Stays visible on bright pictures.
+                              shadows: const [
+                                Shadow(blurRadius: 3),
+                                Shadow(blurRadius: 1),
+                              ],
+                              semanticLabel: 'Clip marker ${marker.name}',
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
               ],
             ),
           ),

@@ -1496,7 +1496,9 @@ class EditorController extends ChangeNotifier {
 
   // Markers
 
-  void addMarker() => edit('marker_set', {'atFrame': _frame});
+  /// Marks this moment of the selected clip, or else of the timeline.
+  void addMarker() =>
+      edit('marker_set', {'atFrame': _frame, 'clipId': ?selected?.$2.id});
 
   /// Refreshes after a change that did not go through [run], as by the AI.
   void editedOutside() => _changed();
@@ -1732,6 +1734,7 @@ class EditorController extends ChangeNotifier {
             c.start,
             c.end,
             ...c.beats(project.mediaById(c.mediaId)),
+            for (final (_, at) in c.shownMarkers) at,
           ],
     ], reach);
   }

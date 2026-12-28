@@ -21,7 +21,7 @@
 | Speed curves, reverse, freeze | `packages/scene_core/lib/src/retime.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Retime.kt`, `lib/editor/speed_sheet.dart` | `SpeedPoint`, `Clip.mediaAt`, `SceneClip.pictureTimeUs` |
 | Waveforms | `android/app/src/main/kotlin/com/example/single_scene/engine/Waveform.kt`, `lib/editor/waveform_painter.dart` | `Waveform`, `WaveformPainter` |
 | Voice-over | `android/app/src/main/kotlin/com/example/single_scene/VoiceRecorder.kt`, `lib/editor/editor_controller.dart` | `VoiceRecorder`, `startVoice` |
-| Markers | `packages/scene_core/lib/src/model.dart`, `lib/editor/marker_dialog.dart` | `Marker`, `showMarkerDialog` |
+| Markers | `packages/scene_core/lib/src/model.dart`, `lib/editor/marker_dialog.dart` | `Marker`, `Clip.shownMarkers`, `showMarkerDialog` |
 | Grade of a clip | `packages/scene_core/lib/src/grade.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Grade.kt`, `android/app/src/main/kotlin/com/example/single_scene/engine/Compositor.kt` | `Grade`, `curveAt`, `gradeOf`, `gradeCalls` |
 | Colour panel, wheels, curves, filters | `lib/grading/grade_panel.dart`, `lib/grading/color_wheel.dart`, `lib/grading/curve_editor.dart`, `lib/grading/looks.dart` | `GradePanel`, `Look` |
 | Scopes | `lib/grading/scopes.dart` | `Scope`, `scopeImage` |

@@ -128,7 +128,8 @@ Built on 2026-12-27, asked for by the owner. Measured on the Find X9 with made-u
 
 Built on 2026-12-27, asked for by the owner. Measured on the Find X9 with made-up files; no Snapdragon phone was available.
 
-- The toolbar has groups: Media, Layers (text, drawing, stickers, colour layer) and AI tools. Tools that cannot be used now are grey and say why when tapped.
+- The toolbar has groups: Media (first), Layers (text, drawing, stickers, colour layer) and AI tools (only while a clip is selected). Tools that cannot be used now are grey and say why when tapped.
+- With a clip selected, Marker marks the clip instead of the timeline. Clip markers are kept on the footage clock like keyframes, so they survive trimming, splitting, speed and reversing. The parts of a split clip share marker ids, which are unique per clip only.
 - While a clip is edited alone (its panel is open), only that clip plays, and the picture says so.
 - Fine cut out: about 37 ms a picture for the model, clearly cleaner ears and hair than the quick way in a photo. Hair, skin and clothes are findings of the kind `body`, which nothing may erase.
 - Best slow motion: a made picture is 0.04 to 0.08 of 255 levels from the true one, beyond what the encoder changes, with an even movement. About 0.2 to 0.33 s a picture, on the processor.

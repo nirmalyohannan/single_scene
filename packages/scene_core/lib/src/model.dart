@@ -171,6 +171,7 @@ class Clip {
     this.smooth = false,
     this.depthId,
     this.areas = const [],
+    this.markers = const [],
   });
 
   final String id;
@@ -235,6 +236,10 @@ class Clip {
 
   /// Parts with colours and effects of their own. Later ones are on top.
   final List<Area> areas;
+
+  /// Marked moments of the footage, on its clock like keyframes. Their ids are
+  /// unique in this clip only, because the parts of a split clip share them.
+  final List<Marker> markers;
 
   /// This clip with the mask, effects and grade of [area] in place of its own,
   /// so that whatever changes a clip can change an area. See [withArea].
@@ -301,6 +306,12 @@ class Clip {
     ];
   }
 
+  /// The [markers] that are not trimmed off, with their timeline positions.
+  List<(Marker, int)> get shownMarkers => [
+    for (final m in markers)
+      if (ticksAt(m.at) case final at when at >= start && at < end) (m, at),
+  ];
+
   /// Whether the clip can be any length.
   bool isStill(MediaItem media) => freezeAt != null || !media.kind.plays;
 
@@ -344,6 +355,7 @@ class Clip {
     bool? smooth,
     String? Function()? depthId,
     List<Area>? areas,
+    List<Marker>? markers,
   }) => Clip(
     id: id ?? this.id,
     mediaId: mediaId ?? this.mediaId,
@@ -373,6 +385,7 @@ class Clip {
     smooth: smooth ?? this.smooth,
     depthId: depthId == null ? this.depthId : depthId(),
     areas: areas ?? this.areas,
+    markers: markers ?? this.markers,
   );
 
   Map<String, Object?> toJson() => {
@@ -412,6 +425,7 @@ class Clip {
     if (smooth) 'smooth': true,
     'depthId': ?depthId,
     if (areas.isNotEmpty) 'areas': [for (final a in areas) a.toJson()],
+    if (markers.isNotEmpty) 'markers': [for (final m in markers) m.toJson()],
   };
 
   factory Clip.fromJson(Map<String, Object?> j) {
@@ -461,6 +475,7 @@ class Clip {
       smooth: j['smooth'] as bool? ?? false,
       depthId: j['depthId'] as String?,
       areas: _list(j['areas'] ?? const [], Area.fromJson),
+      markers: _list(j['markers'] ?? const [], Marker.fromJson),
       key: j['key'] == null
           ? null
           : ChromaKey.fromJson((j['key'] as Map).cast<String, Object?>()),
@@ -543,10 +558,9 @@ class Track {
   );
 }
 
-/// One edit of the project's media. Tracks are ordered bottom to top.
 enum MarkerColor { red, orange, yellow, green, blue, purple }
 
-/// A named moment on a timeline.
+/// A named moment on a timeline, or of a clip's footage.
 class Marker {
   const Marker({
     required this.id,
@@ -583,6 +597,7 @@ class Marker {
   );
 }
 
+/// One edit of the project's media. Tracks are ordered bottom to top.
 class Timeline {
   Timeline({
     required this.id,

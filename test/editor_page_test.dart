@@ -11,9 +11,11 @@ import 'package:single_scene/ai/chat.dart';
 import 'package:single_scene/data/project_store.dart';
 import 'package:single_scene/editor/editor_page.dart';
 import 'package:single_scene/editor/preview_view.dart';
+import 'package:single_scene/editor/timeline_view.dart';
 import 'package:single_scene/engine/media_engine.dart';
 import 'package:single_scene/smart/smart_models.dart';
 import 'package:single_scene/theme.dart';
+import 'package:single_scene/widgets/scene_icons.dart';
 
 void main() {
   final sizes = <Object?>[];
@@ -513,20 +515,34 @@ void main() {
       await t.drag(row, const Offset(2000, 0));
       await t.pumpAndSettle();
       await t.scrollUntilVisible(find.text(name), 80, scrollable: row);
+      await Scrollable.ensureVisible(t.element(find.text(name)));
+      await t.pumpAndSettle();
       await t.tap(find.text(name));
       await t.pumpAndSettle();
     }
 
+    Future<void> tapClip() async {
+      await t.tapAt(
+        t.getTopLeft(find.bySemanticsLabel('Clip Photo')) +
+            const Offset(60, 20),
+      );
+      await t.pumpAndSettle();
+    }
+
+    // They all need a clip, so they come and go with the selection.
+    expect(find.text('AI tools', skipOffstage: false), findsNothing);
+    await t.drag(row, const Offset(-2000, 0));
+    await t.pumpAndSettle();
+    expect(find.text('Find tool'), findsOneWidget);
+    expect(find.text('AI tools', skipOffstage: false), findsNothing);
+    await tapClip();
     await group('AI tools');
-    await t.tap(find.text('Cut out'));
+    expect(find.text('Cut out'), findsOneWidget);
+    t.widget<TimelineView>(find.byType(TimelineView)).controller.select(null);
     await t.pumpAndSettle();
-    expect(find.text('Select a clip first'), findsOneWidget);
-    await t.tap(find.text('Back'));
-    await t.pumpAndSettle();
-    await t.tapAt(
-      t.getTopLeft(find.bySemanticsLabel('Clip Photo')) + const Offset(60, 20),
-    );
-    await t.pumpAndSettle();
+    expect(find.text('Cut out'), findsNothing);
+    await tapClip();
+    expect(find.text('Cut out'), findsNothing);
     await group('AI tools');
     await t.tap(find.text('Erase object'));
     await t.pumpAndSettle();
@@ -541,6 +557,54 @@ void main() {
     await t.tap(find.text('Quick'));
     await t.pumpAndSettle();
     expect(t.widget<Switch>(find.byType(Switch)).value, isTrue);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a selected clip gets the marker, Media comes first', (t) async {
+    await open(t);
+    final row = find.descendant(
+      of: find.byKey(const ValueKey('tools')),
+      matching: find.byType(Scrollable),
+    );
+    void mediaFirst() => expect(
+      t.getCenter(find.text('Media')).dx,
+      lessThan(t.getCenter(find.text('Split')).dx),
+    );
+    mediaFirst();
+    // Lower to look at, as easy to hit.
+    final export = find.widgetWithText(FilledButton, 'Export');
+    expect(t.getSize(export).height, 48);
+    expect(
+      t
+          .getSize(find.descendant(of: export, matching: find.byType(Material)))
+          .height,
+      34,
+    );
+    await t.tapAt(
+      t.getTopLeft(find.bySemanticsLabel('Clip Photo')) + const Offset(60, 20),
+    );
+    await t.pumpAndSettle();
+    mediaFirst();
+    await t.scrollUntilVisible(find.text('Clip marker'), 80, scrollable: row);
+    await Scrollable.ensureVisible(t.element(find.text('Clip marker')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Clip marker'));
+    await t.pumpAndSettle();
+    final c = t.widget<TimelineView>(find.byType(TimelineView)).controller;
+    expect(c.timeline.markers, isEmpty);
+    expect(c.selected!.$2.markers, hasLength(1));
+
+    await t.tap(find.byIcon(SceneIcons.marker));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'Jump');
+    await t.tap(find.text('Done'));
+    await t.pumpAndSettle();
+    expect(c.selected!.$2.markers.single.name, 'Jump');
+    await t.tap(find.byIcon(SceneIcons.marker));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(TextButton, 'Delete').last);
+    await t.pumpAndSettle();
+    expect(c.selected!.$2.markers, isEmpty);
     expect(t.takeException(), isNull);
   });
 

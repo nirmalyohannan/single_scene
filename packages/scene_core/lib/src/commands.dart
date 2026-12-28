@@ -177,6 +177,11 @@ class _Args {
 const _timelineId = Param(ParamType.string, 'Timeline id');
 const _trackId = Param(ParamType.string, 'Track id');
 const _clipId = Param(ParamType.string, 'Clip id');
+final _markedClip = _optional(
+  ParamType.string,
+  'For a marker of this clip, which stays on its moment of the footage when '
+  'the clip is moved or trimmed. Leave out for one of the timeline',
+);
 final _areaId = _optional(
   ParamType.string,
   "Change only this area of the clip, from area_set, instead of all of it",
@@ -834,6 +839,7 @@ final _specs = <CommandSpec>[
 
   CommandSpec._('marker_set', 'Add a marker, or change one', {
     'timelineId': _timelineId,
+    'clipId': _markedClip,
     'markerId': _optional(ParamType.string, 'Leave out for a new marker'),
     'atFrame': _optional(ParamType.integer, 'Timeline position'),
     'name': _optional(ParamType.string, 'Text shown with it'),
@@ -847,6 +853,7 @@ final _specs = <CommandSpec>[
 
   CommandSpec._('marker_delete', 'Delete a marker', {
     'timelineId': _timelineId,
+    'clipId': _markedClip,
     'markerId': const Param(ParamType.string, 'Which marker'),
   }, _markerDelete),
 
@@ -1673,6 +1680,15 @@ Project _clipReverse(Project p, _Args a, String Function() _) => _onClip(p, a, (
       ],
       props: mirrored(clip.props),
       areas: [for (final x in clip.areas) x.withProps(mirrored(x.props))],
+      markers: [
+        for (final m in clip.markers)
+          // The frame that starts at a marker ends there when played backwards.
+          m.copyWith(
+            at:
+                end -
+                clip.sourceAt(clip.ticksAt(m.at) + t.frameRate.ticksPerFrame),
+          ),
+      ],
     ),
   ];
 });
@@ -1791,46 +1807,65 @@ Project _betweenNeighbours(Project p, _Args a, {required bool slide}) =>
       );
     });
 
-Project _markerSet(Project p, _Args a, String Function() newId) =>
-    _onTimeline(p, a, (t) {
-      final id = a.opt<String>('markerId');
-      final frame = a.opt<int>('atFrame');
-      if (id == null && frame == null) {
-        throw const EditException('A new marker needs a position');
-      }
-      final old = id == null
-          ? Marker(id: newId(), at: 0)
-          : t.markers.firstWhere(
-              (m) => m.id == id,
-              orElse: () => throw EditException('No marker with id "$id"'),
-            );
-      final color = a.opt<String>('color');
-      return t.copyWith(
-        markers: [
-          for (final m in t.markers)
-            if (m.id != id) m,
-          old.copyWith(
-            at: frame == null ? null : t.frameRate.toTicks(frame),
-            name: a.opt<String>('name'),
-            color: color == null ? null : MarkerColor.values.byName(color),
-          ),
-        ],
-      );
-    });
+Project _markerSet(Project p, _Args a, String Function() newId) {
+  final id = a.opt<String>('markerId');
+  final frame = a.opt<int>('atFrame');
+  final color = a.opt<String>('color');
+  if (id == null && frame == null) {
+    throw const EditException('A new marker needs a position');
+  }
+  List<Marker> set(List<Marker> markers, int? at) => [
+    for (final m in markers)
+      if (m.id != id) m,
+    (id == null ? Marker(id: newId(), at: 0) : _marker(markers, id)).copyWith(
+      at: at,
+      name: a.opt<String>('name'),
+      color: color == null ? null : MarkerColor.values.byName(color),
+    ),
+  ];
 
-Project _markerDelete(Project p, _Args a, String Function() _) =>
-    _onTimeline(p, a, (t) {
-      final id = a.str('markerId');
-      if (!t.markers.any((m) => m.id == id)) {
-        throw EditException('No marker with id "$id"');
-      }
-      return t.copyWith(
-        markers: [
-          for (final m in t.markers)
-            if (m.id != id) m,
-        ],
-      );
-    });
+  if (a.opt<String>('clipId') == null) {
+    return _onTimeline(
+      p,
+      a,
+      (t) => t.copyWith(
+        markers: set(
+          t.markers,
+          frame == null ? null : t.frameRate.toTicks(frame),
+        ),
+      ),
+    );
+  }
+  return _onClip(p, a, (t, track, clip) {
+    final at = frame == null ? null : t.frameRate.toTicks(frame);
+    if (at != null && (at < clip.start || at >= clip.end)) {
+      throw const EditException('That moment is outside the clip');
+    }
+    return [
+      clip.copyWith(
+        markers: set(clip.markers, at == null ? null : clip.sourceAt(at)),
+      ),
+    ];
+  });
+}
+
+Project _markerDelete(Project p, _Args a, String Function() _) {
+  final id = a.str('markerId');
+  List<Marker> without(List<Marker> markers) =>
+      [...markers]..remove(_marker(markers, id));
+  return a.opt<String>('clipId') == null
+      ? _onTimeline(p, a, (t) => t.copyWith(markers: without(t.markers)))
+      : _onClip(
+          p,
+          a,
+          (t, track, clip) => [clip.copyWith(markers: without(clip.markers))],
+        );
+}
+
+Marker _marker(List<Marker> markers, String id) => markers.firstWhere(
+  (m) => m.id == id,
+  orElse: () => throw EditException('No marker with id "$id"'),
+);
 
 Project _clipExtractAudio(Project p, _Args a, String Function() newId) =>
     _onTimeline(p, a, (t) {
@@ -1868,6 +1903,7 @@ Clip _soundOf(Clip clip, String id) => clip.copyWith(
   smooth: false,
   depthId: () => null,
   areas: const [],
+  markers: const [],
   transition: () => null,
 );
 
@@ -1930,11 +1966,13 @@ Project _clipSplitAudio(Project p, _Args a, String Function() newId) =>
         if (media.kind != MediaKind.audio) {
           throw const EditException('The parts have to be sounds');
         }
-        next = _withSound(
-          next,
-          _shifted(_soundOf(clip, newId()), before, media, offset),
-          newId,
+        final sound = _soundOf(clip, newId()).copyWith(
+          // The first part keeps the markers of the clip that goes away.
+          markers: track.kind == TrackKind.audio && part == 'speechId'
+              ? clip.markers
+              : null,
         );
+        next = _withSound(next, _shifted(sound, before, media, offset), newId);
       }
       return next;
     });
@@ -1965,6 +2003,7 @@ Clip _shifted(Clip clip, MediaItem before, MediaItem next, int offset) {
           grade: x.grade,
         ),
     ],
+    markers: [for (final m in clip.markers) m.copyWith(at: m.at - by)],
   );
 }
 

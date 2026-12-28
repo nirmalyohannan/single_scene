@@ -76,6 +76,11 @@ class _EditorPageState extends State<EditorPage>
   /// The group of tools that the toolbar shows, if any.
   String? _group;
 
+  /// The AI tools go away with the selected clip that they work on.
+  void _closeGroup() {
+    if (_group == 'AI tools' && _c.selected == null) _group = null;
+  }
+
   void _showPanel(_Panel? panel) {
     setState(() => _panel = panel);
     // While one clip is worked on, nothing else gets in the way.
@@ -94,6 +99,7 @@ class _EditorPageState extends State<EditorPage>
     final open = widget.ai.controllerFor(widget.project.id);
     _c = open ?? EditorController(widget.project, widget.store, widget.engine);
     if (open == null) unawaited(_c.restoreHistory());
+    _c.addListener(_closeGroup);
     _lifecycle = AppLifecycleListener(
       onHide: () => unawaited(_c.suspend()),
       onShow: () {
@@ -120,6 +126,7 @@ class _EditorPageState extends State<EditorPage>
 
   @override
   void dispose() {
+    _c.removeListener(_closeGroup);
     _large.dispose();
     _lifecycle.dispose();
     unawaited(_messages.cancel());
@@ -299,7 +306,14 @@ class _Header extends StatelessWidget {
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: FilledButton(onPressed: onExport, child: const Text('Export')),
+          child: FilledButton(
+            onPressed: onExport,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 34),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+            ),
+            child: const Text('Export'),
+          ),
         ),
       ],
     ),
@@ -798,6 +812,13 @@ class _Tools extends StatelessWidget {
       ),
     );
     final usual = [
+      ToolItem(
+        SceneIcons.media,
+        c.importing ? 'Adding…' : 'Media',
+        () => onGroup('Media'),
+        id: 'Media',
+        inside: ways,
+      ),
       ToolItem(SceneIcons.split, 'Split', hasClips ? c.split : null),
       if (selected case (final track, final clip)) ...[
         if (panel != _Panel.text && clip.text != null)
@@ -859,14 +880,6 @@ class _Tools extends StatelessWidget {
           }),
         ),
       ],
-      if (selected == null && hasClips) smart,
-      ToolItem(
-        SceneIcons.media,
-        c.importing ? 'Adding…' : 'Media',
-        () => onGroup('Media'),
-        id: 'Media',
-        inside: ways,
-      ),
       ToolItem(
         SceneIcons.layers,
         'Layers',
@@ -881,7 +894,12 @@ class _Tools extends StatelessWidget {
           c.startMarking,
           id: 'Select',
         ),
-        ToolItem(SceneIcons.markerAdd, 'Marker', c.addMarker),
+        ToolItem(
+          SceneIcons.markerAdd,
+          selected == null ? 'Marker' : 'Clip marker',
+          c.addMarker,
+          id: 'Marker',
+        ),
         ToolItem(SceneIcons.scopes, 'Scopes', () => showScopes(context, c)),
       ],
     ];

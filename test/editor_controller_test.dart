@@ -270,9 +270,17 @@ void main() {
     expect(c.keyframeHere(ClipProp.scale), isNotNull);
     c.toggleKeyframe(ClipProp.scale);
     expect(c.keyframeHere(ClipProp.scale), isNull);
+    // The marker is for the selected clip, or else for the timeline.
+    c.addMarker();
+    expect(c.timeline.markers, isEmpty);
+    expect(c.selected!.$2.shownMarkers.single.$2, shown);
+    c.position.value = second;
+    c.addMarker();
+    c.position.value = second * 209 ~/ 300;
+    expect(c.snap(second + 5, 'another', 10), second);
+    c.select(null);
     c.addMarker();
     expect(c.timeline.markers.single.at, shown);
-    c.select(null);
     c.split();
     expect(c.mainTrack.clips.first.end, shown);
   });

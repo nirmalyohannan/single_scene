@@ -1340,6 +1340,86 @@ void main() {
     expect(t().markers, hasLength(1));
   });
 
+  test('markers of a clip stay on their moment of the footage', () {
+    final id = add(length: 90);
+    final marker = run('marker_set', {
+      'timelineId': timeline,
+      'clipId': id,
+      'atFrame': 30,
+      'name': 'Jump',
+    }).createdIds.single;
+    List<List<int>> at() => [
+      for (final c in clips())
+        [for (final (_, at) in c.shownMarkers) fps.nearestFrame(at)],
+    ];
+    void edit(String name, Map<String, Object?> args) =>
+        run(name, {'timelineId': timeline, 'clipId': id, ...args});
+
+    expect(editor.project.timelineById(timeline).markers, isEmpty);
+    expect(at(), [
+      [30],
+    ]);
+    edit('clip_trim', {'startFrame': 10, 'ripple': true});
+    expect(at(), [
+      [20],
+    ]);
+    edit('clip_set_speed', {'percent': 50});
+    expect(at(), [
+      [40],
+    ]);
+    // 160 frames long: the frame that was 40 from the start is that far from
+    // the end.
+    edit('clip_reverse', {'reversed': true});
+    expect(at(), [
+      [119],
+    ]);
+    edit('clip_reverse', {'reversed': false});
+    expect(at(), [
+      [40],
+    ]);
+    // Trimmed off, it comes back with its footage.
+    edit('clip_trim', {'endFrame': 30});
+    expect(at(), [<int>[]]);
+    edit('clip_trim', {'endFrame': 160});
+    edit('clip_split', {'atFrame': 40});
+    expect(at(), [
+      <int>[],
+      [40],
+    ]);
+    edit('clip_duplicate', {});
+    run('timeline_clone', {'timelineId': timeline});
+    final json = jsonDecode(jsonEncode(editor.project.toJson())) as Map;
+    expect(
+      Project.fromJson(json.cast<String, Object?>()).toJson(),
+      editor.project.toJson(),
+    );
+
+    final second = clips().last.id;
+    run('marker_set', {
+      'timelineId': timeline,
+      'clipId': second,
+      'markerId': marker,
+      'color': 'green',
+    });
+    expect(clips().last.markers.single.name, 'Jump');
+    expect(clips().last.markers.single.color, MarkerColor.green);
+    expect(clips().first.markers.single.color, MarkerColor.yellow);
+    run('marker_delete', {
+      'timelineId': timeline,
+      'clipId': second,
+      'markerId': marker,
+    });
+    expect(clips().last.markers, isEmpty);
+    expect(
+      () => edit('marker_set', {'atFrame': 500}),
+      throwsA(isA<EditException>()),
+    );
+    expect(
+      () => edit('marker_delete', {'markerId': 'none'}),
+      throwsA(isA<EditException>()),
+    );
+  });
+
   test('people can be cut out of a picture, also of a still of it', () {
     final id = add(length: 100);
     run('clip_only_people', {'timelineId': timeline, 'clipId': id, 'on': true});

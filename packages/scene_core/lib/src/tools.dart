@@ -654,6 +654,16 @@ class ToolHost {
                   if (c.beats(project.mediaById(c.mediaId)) case final beats
                       when beats.isNotEmpty)
                     'beatFrames': [for (final b in beats) frames(b)],
+                  if (c.shownMarkers case final markers when markers.isNotEmpty)
+                    'markers': [
+                      for (final (m, at) in markers)
+                        {
+                          'id': m.id,
+                          'atFrame': frames(at),
+                          'name': m.name,
+                          'color': m.color.name,
+                        },
+                    ],
                   if (!c.crop.isNone) 'crop': c.crop.toJson(),
                   if (c.flipX) 'flipX': true,
                   if (c.flipY) 'flipY': true,
