@@ -75,6 +75,7 @@ class DrawPanel extends StatelessWidget {
             value: c.drawWidth,
             min: 0.002,
             max: 0.05,
+            normal: EditorController.usualDrawWidth,
             format: (v) => '${(v * 1000).round()}',
             onChanged: (v) => c.setDrawing(width: v),
           ),

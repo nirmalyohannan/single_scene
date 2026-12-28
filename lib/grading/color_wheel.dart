@@ -4,6 +4,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:scene_core/scene_core.dart';
 
+import '../widgets/setting_slider.dart';
+
 const _angles = [0.0, 2 * pi / 3, 4 * pi / 3];
 
 /// Splits a wheel's values into a place on the disc and an overall level.
@@ -85,11 +87,12 @@ class ColorWheel extends StatelessWidget {
         SizedBox(
           height: 36,
           width: 150,
-          child: Slider(
+          child: ResetSlider(
             label: '$label level',
-            value: level.clamp(-1, 1),
+            value: level,
             min: -1,
-            onChangeStart: (_) => onStart(),
+            normal: 0,
+            onStart: onStart,
             onChanged: (v) => onChanged(pointToWheel(point, v)),
           ),
         ),

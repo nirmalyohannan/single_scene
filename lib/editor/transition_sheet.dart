@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:scene_core/scene_core.dart';
 
 import 'editor_controller.dart';
+import '../widgets/setting_slider.dart';
 
 /// Chooses how [clip] takes over from the clip before it.
 class TransitionSheet extends StatefulWidget {
@@ -69,15 +70,16 @@ class _TransitionSheetState extends State<TransitionSheet> {
           Row(
             children: [
               Expanded(
-                child: Slider(
+                child: ResetSlider(
                   label: 'Length',
-                  value: _seconds.clamp(0.1, 3),
+                  value: _seconds,
                   min: 0.1,
                   max: 3,
+                  normal: 0.5,
                   onChanged: _kind == null
                       ? null
                       : (v) => setState(() => _seconds = v),
-                  onChangeEnd: (_) => _apply(),
+                  onEnd: _apply,
                 ),
               ),
               Text('${_seconds.toStringAsFixed(1)} s'),

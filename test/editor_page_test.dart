@@ -543,6 +543,66 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('panels have icons, and a double tap resets a slider', (t) async {
+    await open(t);
+    final c = t.widget<TimelineView>(find.byType(TimelineView)).controller;
+    c.select(c.mainTrack.clips.first.id);
+    await t.pumpAndSettle();
+    Future<void> doubleTap(String label) async {
+      final slider = find.byWidgetPredicate(
+        (w) => w is Slider && w.label == label,
+      );
+      await t.tap(slider);
+      await t.pump(const Duration(milliseconds: 80));
+      await t.tap(slider);
+      await t.pumpAndSettle();
+    }
+
+    /// The chips of the panel's parts, which all have an icon.
+    void hasIcons(String first) {
+      final chips = t.widgetList<ChoiceChip>(
+        find.descendant(
+          of: find.ancestor(
+            of: find.widgetWithText(ChoiceChip, first),
+            matching: find.byType(ListView),
+          ),
+          matching: find.byType(ChoiceChip),
+        ),
+      );
+      expect(chips.length, greaterThan(2));
+      expect(chips.every((chip) => chip.avatar is Icon), isTrue);
+    }
+
+    await t.tap(find.text('Adjust'));
+    await t.pumpAndSettle();
+    hasIcons('Picture');
+    c.setProps({ClipProp.rotation: 40});
+    await t.pumpAndSettle();
+    await doubleTap('Turn');
+    expect(c.selected!.$2.props, isEmpty);
+
+    await t.tap(find.text('Colour').last);
+    await t.pumpAndSettle();
+    hasIcons('Filters');
+    final light = find.widgetWithText(ChoiceChip, 'Light');
+    await t.dragUntilVisible(
+      light,
+      find.widgetWithText(ChoiceChip, 'LUT'),
+      const Offset(-60, 0),
+    );
+    await t.ensureVisible(light);
+    await t.pumpAndSettle();
+    await t.tap(light);
+    await t.pumpAndSettle();
+    c.editGrade('grade_set', {'exposure': 1.0});
+    await t.pumpAndSettle();
+    await doubleTap('Exposure');
+    expect(c.selected!.$2.grade.isNone, isTrue);
+    c.undo();
+    expect(c.selected!.$2.grade.props, {GradeProp.exposure: 1});
+    await t.pumpAndSettle();
+  });
+
   testWidgets('adjustments are pasted in the parts that are chosen', (t) async {
     await open(t);
     await t.tap(find.text('Split'));

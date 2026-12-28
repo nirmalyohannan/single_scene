@@ -120,12 +120,49 @@ abstract final class SceneIcons {
   /// images
   static const gallery = IconData(0xe836, fontFamily: _lines);
 
-  /// ear
+  /// intersect-three
+  static const filters = IconData(0xecc4, fontFamily: _lines);
+
+  /// cube
+  static const lut = IconData(0xe1da, fontFamily: _lines);
+
+  /// film-strip
+  static const log = IconData(0xe792, fontFamily: _lines);
+
+  /// drop
+  static const tint = IconData(0xe210, fontFamily: _lines);
+
+  /// rainbow
+  static const hues = IconData(0xe598, fontFamily: _lines);
+
+  /// circles-three
+  static const wheels = IconData(0xe192, fontFamily: _lines);
+
+  /// eyedropper
+  static const pickColour = IconData(0xe568, fontFamily: _lines);
+
+  /// frame-corners
+  static const picture = IconData(0xe626, fontFamily: _lines);
+
+  /// speaker-high
+  static const sound = IconData(0xe44a, fontFamily: _lines);
+
+  /// crop
+  static const crop = IconData(0xe1d4, fontFamily: _lines);
+
+  /// shooting-star
+  static const effects = IconData(0xecfa, fontFamily: _lines);
+
+  /// selection-background
+  static const greenScreen = IconData(0xeaf8, fontFamily: _lines);
+
   static const warning = IconData(0xe4e0, fontFamily: _filled);
   static const error = IconData(0xe4e2, fontFamily: _filled);
   static const viewGrid = IconData(0xe464, fontFamily: _lines);
   static const viewList = IconData(0xe2f0, fontFamily: _lines);
   static const viewLarge = IconData(0xe45e, fontFamily: _lines);
+
+  /// ear
   static const hearing = IconData(0xe70c, fontFamily: _lines);
 
   /// eye-slash

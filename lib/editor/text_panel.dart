@@ -70,11 +70,13 @@ class _TextPanelState extends State<TextPanel> {
         double value,
         double min,
         double max,
+        double normal,
       ) => SettingSlider(
         label: label,
         value: value,
         min: min,
         max: max,
+        normal: normal,
         format: (v) => '${(v * 100).round()}',
         onStart: () => _group = randomId(),
         onChanged: (v) => set(key, v, group: _group),
@@ -105,7 +107,7 @@ class _TextPanelState extends State<TextPanel> {
               builder: (_) => FontSheet(controller: _c),
             ),
           ),
-          slider('Size', 'size', text.size, TextContent.minSize, 0.25),
+          slider('Size', 'size', text.size, TextContent.minSize, 0.25, 0.06),
           ChoiceRow([
             FilterChip(
               label: const Text('Bold'),
@@ -142,7 +144,7 @@ class _TextPanelState extends State<TextPanel> {
             (v) => set('background', v),
             none: () => set('background', 'none'),
           ),
-          slider('Outline', 'outline', text.outline, 0, 1),
+          slider('Outline', 'outline', text.outline, 0, 1, 0),
           if (text.outline > 0)
             _swatches(
               'Outline colour',
@@ -182,6 +184,7 @@ class _TextPanelState extends State<TextPanel> {
               value: text.motionLength.clamp(0.1, 3),
               min: TextContent.minMotionLength,
               max: 3,
+              normal: TextContent.defaultMotionLength,
               format: (v) => '${v.toStringAsFixed(1)} s',
               onStart: () => _group = randomId(),
               onChanged: (v) => set('motionLength', v, group: _group),

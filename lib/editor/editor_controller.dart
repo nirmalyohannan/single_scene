@@ -1054,7 +1054,8 @@ class EditorController extends ChangeNotifier {
   final sketch = ValueNotifier<List<Stroke>?>(null);
   DrawTool drawTool = DrawTool.pen;
   String drawColor = '#FFCC00';
-  double drawWidth = 0.01;
+  static const usualDrawWidth = 0.01;
+  double drawWidth = usualDrawWidth;
   bool drawFilled = false;
 
   void startDrawing() {

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:scene_core/scene_core.dart';
 
 import 'editor_controller.dart';
+import '../widgets/setting_slider.dart';
 
 /// Sets the speed at five places along a clip, evenly spread over its footage.
 class SpeedSheet extends StatefulWidget {
@@ -90,15 +91,16 @@ class _SpeedSheetState extends State<SpeedSheet> {
                       child: RotatedBox(
                         quarterTurns: 3,
                         // Doubling the speed is always the same distance.
-                        child: Slider(
+                        child: ResetSlider(
                           label: 'Speed at ${i * 25}%',
-                          value: (log(speed) / ln10).clamp(-1, 1),
+                          value: log(speed) / ln10,
                           min: -1,
                           max: 1,
+                          normal: 0,
                           onChanged: (v) => setState(
                             () => _speeds[i] = pow(10, v).toDouble(),
                           ),
-                          onChangeEnd: (_) => _apply(),
+                          onEnd: _apply,
                         ),
                       ),
                     ),

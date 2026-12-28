@@ -112,7 +112,7 @@ class _SteadyPanelState extends State<SteadyPanel> {
             format: (v) => '${(v * 100).round()}%',
             onStart: () => _group = randomId(),
             onChanged: (v) => set({'strength': v}),
-            onReset: () => set({'strength': 0.5}),
+            normal: 0.5,
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,

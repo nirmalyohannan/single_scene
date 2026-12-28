@@ -22,8 +22,14 @@ class _SilenceSheetState extends State<SilenceSheet> {
 
   /// Null until the sound has been measured.
   double? _quiet;
-  double _shortest = 0.5;
-  double _margin = 0.1;
+  static const _usualQuiet = 0.03;
+  static const _usualShortest = 0.5;
+  static const _usualMargin = 0.1;
+  double _shortest = _usualShortest;
+  double _margin = _usualMargin;
+
+  static double _inDb(double level) =>
+      (20 * log(level) / ln10).clamp(-48, -6).toDouble();
 
   EditorController get _c => widget.controller;
   FrameRate get _rate => _c.timeline.frameRate;
@@ -37,7 +43,7 @@ class _SilenceSheetState extends State<SilenceSheet> {
     final peaks = _c.waveform(media);
     if (peaks == null) return;
     _levels = frameLevels(peaks, widget.clip, media, _rate);
-    _quiet = quietLevel(_levels!) ?? 0.03;
+    _quiet = quietLevel(_levels!) ?? _usualQuiet;
   }
 
   void _cut(List<(int, int)> silences) {
@@ -94,6 +100,7 @@ class _SilenceSheetState extends State<SilenceSheet> {
                   value: 20 * log(_quiet!) / ln10,
                   min: -48,
                   max: -6,
+                  normal: _inDb(quietLevel(levels) ?? _usualQuiet),
                   format: (v) => '${v.round()} dB',
                   onChanged: (v) =>
                       setState(() => _quiet = pow(10, v / 20).toDouble()),
@@ -103,6 +110,7 @@ class _SilenceSheetState extends State<SilenceSheet> {
                   value: _shortest,
                   min: 0.2,
                   max: 3,
+                  normal: _usualShortest,
                   format: (v) => '${v.toStringAsFixed(1)} s',
                   onChanged: (v) => setState(() => _shortest = v),
                 ),
@@ -111,6 +119,7 @@ class _SilenceSheetState extends State<SilenceSheet> {
                   value: _margin,
                   min: 0,
                   max: 0.5,
+                  normal: _usualMargin,
                   format: (v) => '${v.toStringAsFixed(2)} s',
                   onChanged: (v) => setState(() => _margin = v),
                 ),

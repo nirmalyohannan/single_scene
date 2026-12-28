@@ -50,6 +50,7 @@ Edits has only "Add version" in the project menu (S).
 - [x] P1 Create empty, clone, rename, reorder, delete with undo
 - [x] P1 Timeline tabs; each keeps its own playhead, zoom, aspect ratio and frame rate
 - [x] P2 Copy and paste clips between timelines
+- [x] Icons on the parts of the panels; double tap resets a slider
 - [x] Paste only the adjustments of a copied clip onto one or several clips, choosing which kinds; also a command for the AI
 - [x] P2 Reframe a clone to another aspect ratio: change the shape, then fit or fill all pictures in one step
 - [x] P7 Nested timelines (compound clips), with cycle detection. They cannot play backwards, and empty parts are black, not see-through

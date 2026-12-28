@@ -5,6 +5,7 @@ import 'package:scene_core/scene_core.dart';
 
 import '../widgets/choice_row.dart';
 import '../widgets/scene_icons.dart';
+import '../widgets/panel_tabs.dart';
 import '../widgets/setting_slider.dart';
 import 'editor_controller.dart';
 import 'improver.dart';
@@ -48,6 +49,18 @@ class _ClipPanelState extends State<ClipPanel> {
 
   static const _maskTab = ClipPanel.maskTab;
   static const _keyTab = 'Green screen';
+
+  static const _icons = {
+    'Drawing': SceneIcons.draw,
+    'Picture': SceneIcons.picture,
+    'Speed': SceneIcons.speed,
+    'Sound': SceneIcons.sound,
+    'Crop': SceneIcons.crop,
+    'Effects': SceneIcons.effects,
+    _maskTab: SceneIcons.mask,
+    ClipPanel.blurTab: SceneIcons.focus,
+    _keyTab: SceneIcons.greenScreen,
+  };
 
   void _show(String tab) {
     setState(() => _tab = tab);
@@ -173,6 +186,7 @@ class _ClipPanelState extends State<ClipPanel> {
                 'percent': (v * 100).round(),
                 'ripple': _c.ripples(track),
               }, _group),
+              normal: 1,
             ),
             // Shows another part of the media without moving the clip.
             if (media.duration > clip.sourceDuration)
@@ -303,7 +317,7 @@ class _ClipPanelState extends State<ClipPanel> {
                           ? null
                           : (on) => on && p == ClipProp.sndClean
                                 ? _c.cleanSound()
-                                : _set(clip, {p.name: on ? 0.6 : 0}),
+                                : _set(clip, {p.name: on ? _soundAmount : 0}),
                     ),
               ],
             ),
@@ -333,24 +347,10 @@ class _ClipPanelState extends State<ClipPanel> {
       final tab = tabs.containsKey(_tab) ? _tab : tabs.keys.first;
       return Column(
         children: [
-          SizedBox(
-            height: 40,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              children: [
-                for (final name in tabs.keys)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      showCheckmark: false,
-                      label: Text(name),
-                      selected: tab == name,
-                      onSelected: (_) => _show(name),
-                    ),
-                  ),
-              ],
-            ),
+          PanelTabs(
+            tabs: {for (final name in tabs.keys) name: (_icons[name]!, name)},
+            chosen: tab,
+            onChosen: _show,
           ),
           Expanded(
             child: ListView(
@@ -383,6 +383,9 @@ class _ClipPanelState extends State<ClipPanel> {
     ];
   }
 
+  /// How strong a sound effect is at first.
+  static const _soundAmount = 0.6;
+
   static const _soundEffects = [
     ClipProp.sndClean,
     ClipProp.sndDuck,
@@ -397,7 +400,14 @@ class _ClipPanelState extends State<ClipPanel> {
     for (final p in effects)
       // At 0 the effect would be gone, and its slider too.
       if (clip.props.containsKey(p))
-        _prop(clip, p, effectName(p), _percent, min: 0.01),
+        _prop(
+          clip,
+          p,
+          effectName(p),
+          _percent,
+          min: 0.01,
+          normal: p.isSound ? _soundAmount : 0.5,
+        ),
   ];
 
   List<Widget> _drawing(Clip clip, Drawing drawing) {
@@ -423,6 +433,7 @@ class _ClipPanelState extends State<ClipPanel> {
           'clipId': clip.id,
           'width': v,
         }, group: _group),
+        normal: EditorController.usualDrawWidth,
       ),
       _prop(clip, ClipProp.drawn, 'Drawn', _percent),
       Align(
@@ -457,14 +468,17 @@ class _ClipPanelState extends State<ClipPanel> {
     final key = clip.key;
     void set(Map<String, Object?> values, {String? group}) =>
         _c.edit('key_set', {'clipId': clip.id, ...values}, group: group);
-    Widget slider(String label, String name, double value) => _slider(
-      label,
-      value,
-      0,
-      1,
-      _percent,
-      (v) => set({name: v}, group: _group),
-    );
+    const usual = ChromaKey('#000000');
+    Widget slider(String label, String name, double value, double normal) =>
+        _slider(
+          label,
+          value,
+          0,
+          1,
+          _percent,
+          (v) => set({name: v}, group: _group),
+          normal: normal,
+        );
     return [
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
@@ -482,9 +496,9 @@ class _ClipPanelState extends State<ClipPanel> {
         onChanged: (on) => set(on ? {} : {'color': 'none'}),
       ),
       if (key != null) ...[
-        slider('Strength', 'strength', key.strength),
-        slider('Soft edge', 'edge', key.edge),
-        slider('Clean up', 'spill', key.spill),
+        slider('Strength', 'strength', key.strength, usual.strength),
+        slider('Soft edge', 'edge', key.edge, usual.edge),
+        slider('Clean up', 'spill', key.spill, usual.spill),
       ],
     ];
   }
@@ -499,6 +513,7 @@ class _ClipPanelState extends State<ClipPanel> {
     0.9,
     _percent,
     (v) => _set(clip, {key: v}, group: _group),
+    normal: 0,
   );
 
   Widget _fade(Clip clip, String label, int ticks, String key, double max) =>
@@ -511,6 +526,7 @@ class _ClipPanelState extends State<ClipPanel> {
         (v) => _set(clip, {
           key: _c.timeline.frameRate.nearestFrame((v * ticksPerSecond).round()),
         }, group: _group),
+        normal: 0,
       );
 
   Widget _prop(
@@ -520,6 +536,7 @@ class _ClipPanelState extends State<ClipPanel> {
     String Function(double) format, {
     double? min,
     double? max,
+    double? normal,
   }) => PropSlider(
     controller: _c,
     prop: prop,
@@ -527,6 +544,7 @@ class _ClipPanelState extends State<ClipPanel> {
     format: format,
     min: min,
     max: max,
+    normal: normal,
   );
 
   Widget _slider(
@@ -536,8 +554,7 @@ class _ClipPanelState extends State<ClipPanel> {
     double max,
     String Function(double) format,
     void Function(double) onChanged, {
-    VoidCallback? onReset,
-    Widget? trailing,
+    double? normal,
   }) => SettingSlider(
     label: label,
     value: value,
@@ -546,7 +563,6 @@ class _ClipPanelState extends State<ClipPanel> {
     format: format,
     onStart: () => _group = randomId(),
     onChanged: onChanged,
-    onReset: onReset,
-    trailing: trailing,
+    normal: normal,
   );
 }

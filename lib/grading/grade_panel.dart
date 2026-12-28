@@ -7,6 +7,7 @@ import '../editor/editor_controller.dart';
 import '../editor/scopes_sheet.dart';
 import '../widgets/name_dialog.dart';
 import '../widgets/scene_icons.dart';
+import '../widgets/panel_tabs.dart';
 import '../widgets/setting_slider.dart';
 import 'color_wheel.dart';
 import 'curve_editor.dart';
@@ -24,6 +25,17 @@ class GradePanel extends StatefulWidget {
 }
 
 class _GradePanelState extends State<GradePanel> {
+  static const _tabs = {
+    _Tab.looks: (SceneIcons.filters, 'Filters'),
+    _Tab.luts: (SceneIcons.lut, 'LUT'),
+    _Tab.log: (SceneIcons.log, 'Log'),
+    _Tab.light: (SceneIcons.brighten, 'Light'),
+    _Tab.color: (SceneIcons.tint, 'Colour'),
+    _Tab.hues: (SceneIcons.hues, 'Hues'),
+    _Tab.wheels: (SceneIcons.wheels, 'Wheels'),
+    _Tab.curves: (SceneIcons.curve, 'Curves'),
+    _Tab.range: (SceneIcons.pickColour, 'Only some colours'),
+  };
   static const _light = {
     GradeProp.exposure: 'Exposure',
     GradeProp.brightness: 'Brightness',
@@ -103,36 +115,14 @@ class _GradePanelState extends State<GradePanel> {
       return Column(
         children: [
           _actions(grade),
-          SizedBox(
-            height: 40,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              children: [
-                for (final tab in _Tab.values)
-                  // A file is log as a whole.
-                  if (tab != _Tab.log || _c.area == null)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: ChoiceChip(
-                        showCheckmark: false,
-                        label: Text(switch (tab) {
-                          _Tab.looks => 'Filters',
-                          _Tab.luts => 'LUT',
-                          _Tab.log => 'Log',
-                          _Tab.light => 'Light',
-                          _Tab.color => 'Colour',
-                          _Tab.hues => 'Hues',
-                          _Tab.wheels => 'Wheels',
-                          _Tab.curves => 'Curves',
-                          _Tab.range => 'Only some colours',
-                        }),
-                        selected: _tab == tab,
-                        onSelected: (_) => _open(tab),
-                      ),
-                    ),
-              ],
-            ),
+          PanelTabs(
+            tabs: {
+              for (final MapEntry(key: tab, :value) in _tabs.entries)
+                // A file is log as a whole.
+                if (tab != _Tab.log || _c.area == null) tab: value,
+            },
+            chosen: _tab,
+            onChosen: _open,
           ),
           Expanded(
             child: switch (_tab) {
@@ -251,7 +241,7 @@ class _GradePanelState extends State<GradePanel> {
           max: 1,
           format: _percent,
           onStart: _start,
-          onReset: () => _c.editGrade('grade_set', {'strength': 1}),
+          normal: 1,
           onChanged: (v) => _c.editGrade('grade_set', {'strength': v}, _group),
         ),
     ],
@@ -297,7 +287,7 @@ class _GradePanelState extends State<GradePanel> {
             max: 1,
             format: _percent,
             onStart: _start,
-            onReset: () => set(use.lutId, strength: 1),
+            normal: 1,
             onChanged: (v) => set(use.lutId, strength: v, group: _group),
           ),
           SwitchListTile(
@@ -362,7 +352,7 @@ class _GradePanelState extends State<GradePanel> {
               ? (v) => v.toStringAsFixed(1)
               : _percent,
           onStart: _start,
-          onReset: () => _c.editGrade('grade_set', {p.name: 0}),
+          normal: 0,
           onChanged: (v) => _c.editGrade('grade_set', {p.name: v}, _group),
         ),
     ],
@@ -405,8 +395,7 @@ class _GradePanelState extends State<GradePanel> {
             max: 1,
             format: _percent,
             onStart: _start,
-            onReset: () =>
-                _c.editGrade('grade_set_hsl', {'band': _band.name, key: 0}),
+            normal: 0,
             onChanged: (v) => _c.editGrade('grade_set_hsl', {
               'band': _band.name,
               key: v,
@@ -466,7 +455,7 @@ class _GradePanelState extends State<GradePanel> {
           ],
         ),
         for (final (label, key, value, low, high, normal) in [
-          if (!every) ('Hue', 'hue', range.hue, 0.0, 360.0, range.hue),
+          if (!every) ('Hue', 'hue', range.hue, 0.0, 360.0, null),
           ('Hue width', 'hueWidth', range.hueWidth, 1.0, 180.0, 180.0),
           ('Saturation', 'saturationFrom', range.saturationFrom, 0.0, 1.0, 0.0),
           (
@@ -494,7 +483,7 @@ class _GradePanelState extends State<GradePanel> {
             max: high,
             format: high > 1 ? (v) => '${v.round()}°' : _percent,
             onStart: _start,
-            onReset: () => set({key: normal}),
+            normal: normal,
             onChanged: (v) => set({key: v}, _group),
           ),
       ],

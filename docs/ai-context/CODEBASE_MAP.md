@@ -16,6 +16,7 @@
 | What is going on, also in the background | `lib/engine/work.dart`, `lib/editor/work_on.dart`, `lib/editor/editor_page.dart` | `Work`, `workOn()`, `_EditorPageState._leave()` |
 | Messages at the top of the screen | `lib/widgets/notice.dart` | `showNotice()`, `NoticeKind`; `EditorController.report()`, `sayIn()` |
 | Pasting adjustments | `packages/scene_core/lib/src/look_part.dart`, `packages/scene_core/lib/src/commands.dart`, `lib/editor/paste_look_sheet.dart` | `LookPart`, `clip_paste_look`, `EditorController.pasteLook()` |
+| Sliders and the tabs of panels | `lib/widgets/setting_slider.dart`, `lib/widgets/panel_tabs.dart` | `SettingSlider`, `ResetSlider`, `PanelTabs` |
 | Project files on disk | `lib/data/project_store.dart` | `ProjectStore` |
 | Editor state, import, autosave | `lib/editor/editor_controller.dart` | `EditorController` |
 | Editor screen | `lib/editor/editor_page.dart` | `EditorPage` |

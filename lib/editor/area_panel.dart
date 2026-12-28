@@ -7,6 +7,7 @@ import '../grading/grade_panel.dart';
 import '../widgets/scene_icons.dart';
 import 'editor_controller.dart';
 import 'mask_controls.dart';
+import '../widgets/panel_tabs.dart';
 
 enum _Tab { area, colour, effects }
 
@@ -105,30 +106,20 @@ class _AreaPanelState extends State<AreaPanel> {
       return Column(
         children: [
           if (clip.areas.isNotEmpty)
-            SizedBox(
-              height: 40,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                children: [
-                  _menu(clip, area),
-                  if (area != null)
-                    for (final tab in _Tab.values)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 6),
-                        child: ChoiceChip(
-                          showCheckmark: false,
-                          label: Text(switch (tab) {
-                            _Tab.area => 'Area',
-                            _Tab.colour => 'Colour',
-                            _Tab.effects => 'Effects',
-                          }),
-                          selected: _tab == tab,
-                          onSelected: (_) => _show(tab),
-                        ),
-                      ),
-                ],
+            PanelTabs(
+              first: Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: _menu(clip, area),
               ),
+              tabs: area == null
+                  ? const <_Tab, (IconData, String)>{}
+                  : const {
+                      _Tab.area: (SceneIcons.selection, 'Area'),
+                      _Tab.colour: (SceneIcons.colour, 'Colour'),
+                      _Tab.effects: (SceneIcons.effects, 'Effects'),
+                    },
+              chosen: _tab,
+              onChosen: _show,
             ),
           Expanded(
             child: area != null && _tab == _Tab.colour
@@ -248,6 +239,7 @@ class _AreaPanelState extends State<AreaPanel> {
             prop: p,
             label: effectName(p),
             min: 0.01,
+            normal: 0.5,
           ),
     ];
   }

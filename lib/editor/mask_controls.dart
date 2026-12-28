@@ -19,6 +19,7 @@ class PropSlider extends StatefulWidget {
     this.format = percent,
     this.min,
     this.max,
+    this.normal,
   });
   final EditorController controller;
   final ClipProp prop;
@@ -26,6 +27,9 @@ class PropSlider extends StatefulWidget {
   final String Function(double) format;
   final double? min;
   final double? max;
+
+  /// Where a double tap goes, if not to the property's initial value.
+  final double? normal;
 
   static String percent(double v) => '${(v * 100).round()}%';
 
@@ -51,7 +55,7 @@ class _PropSliderState extends State<PropSlider> {
       format: widget.format,
       onStart: () => _group = randomId(),
       onChanged: (v) => c.setProps({prop: v}, group: _group),
-      onReset: () => c.fixProp(prop, prop.initial),
+      normal: widget.normal ?? prop.initial,
       trailing: IconButton(
         tooltip: here == null
             ? 'Add $label keyframe'
