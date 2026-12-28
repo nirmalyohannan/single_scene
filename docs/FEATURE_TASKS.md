@@ -16,6 +16,11 @@ Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator o
 - [x] P1 Project settings: aspect ratio 9:16, 3:4, 1:1, 16:9 (S); 4:5, custom (+)
 - [x] P1 Frame rate 24, 30, 60 (S); 23.976, 25, 29.97, 50, 59.94 (+)
 - [x] P7 Camera button (S). Opens the phone's whole camera app, then offers the newest recordings. No camera screen of our own
+- [x] Pictures of the projects, shown as a grid, a list or large tiles
+- [x] Tiles show what is going on in a project: AI, export or a smart tool with its progress, and how it ended
+- [x] Exports and smart tools go on in the background while another project is open
+- [x] Settings for the whole app: storage, backups, Auto Edit, smart tools, preview copies, licences
+- [x] Storage: what the app and each project take, deleting projects, preview copies and temporary files
 
 ## 2. Timeline editing
 
@@ -182,5 +187,7 @@ Where there is a quick way too, the user chooses between both. Tools that a phon
 - [x] The AI can use all of these. Tested without a real AI
 
 ## Left out on purpose
+
+On-device AI such as Gemini Nano (owner, 2026-12-28).
 
 Instagram posting, Insights, Inspiration, Ideas, Links, Instagram's music catalogue, template settings. **Restyle** (cloud generative AI) is also out unless you want a paid model behind it.

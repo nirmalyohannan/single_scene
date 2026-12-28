@@ -15,6 +15,7 @@ import 'package:single_scene/ai/edit_instructions.dart';
 import 'package:single_scene/data/project_store.dart';
 import 'package:single_scene/editor/editor_controller.dart';
 import 'package:single_scene/engine/media_engine.dart';
+import 'package:single_scene/projects/project_tile.dart';
 import 'package:single_scene/projects/projects_page.dart';
 import 'package:single_scene/theme.dart';
 import 'package:single_scene/widgets/working_border.dart';
@@ -304,7 +305,7 @@ void main() {
     expect(t.binding.hasScheduledFrame, isTrue, reason: 'it moves');
     expect(
       find.descendant(
-        of: find.widgetWithText(ListTile, 'Film b'),
+        of: find.widgetWithText(ProjectTile, 'Film b'),
         matching: find.byType(WorkingBadge),
       ),
       findsOneWidget,

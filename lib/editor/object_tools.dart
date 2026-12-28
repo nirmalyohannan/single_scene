@@ -6,10 +6,10 @@ import 'package:scene_core/scene_core.dart';
 import '../engine/media_engine.dart';
 import '../smart/model_dialogs.dart';
 import '../smart/smart_models.dart';
-import '../widgets/progress_dialog.dart';
 import '../widgets/scene_icons.dart';
 import 'editor_controller.dart';
 import 'improver.dart';
+import 'work_on.dart';
 
 /// Lets the next touch of the preview select an object.
 Future<void> pickObject(BuildContext context, EditorController c) async {
@@ -34,12 +34,10 @@ Future<void> pickBody(
   if (!await needModel(context, c.models, SmartModel.body)) return;
   if (!context.mounted) return;
   final group = randomId();
-  final ids = await withProgress(
-    context,
-    c.engine,
+  final ids = await workOn(
+    c,
     'Looking for hair, skin and clothes',
     () => c.objects.findBody(c.project, track, clip, group: group),
-    say: c.report,
   );
   if (ids != null) _use(c, ids[part]!, group: group);
 }
@@ -142,12 +140,10 @@ class _ObjectToolsState extends State<ObjectTools> {
 
   Future<void> _follow() async {
     final group = randomId();
-    final id = await withProgress(
-      context,
-      _c.engine,
+    final id = await workOn(
+      _c,
       'Following the object',
       () => _c.objects.follow(group: group),
-      say: _c.report,
     );
     if (id == null) return;
     final object = _c.project.findings.firstWhere((f) => f.id == id);

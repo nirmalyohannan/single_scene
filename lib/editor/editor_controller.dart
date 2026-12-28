@@ -2409,7 +2409,8 @@ class EditorController extends ChangeNotifier {
     for (final s in _subscriptions) {
       unawaited(s.cancel());
     }
-    unawaited(_engine.closePreview());
+    // Another project may have opened the preview meanwhile.
+    if (_active) unawaited(_engine.closePreview());
     unawaited(flush().then((_) => _saveHistory()));
     unawaited(_messages.close());
     position.dispose();

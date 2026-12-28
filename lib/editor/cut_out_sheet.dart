@@ -3,10 +3,10 @@ import 'package:scene_core/scene_core.dart';
 
 import '../smart/model_dialogs.dart';
 import '../smart/smart_models.dart';
-import '../widgets/progress_dialog.dart';
 import '../widgets/scene_icons.dart';
 import 'editor_controller.dart';
 import 'improver.dart';
+import 'work_on.dart';
 
 /// Removes the background behind people, and explains what to do next.
 class CutOutSheet extends StatelessWidget {
@@ -26,12 +26,10 @@ class CutOutSheet extends StatelessWidget {
     if (!page.mounted) return;
     final timeline = c.timeline.id;
     final group = randomId();
-    final id = await withProgress(
-      page,
-      c.engine,
+    final id = await workOn(
+      c,
       'Cutting out people',
       () => c.objects.findEdges(c.project, track, clip, group: group),
-      say: c.report,
     );
     if (id == null) return;
     c.run([

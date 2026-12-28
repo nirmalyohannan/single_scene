@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../data/project_store.dart';
+import '../engine/media_engine.dart';
 import '../widgets/scene_icons.dart';
 import 'smart_models.dart';
 
@@ -128,4 +130,22 @@ class ModelList extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Opens [ModelList] outside of a project.
+Future<void> showModels(
+  BuildContext context,
+  ProjectStore store,
+  MediaEngine engine,
+) async {
+  final models = SmartModels(store.modelsFolder, engine);
+  await models.check();
+  if (context.mounted) {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => ModelList(models: models),
+    );
+  }
+  models.dispose();
 }

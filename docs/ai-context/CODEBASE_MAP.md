@@ -10,7 +10,10 @@
 | Moving border while the AI works | `lib/widgets/working_border.dart` | `WorkingBorder`, `WorkingBadge` |
 | Logo and launcher icons | `tool/brand/generate_test.dart`, `lib/widgets/wordmark.dart` | `Wordmark` |
 | Editor layout, large picture | `lib/editor/editor_layout.dart` | `EditorLayout` |
-| Project list | `lib/projects/projects_page.dart` | `ProjectsPage` |
+| Project list and its tiles | `lib/projects/projects_page.dart`, `lib/projects/project_tile.dart` | `ProjectsPage`, `ProjectTile` |
+| Pictures of the projects | `lib/data/covers.dart` | `Covers` |
+| Settings and storage | `lib/settings/`, `lib/data/space.dart` | `SettingsPage`, `StoragePage`, `Space` |
+| What is going on, also in the background | `lib/engine/work.dart`, `lib/editor/work_on.dart`, `lib/editor/editor_page.dart` | `Work`, `workOn()`, `_EditorPageState._leave()` |
 | Project files on disk | `lib/data/project_store.dart` | `ProjectStore` |
 | Editor state, import, autosave | `lib/editor/editor_controller.dart` | `EditorController` |
 | Editor screen | `lib/editor/editor_page.dart` | `EditorPage` |
@@ -66,7 +69,7 @@
 | What the AI sees and hears | `packages/scene_core/lib/src/tools.dart`, `lib/ai/ai_session.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Stills.kt` | `ToolHost.sheetToView()`, `contactSheetOf()`, `stillsOf()` |
 | Smooth slow motion | `android/app/src/main/kotlin/com/example/single_scene/engine/SmoothMotion.kt`, `android/app/src/main/kotlin/com/example/single_scene/engine/SceneRenderer.kt` | `SmoothMotion`, `Clip.smooth` |
 | Preview proxies | `lib/editor/proxies.dart`, `android/app/src/main/kotlin/com/example/single_scene/engine/Proxy.kt` | `Proxies`, `showsProxy()`, `Proxy.make()` |
-| Backup and restore | `lib/data/backup.dart`, `android/app/src/main/kotlin/com/example/single_scene/Backup.kt`, `lib/projects/projects_page.dart` | `BackupStore`, `Backup` |
+| Backup and restore | `lib/data/backup.dart`, `android/app/src/main/kotlin/com/example/single_scene/Backup.kt`, `lib/projects/back_up.dart` | `BackupStore`, `Backup` |
 | Bundled fonts | `packages/scene_core/lib/src/fonts.dart`, `lib/editor/font_sheet.dart`, `assets/fonts/LICENSE.txt` | `FontSheet` |
 | Claude with an API key | `lib/ai/claude_api.dart`, `lib/ai/api_key_page.dart` | `ClaudeApi`, `ApiKeyPage` |
 | Keeping the key | `lib/ai/secrets.dart`, `android/app/src/main/kotlin/com/example/single_scene/SecretChannel.kt` | `Secrets` |

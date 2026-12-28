@@ -3,9 +3,9 @@ import 'package:scene_core/scene_core.dart';
 
 import '../smart/model_dialogs.dart';
 import '../smart/smart_models.dart';
-import '../widgets/progress_dialog.dart';
 import 'editor_controller.dart';
 import 'mask_controls.dart';
+import 'work_on.dart';
 
 /// The edits that blur what is far away, once it is known how near things are.
 List<CommandCall> blurBehind(
@@ -38,12 +38,10 @@ class DepthTools extends StatelessWidget {
     if (track == null || clip == null || !context.mounted) return;
     final group = randomId();
     final timelineId = c.timeline.id;
-    final id = await withProgress(
-      context,
-      c.engine,
+    final id = await workOn(
+      c,
       'Finding what is near',
       () => c.objects.findDepth(c.project, track, clip, group: group),
-      say: c.report,
     );
     if (id != null) c.run(blurBehind(timelineId, clip.id, id), group: group);
   }

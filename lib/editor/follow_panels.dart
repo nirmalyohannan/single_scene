@@ -5,12 +5,12 @@ import 'package:scene_core/scene_core.dart';
 
 import '../smart/model_dialogs.dart';
 import '../smart/smart_models.dart';
-import '../widgets/progress_dialog.dart';
 import '../widgets/setting_slider.dart';
 import 'editor_controller.dart';
 import 'follow.dart';
 import 'object_tools.dart';
 import '../engine/media_engine.dart';
+import 'work_on.dart';
 
 /// Makes the picture of a shaky camera calm.
 class SteadyPanel extends StatefulWidget {
@@ -34,12 +34,10 @@ class _SteadyPanelState extends State<SteadyPanel> {
     if (track == null || clip == null) return;
     final timelineId = _c.timeline.id;
     final group = randomId();
-    final id = await withProgress(
-      context,
-      _c.engine,
+    final id = await workOn(
+      _c,
       'Following the camera',
       () => _c.objects.findCamera(_c.project, track, clip, group: group),
-      say: _c.report,
     );
     if (id == null) return;
     _c.run([
@@ -223,13 +221,7 @@ class _FollowPanelState extends State<FollowPanel> {
     Future<List<CommandCall>> Function() work,
     String done,
   ) async {
-    final edits = await withProgress(
-      context,
-      _c.engine,
-      title,
-      work,
-      say: _c.report,
-    );
+    final edits = await workOn(_c, title, work);
     if (edits != null && _c.run(edits, group: group) != null) _c.report(done);
   }
 

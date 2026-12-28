@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,17 +7,28 @@ import 'package:scene_core/scene_core.dart';
 import '../grading/looks.dart';
 
 class ProjectSummary {
-  const ProjectSummary(this.id, this.name, this.modified);
+  const ProjectSummary(this.id, this.name, this.modified, {this.duration = 0});
   final String id;
   final String name;
   final DateTime modified;
+
+  /// Of its first timeline that has something in it, in ticks.
+  final int duration;
 }
+
+/// How the projects are shown.
+enum ProjectView { grid, list, large }
 
 /// Keeps each project in its own folder, next to its original media.
 class ProjectStore {
   ProjectStore(this.root);
 
   final Directory root;
+
+  final _saved = StreamController<String>.broadcast();
+
+  /// The id of each project that was just saved.
+  Stream<String> get saved => _saved.stream;
 
   Directory folder(String id) => Directory('${root.path}/$id');
   File _file(String id) => File('${folder(id).path}/project.json');
@@ -31,7 +43,17 @@ class ProjectStore {
       try {
         final project = await load(id);
         found.add(
-          ProjectSummary(id, project.name, await _file(id).lastModified()),
+          ProjectSummary(
+            id,
+            project.name,
+            await _file(id).lastModified(),
+            duration:
+                project.timelines
+                    .where((t) => t.duration > 0)
+                    .firstOrNull
+                    ?.duration ??
+                0,
+          ),
         );
       } on Exception {
         continue;
@@ -73,6 +95,7 @@ class ProjectStore {
     final next = File('${_file(project.id).path}.new');
     await next.writeAsString(jsonEncode(project.toJson()), flush: true);
     await next.rename(_file(project.id).path);
+    _saved.add(project.id);
   }
 
   File _history(String id) => File('${folder(id).path}/history.json');
@@ -178,14 +201,30 @@ class ProjectStore {
     await _proxyChoice.writeAsString(jsonEncode(on), flush: true);
   }
 
-  Directory _proxies(String id) => Directory('${folder(id).path}/proxies');
+  File get _view => File('${root.path}/view.json');
+
+  Future<ProjectView> loadView() async {
+    try {
+      return ProjectView.values.byName(await _view.readAsString());
+    } on Object {
+      return ProjectView.grid;
+    }
+  }
+
+  Future<void> saveView(ProjectView view) async {
+    await root.create(recursive: true);
+    await _view.writeAsString(view.name, flush: true);
+  }
+
+  /// The small copies of a project's videos.
+  Directory proxies(String id) => Directory('${folder(id).path}/proxies');
 
   /// Where the small copy of a video belongs. It exists once it is complete.
   File proxyFile(String projectId, String mediaId) =>
-      File('${_proxies(projectId).path}/$mediaId.mp4');
+      File('${proxies(projectId).path}/$mediaId.mp4');
 
   Future<void> deleteProxies(String projectId) async {
-    final copies = _proxies(projectId);
+    final copies = proxies(projectId);
     if (copies.existsSync()) await copies.delete(recursive: true);
   }
 

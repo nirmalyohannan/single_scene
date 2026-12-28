@@ -12,7 +12,9 @@ import '../engine/media_engine.dart';
 /// Small copies of a project's videos, which only the preview shows. Exports
 /// and the AI always use the original files.
 class Proxies extends ChangeNotifier {
-  Proxies(this._store, this._engine, this._projectId, this._report);
+  Proxies(this._store, this._engine, this._projectId, this._report) {
+    _engine.work.addListener(_work);
+  }
 
   /// Lines of a copy, as in Proxy.kt. Videos that are hardly larger need none.
   static const lines = 720;
@@ -96,6 +98,8 @@ class Proxies extends ChangeNotifier {
 
   Future<void> _work() async {
     if (making || !_on || !_open || _disposed) return;
+    // An export of another project needs the same parts of the phone.
+    if (_engine.work.now != null) return;
     final media = _missing.firstOrNull;
     if (media == null) return;
     _making = media;
@@ -151,6 +155,7 @@ class Proxies extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _engine.work.removeListener(_work);
     if (making) unawaited(_engine.cancelProxy());
     unawaited(_progress?.cancel());
     super.dispose();

@@ -1375,10 +1375,13 @@ class AiSession extends ChangeNotifier {
     if (model != null && !c.models.has(model)) {
       throw EditException(
         'The model is not on the phone yet. Ask the user to download '
-        '"${model.title}" (${model.size}): list of projects, menu at the top '
-        'right, Smart tools',
+        '"${model.title}" (${model.size}): list of projects, Settings, '
+        'Smart tools',
       );
     }
+    // The user's own work first. Stopping the AI must not stop that.
+    await c.engine.work.idle();
+    if (turn.reply.done) throw const EditException('It was stopped');
     turn.searching = true;
     try {
       return await work();

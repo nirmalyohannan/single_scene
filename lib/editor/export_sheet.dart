@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../engine/media_engine.dart';
+import '../engine/work.dart';
 import '../widgets/scene_icons.dart';
 
 /// Exports a timeline to the gallery, and others with the same choices.
@@ -14,7 +15,15 @@ class ExportSheet extends StatefulWidget {
     required this.engine,
     required this.project,
     required this.timeline,
+    this.onLeave,
+    this.onDone,
   });
+
+  /// Goes to the other projects during the export.
+  final VoidCallback? onLeave;
+
+  /// Told how it ended.
+  final ValueChanged<String>? onDone;
 
   final MediaEngine engine;
   final Project project;
@@ -96,7 +105,12 @@ class _ExportSheetState extends State<ExportSheet> {
     });
   }
 
+  Work get _work => widget.engine.work;
+
   Future<void> _export() async {
+    if (_work.problem case final problem?) {
+      return setState(() => _message = problem);
+    }
     setState(() {
       _running = true;
       _message = null;
@@ -109,6 +123,7 @@ class _ExportSheetState extends State<ExportSheet> {
     ];
     final several = timelines.length > 1;
     var done = 0;
+    _work.begin(WorkItem(widget.project.id, widget.project.name, 'Exporting'));
     String? message;
     String? saved;
     try {
@@ -149,7 +164,10 @@ class _ExportSheetState extends State<ExportSheet> {
           'Export failed: ${e.message}',
         if (done > 0) '$done of ${timelines.length} were saved',
       ].join('. ');
+    } finally {
+      _work.end();
     }
+    widget.onDone?.call(message);
     if (!mounted) return;
     setState(() {
       _running = false;
@@ -344,12 +362,19 @@ class _ExportSheetState extends State<ExportSheet> {
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Text(current, textAlign: TextAlign.center),
                   ),
-                StreamBuilder(
-                  stream: widget.engine.exportProgress,
-                  builder: (context, snapshot) =>
-                      LinearProgressIndicator(value: snapshot.data ?? 0),
+                ListenableBuilder(
+                  listenable: _work,
+                  builder: (_, _) =>
+                      LinearProgressIndicator(value: _work.now?.part ?? 0),
                 ),
                 const SizedBox(height: 16),
+                if (widget.onLeave case final leave?) ...[
+                  FilledButton(
+                    onPressed: leave,
+                    child: const Text('Run in background'),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 OutlinedButton(
                   onPressed: () => unawaited(widget.engine.cancelExport()),
                   child: const Text('Cancel'),

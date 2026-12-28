@@ -2,20 +2,22 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../ai/ai_session.dart';
 import '../data/backup.dart';
+import '../data/covers.dart';
 import '../data/project_store.dart';
 import '../editor/editor_page.dart';
 import '../engine/media_engine.dart';
+import '../settings/settings_page.dart';
 import '../widgets/name_dialog.dart';
-import '../smart/model_dialogs.dart';
-import '../smart/smart_models.dart';
-import '../widgets/progress_dialog.dart';
 import '../widgets/scene_icons.dart';
 import '../widgets/wordmark.dart';
-import '../widgets/working_border.dart';
+import 'back_up.dart';
+import 'project_actions.dart';
+import 'project_tile.dart';
 
 class ProjectsPage extends StatefulWidget {
   const ProjectsPage({
@@ -34,21 +36,99 @@ class ProjectsPage extends StatefulWidget {
 
 class _ProjectsPageState extends State<ProjectsPage> {
   List<ProjectSummary>? _projects;
-  late final _backups = BackupStore(widget.store);
+  late final _covers = Covers(widget.store, widget.engine);
+  final _pictures = <String, File?>{};
+  var _view = ProjectView.grid;
+  var _drawing = false;
+  late final StreamSubscription<String> _saves;
+  Timer? _soon;
 
   @override
   void initState() {
     super.initState();
     unawaited(_refresh());
-    unawaited(_backups.clear().onError<FileSystemException>((_, _) {}));
+    unawaited(
+      widget.store.loadView().then((view) {
+        if (mounted) setState(() => _view = view);
+      }),
+    );
+    // The last edits are saved after the editor has closed, and the AI may
+    // still be editing.
+    _saves = widget.store.saved.listen((_) {
+      _soon?.cancel();
+      _soon = Timer(const Duration(milliseconds: 400), () {
+        if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
+          unawaited(_refresh());
+        }
+      });
+    });
+    widget.engine.work.addListener(_draw);
+    // Not while a backup is being restored.
+    if (widget.engine.work.now == null) {
+      unawaited(
+        BackupStore(widget.store)
+            .clear()
+            .onError<FileSystemException>((_, _) {}),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.engine.work.removeListener(_draw);
+    _soon?.cancel();
+    unawaited(_saves.cancel());
+    super.dispose();
   }
 
   Future<void> _refresh() async {
     final projects = await widget.store.list();
-    if (mounted) setState(() => _projects = projects);
+    if (!mounted) return;
+    setState(() => _projects = projects);
+    // What there is comes at once, and what changed follows.
+    for (final p in projects) {
+      if (_pictures[p.id] != null) continue;
+      final file = await _covers.existing(p).onError((_, _) => null);
+      if (!mounted) return;
+      if (file != null) setState(() => _pictures[p.id] = file);
+    }
+    await _draw();
   }
 
-  Future<void> _open(Project project) async {
+  /// Brings the pictures up to date, one after the other. Not during an
+  /// export, which needs the same parts of the phone.
+  Future<void> _draw() async {
+    if (_drawing) return;
+    _drawing = true;
+    try {
+      for (final p in _projects ?? const <ProjectSummary>[]) {
+        if (!mounted || widget.engine.work.now != null) return;
+        final file = await _covers.of(p);
+        if (!mounted) return;
+        if (file?.path != _pictures[p.id]?.path) {
+          setState(() => _pictures[p.id] = file);
+        }
+      }
+    } finally {
+      _drawing = false;
+    }
+  }
+
+  Future<void> _open(String id) async {
+    widget.engine.work.results.remove(id);
+    // It is still open behind this page.
+    if (widget.engine.work.parked case final parked?
+        when parked.projectId == id) {
+      return parked.back();
+    }
+    final Project project;
+    try {
+      project = await widget.store.load(id);
+    } on Exception {
+      if (mounted) sayIn(context, 'This project cannot be read');
+      return;
+    }
+    if (!mounted) return;
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
@@ -57,25 +137,25 @@ class _ProjectsPageState extends State<ProjectsPage> {
           store: widget.store,
           engine: widget.engine,
           ai: widget.ai,
+          others: (_) => ProjectsPage(
+            store: widget.store,
+            engine: widget.engine,
+            ai: widget.ai,
+          ),
         ),
       ),
     );
-    await _refresh();
+    if (mounted) await _refresh();
   }
 
   Future<void> _create() async {
     final number = (_projects?.length ?? 0) + 1;
-    await _open(await widget.store.create('Project $number'));
+    final project = await widget.store.create('Project $number');
+    await _open(project.id);
   }
 
-  /// Whether the AI is changing this project, which rules out other changes.
-  bool _busy(ProjectSummary item) {
-    if (widget.ai.busyProjectId != item.id) return false;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('The AI is still working on this project')),
-    );
-    return true;
-  }
+  bool _busy(ProjectSummary item) =>
+      isBusy(context, item, widget.ai, widget.engine);
 
   Future<void> _rename(ProjectSummary item) async {
     if (_busy(item)) return;
@@ -96,199 +176,179 @@ class _ProjectsPageState extends State<ProjectsPage> {
       await widget.store.duplicate(item.id);
     } on FileSystemException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Could not copy: ${e.osError?.message ?? e.message}'),
-        ),
-      );
-    }
-    await _refresh();
-  }
-
-  void _say(String text) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-  }
-
-  Future<T?> _withProgress<T>(String title, Future<T> Function() work) =>
-      withProgress(context, widget.engine, title, work, say: _say);
-
-  Future<void> _showModels() async {
-    final models = SmartModels(widget.store.modelsFolder, widget.engine);
-    await models.check();
-    if (mounted) {
-      await showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        builder: (_) => ModelList(models: models),
-      );
-    }
-    models.dispose();
-  }
-
-  Future<void> _backUp(List<ProjectSummary> items) async {
-    if (items.any(_busy)) return;
-    final saved = await _withProgress(
-      'Backing up',
-      () => widget.engine.writeBackup(
-        _backups.fileName(items, DateTime.now()),
-        info: _backups.info(items),
-        folders: _backups.folders(items),
-        // Saved looks belong to all projects.
-        extra: [if (items.length > 1) widget.store.looksFile.path],
-      ),
-    );
-    if (saved == true) _say('Backup saved');
-  }
-
-  Future<void> _restore() async {
-    final names = await _withProgress('Restoring', () async {
-      await _backups.clear();
-      return await widget.engine.readBackup(_backups.unpacked.path)
-          ? await _backups.takeIn()
-          : const <String>[];
-    });
-    if (names != null && names.isNotEmpty) {
-      _say(
-        names.length == 1
-            ? '${names.single} is back'
-            : '${names.length} projects are back',
-      );
+      sayIn(context, 'Could not copy: ${e.osError?.message ?? e.message}');
     }
     await _refresh();
   }
 
   Future<void> _delete(ProjectSummary item) async {
-    if (_busy(item)) return;
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Delete ${item.name}?'),
-        content: const Text(
-          'This deletes the project and its copies of your media. '
-          'Files in your gallery are not affected.',
+    if (await deleteProject(
+      context,
+      item,
+      store: widget.store,
+      ai: widget.ai,
+      engine: widget.engine,
+    )) {
+      await _refresh();
+    }
+  }
+
+  Future<void> _settings() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsPage(
+          store: widget.store,
+          engine: widget.engine,
+          ai: widget.ai,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
-          ),
-        ],
       ),
     );
-    if (sure != true) return;
-    // One by one, so that the computer forgets them too.
-    for (final chat in await widget.ai.chats.list(item.id)) {
-      await widget.ai.deleteChat(item.id, chat);
-    }
-    await widget.store.delete(item.id);
-    await _refresh();
+    if (mounted) await _refresh();
+  }
+
+  void _show(ProjectView view) {
+    setState(() => _view = view);
+    unawaited(
+      widget.store.saveView(view).onError<FileSystemException>((_, _) {}),
+    );
   }
 
   Widget _tile(ProjectSummary item) => ListenableBuilder(
-    listenable: widget.ai,
+    listenable: Listenable.merge([widget.ai, widget.engine.work]),
     builder: (context, _) {
-      final working = widget.ai.busyProjectId == item.id;
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: WorkingBorder(
-          working: working,
-          radius: 16,
-          child: ListTile(
-            leading: const Icon(SceneIcons.movie),
-            title: Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    item.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (working) ...[
-                  const SizedBox(width: 8),
-                  const WorkingBadge(),
-                ],
-              ],
+      final work = widget.engine.work;
+      return ProjectTile(
+        item: item,
+        view: _view,
+        cover: _pictures[item.id],
+        aiWorks: widget.ai.busyProjectId == item.id,
+        work: work.now?.projectId == item.id ? work.now : null,
+        result: work.results[item.id],
+        onOpen: () => _open(item.id),
+        menu: PopupMenuButton<VoidCallback>(
+          icon: const Icon(SceneIcons.more),
+          onSelected: (action) => action(),
+          itemBuilder: (_) => [
+            PopupMenuItem(
+              value: () => _rename(item),
+              child: const Text('Rename'),
             ),
-            subtitle: Text(
-              MaterialLocalizations.of(context).formatMediumDate(item.modified),
+            PopupMenuItem(
+              value: () => _duplicate(item),
+              child: const Text('Duplicate'),
             ),
-            onTap: () async => _open(await widget.store.load(item.id)),
-            trailing: PopupMenuButton<VoidCallback>(
-              icon: const Icon(SceneIcons.more),
-              onSelected: (action) => action(),
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: () => _rename(item),
-                  child: const Text('Rename'),
-                ),
-                PopupMenuItem(
-                  value: () => _duplicate(item),
-                  child: const Text('Duplicate'),
-                ),
-                PopupMenuItem(
-                  value: () => _backUp([item]),
-                  child: const Text('Back up'),
-                ),
-                PopupMenuItem(
-                  value: () => _delete(item),
-                  child: const Text('Delete'),
-                ),
-              ],
+            PopupMenuItem(
+              value: () => _busy(item)
+                  ? null
+                  : backUp(context, [item], widget.store, widget.engine),
+              child: const Text('Back up'),
             ),
-          ),
+            PopupMenuItem(
+              value: () => _delete(item),
+              child: const Text('Delete'),
+            ),
+          ],
         ),
       );
     },
   );
 
+  Widget _list(List<ProjectSummary> projects) {
+    const padding = EdgeInsets.fromLTRB(12, 8, 12, 96);
+    Widget tile(BuildContext _, int i) =>
+        KeyedSubtree(key: ValueKey(projects[i].id), child: _tile(projects[i]));
+    return switch (_view) {
+      ProjectView.grid => GridView.builder(
+        padding: padding,
+        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+          maxCrossAxisExtent: 240,
+          mainAxisExtent: 250,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+        ),
+        itemCount: projects.length,
+        itemBuilder: tile,
+      ),
+      ProjectView.list => ListView.separated(
+        padding: padding,
+        itemCount: projects.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 8),
+        itemBuilder: tile,
+      ),
+      ProjectView.large => ListView.separated(
+        padding: padding,
+        itemCount: projects.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
+        itemBuilder: (context, i) =>
+            SizedBox(height: 300, child: tile(context, i)),
+      ),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final projects = _projects;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Wordmark(),
-        actions: [
-          PopupMenuButton<VoidCallback>(
-            tooltip: 'More',
-            icon: const Icon(SceneIcons.more),
-            onSelected: (action) => action(),
-            itemBuilder: (_) => [
-              if (projects != null && projects.isNotEmpty)
-                PopupMenuItem(
-                  value: () => _backUp(projects),
-                  child: const Text('Back up all projects'),
-                ),
-              PopupMenuItem(
-                value: _restore,
-                child: const Text('Restore a backup'),
-              ),
-              PopupMenuItem(
-                value: _showModels,
-                child: const Text('Smart tools'),
-              ),
-            ],
-          ),
-        ],
+    return ListenableBuilder(
+      listenable: widget.engine.work,
+      builder: (context, page) => PopScope(
+        // Behind this page is only a project that is still being worked on.
+        // Leaving the app is what Back does here.
+        canPop: widget.engine.work.parked == null,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped) unawaited(SystemNavigator.pop());
+        },
+        child: page!,
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _create,
-        icon: const Icon(SceneIcons.add),
-        label: const Text('New project'),
-      ),
-      body: projects == null
-          ? const Center(child: CircularProgressIndicator())
-          : projects.isEmpty
-          ? const Center(child: Text('Create a project to start editing'))
-          : ListView(
-              padding: const EdgeInsets.only(bottom: 96),
-              children: [for (final item in projects) _tile(item)],
+      child: Scaffold(
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          title: const FittedBox(fit: BoxFit.scaleDown, child: Wordmark()),
+          actions: [
+            PopupMenuButton<ProjectView>(
+              tooltip: 'View',
+              icon: Icon(_icons[_view]),
+              initialValue: _view,
+              onSelected: _show,
+              itemBuilder: (_) => [
+                for (final (view, label) in const [
+                  (ProjectView.grid, 'Grid'),
+                  (ProjectView.list, 'List'),
+                  (ProjectView.large, 'Large'),
+                ])
+                  PopupMenuItem(
+                    value: view,
+                    child: Row(
+                      spacing: 12,
+                      children: [Icon(_icons[view], size: 20), Text(label)],
+                    ),
+                  ),
+              ],
             ),
+            IconButton(
+              tooltip: 'Settings',
+              onPressed: _settings,
+              icon: const Icon(SceneIcons.settings),
+            ),
+          ],
+        ),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: _create,
+          icon: const Icon(SceneIcons.add),
+          label: const Text('New project'),
+        ),
+        body: projects == null
+            ? const Center(child: CircularProgressIndicator())
+            : projects.isEmpty
+            ? const Center(child: Text('Create a project to start editing'))
+            : _list(projects),
+      ),
     );
   }
+
+  static const _icons = {
+    ProjectView.grid: SceneIcons.viewGrid,
+    ProjectView.list: SceneIcons.viewList,
+    ProjectView.large: SceneIcons.viewLarge,
+  };
 }

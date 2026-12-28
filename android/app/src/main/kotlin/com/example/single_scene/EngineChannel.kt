@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
+import android.app.usage.StorageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,6 +13,8 @@ import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
+import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
@@ -325,6 +328,22 @@ class EngineChannel(
                         true
                     }
                 }
+            }
+            "appSpace" -> background(files, result) {
+                val stats = context.getSystemService(StorageStatsManager::class.java).queryStatsForPackage(
+                    StorageManager.UUID_DEFAULT, context.packageName, Process.myUserHandle(),
+                )
+                mapOf(
+                    "app" to stats.appBytes, "data" to stats.dataBytes,
+                    // Android's own number has compiled code in it, which has to stay.
+                    "temporary" to context.cacheDir.walk().filter { it.isFile }.sumOf { it.length() },
+                    "free" to context.dataDir.usableSpace,
+                    "version" to context.packageManager.getPackageInfo(context.packageName, 0).versionName,
+                )
+            }
+            "clearTemporary" -> background(picks, result) {
+                context.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+                null
             }
             "modelSupport" -> background(files, result) {
                 val memory = ActivityManager.MemoryInfo()

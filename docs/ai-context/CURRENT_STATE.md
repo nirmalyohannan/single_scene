@@ -92,6 +92,17 @@ Built on 2026-12-26, asked for by the owner. Installed in `/Applications` on the
 - When an app enters the Dock while a full-screen app is in front, macOS moves its window to another desktop space. `DesktopApp.open()` fetches it.
 - `agy` writes a log for each command unless told otherwise; `agy conversations list` shows only 20 unless given `--limit 0`.
 
+## Settings, storage and work in the background
+
+Built on 2026-12-28, asked for by the owner.
+
+- Exports and smart tools can be left running with "Run in background" or Back. The editor then stays open behind a new list of projects, with its preview closed, because the tools go on from its panels. When nothing is going on for 0.6 s, it closes by itself. The tile leads back to it before that, and shows how it ended after that.
+- Only one such thing runs at a time (`Work`). A second one is refused with the reason, and the AI waits for it.
+- Find X9, made-up 4K clips: an 80 s export went on in the background while another project was open with its preview; "Less noise" was left running, and its edit arrived in the project.
+- Emulator: grid, list and large tiles, storage, clearing temporary files and deleting a project.
+- The list shows the owner's footage now, so do not take screenshots of it on the phone. Crop them to made-up projects, or read the texts.
+- `uiautomator` waits until a progress bar stops, so tap by position while something is going on.
+
 ## Phase 8: masks, text, slow motion, proxies, backup, API key
 
 Built on 2026-12-27, asked for by the owner. Checked on the Find X9 over mobile data.
@@ -192,7 +203,7 @@ Built on 2026-12-28. How it works: ADR 0011.
 2. Stabilise a real walking shot and hide a real face, and look at both.
 3. Gyro data: pending until there is a file from a camera that writes it.
 4. Try the vertical pinch for the height of the tracks with real fingers; it has a widget test only.
-5. Open with the owner: small on-device AI (Gemini Nano through ML Kit) for short requests. The Find X9 is on Google's list for Nano 4, but the usual limit is 4,000 tokens, and our tools alone are about 58,000 characters. So it cannot run Auto Edit as it is.
+5. On-device AI (Gemini Nano) is dropped, by the owner's decision of 2026-12-28. Its usual limit of 4,000 tokens is far too small for Auto Edit.
 
 ## Handover history
 

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../grading/scopes.dart';
+import 'work.dart';
 
 class MediaFacts {
   const MediaFacts({
@@ -76,6 +77,9 @@ class MediaEngine {
   final _progress = StreamController<double>.broadcast();
   final _speech = StreamController<double>.broadcast();
   final _proxy = StreamController<double>.broadcast();
+
+  /// What it is doing for the user now.
+  late final work = Work(exportProgress, cancelExport);
 
   /// Position in ticks, and whether it is playing.
   Stream<(int, bool)> get positions => _positions.stream;
@@ -442,12 +446,18 @@ class MediaEngine {
     FootagePart part,
     int at,
     List<(Offset, bool)> touches,
-  ) async => (await _channel.invokeMethod<Uint8List>('touchObject', {
-    'model': model,
-    ...part.toMap(),
-    'atUs': ticksToMicros(at),
-    'touches': _flat(touches),
-  }))!;
+  ) async {
+    // It would have to wait for that, maybe for minutes.
+    if (work.problem case final problem?) {
+      throw PlatformException(code: 'busy', message: problem);
+    }
+    return (await _channel.invokeMethod<Uint8List>('touchObject', {
+      'model': model,
+      ...part.toMap(),
+      'atUs': ticksToMicros(at),
+      'touches': _flat(touches),
+    }))!;
+  }
 
   /// Writes to [target] where the object is in every frame of [part]. This and
   /// the next one report to [exportProgress], and [cancelExport] ends them.
@@ -620,6 +630,14 @@ class MediaEngine {
   ];
 
   Future<void> cancelProxy() => _channel.invokeMethod('cancelProxy');
+
+  /// What the app takes on this phone, in bytes, and its version.
+  Future<Map<String, Object?>> appSpace() async =>
+      await _channel.invokeMapMethod<String, Object?>('appSpace') ?? const {};
+
+  /// Deletes files that are only needed for a moment.
+  Future<void> clearTemporary() => _channel.invokeMethod('clearTemporary');
+
   Future<void> cancelExport() => _channel.invokeMethod('cancelExport');
 }
 

@@ -121,6 +121,9 @@ abstract final class SceneIcons {
   static const gallery = IconData(0xe836, fontFamily: _lines);
 
   /// ear
+  static const viewGrid = IconData(0xe464, fontFamily: _lines);
+  static const viewList = IconData(0xe2f0, fontFamily: _lines);
+  static const viewLarge = IconData(0xe45e, fontFamily: _lines);
   static const hearing = IconData(0xe70c, fontFamily: _lines);
 
   /// eye-slash

@@ -7,10 +7,10 @@ import 'package:scene_core/scene_core.dart';
 import '../engine/media_engine.dart';
 import '../smart/model_dialogs.dart';
 import '../smart/smart_models.dart';
-import '../widgets/progress_dialog.dart';
 import '../widgets/scene_icons.dart';
 import 'editor_controller.dart';
 import 'object_picker.dart';
+import 'work_on.dart';
 
 /// The model that [kind] needs for [media], if any.
 SmartModel? modelFor(Improvement kind, MediaItem media) => switch (kind) {
@@ -234,9 +234,8 @@ Future<bool> improveSelected(
   if (track == null || clip == null) return false;
   final timeline = c.timeline;
   final step = group ?? randomId();
-  final made = await withProgress(
-    context,
-    c.engine,
+  final made = await workOn(
+    c,
     title,
     () => improve(
       c,
@@ -249,7 +248,6 @@ Future<bool> improveSelected(
       scale: scale,
       strength: strength,
     ),
-    say: c.report,
   );
   return made != null && c.run(made.$1, group: step) != null;
 }
@@ -480,12 +478,10 @@ class ImproveSheet extends StatelessWidget {
     if (track == null || clip == null) return;
     final group = randomId();
     final timeline = c.timeline;
-    final edits = await withProgress(
-      page,
-      c.engine,
+    final edits = await workOn(
+      c,
       way.progress,
       () => splitSound(c, timeline, track, clip, group: group),
-      say: c.report,
     );
     if (edits != null && c.run(edits, group: group) != null) {
       c.report('Done. Each part is on an audio track. Undo joins them again');

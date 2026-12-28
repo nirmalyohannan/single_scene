@@ -9,6 +9,8 @@ import '../ai/ai_session.dart';
 import '../ai/auto_edit_page.dart';
 import '../data/project_store.dart';
 import '../engine/media_engine.dart';
+import '../engine/work.dart';
+import '../widgets/progress_dialog.dart';
 import '../widgets/name_dialog.dart';
 import '../grading/grade_panel.dart';
 import '../widgets/scene_icons.dart';
@@ -44,8 +46,11 @@ class EditorPage extends StatefulWidget {
     required this.store,
     required this.engine,
     required this.ai,
+    this.others,
   });
 
+  /// The other projects, to go there while something long is going on here.
+  final WidgetBuilder? others;
   final AiSession ai;
   final Project project;
   final ProjectStore store;
@@ -60,6 +65,13 @@ class _EditorPageState extends State<EditorPage>
   late final EditorController _c;
   late final AppLifecycleListener _lifecycle;
   var _exporting = false;
+  ModalRoute<void>? _exportSheet;
+
+  /// Whether the user went to the other projects while work goes on here.
+  var _away = false;
+  Timer? _closing;
+  Work get _work => widget.engine.work;
+  bool get _working => !_exporting && _work.now?.projectId == _c.project.id;
 
   /// 1 when the picture fills the screen.
   late final AnimationController _large =
@@ -109,12 +121,18 @@ class _EditorPageState extends State<EditorPage>
     _lifecycle = AppLifecycleListener(
       onHide: () => unawaited(_c.suspend()),
       onShow: () {
-        if (!_exporting) unawaited(_c.resume());
+        if (!_exporting && !_away) unawaited(_c.resume());
         _c.cameBack();
       },
     );
     _messages = _c.messages.listen((text) {
       if (!mounted) return;
+      if (_away) {
+        _work.results[_c.project.id] = text;
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('${_c.project.name}: $text')));
+        return;
+      }
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -128,10 +146,56 @@ class _EditorPageState extends State<EditorPage>
     });
     unawaited(_c.resume());
     unawaited(_c.loadSpeechLanguages());
+    _work.addListener(_onWork);
+  }
+
+  /// Leaves the project open behind a new list of projects, because what is
+  /// going on needs it.
+  void _leave() {
+    final navigator = Navigator.of(context);
+    final page = ModalRoute.of(context)!;
+    final list = MaterialPageRoute<void>(builder: widget.others!);
+    _away = true;
+    unawaited(_c.suspend());
+    _work.parked = (projectId: _c.project.id, back: navigator.pop);
+    _closing = null;
+    _afterwards = () {
+      // The list that was there before is of no use either.
+      if (_exportSheet case final sheet? when sheet.isActive) {
+        navigator.removeRoute(sheet);
+      }
+      navigator.removeRoute(page);
+      if (!list.isFirst) navigator.removeRouteBelow(list);
+    };
+    unawaited(
+      navigator.push(list).then((_) {
+        _away = false;
+        _closing?.cancel();
+        _work.parked = null;
+        _work.results.remove(_c.project.id);
+        if (mounted && !_exporting) unawaited(_c.resume());
+      }),
+    );
+  }
+
+  /// Closes the project after [_leave].
+  VoidCallback? _afterwards;
+
+  void _onWork() {
+    if (!_away || _work.now != null) return;
+    // One thing can follow another, such as finding an object and erasing it.
+    _closing?.cancel();
+    _closing = Timer(const Duration(milliseconds: 600), () {
+      if (!mounted || !_away || _work.now != null) return;
+      _afterwards!();
+      _work.parked = null;
+    });
   }
 
   @override
   void dispose() {
+    _work.removeListener(_onWork);
+    _closing?.cancel();
     _c.removeListener(_closeGroup);
     _large.dispose();
     _lifecycle.dispose();
@@ -167,122 +231,148 @@ class _EditorPageState extends State<EditorPage>
       isScrollControlled: true,
       enableDrag: false,
       showDragHandle: false,
-      builder: (_) => ExportSheet(
-        engine: widget.engine,
-        project: _c.project,
-        timeline: _c.timeline,
-      ),
+      builder: (context) {
+        _exportSheet = ModalRoute.of(context) as ModalRoute<void>?;
+        return ExportSheet(
+          engine: widget.engine,
+          project: _c.project,
+          timeline: _c.timeline,
+          onLeave: widget.others == null ? null : _leave,
+          onDone: (message) {
+            if (_away) _c.report(message);
+          },
+        );
+      },
     );
     _exporting = false;
-    if (mounted) await _c.resume();
+    _exportSheet = null;
+    if (mounted && !_away) await _c.resume();
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _c,
+    listenable: Listenable.merge([_c, _work]),
     builder: (context, _) => PopScope(
       // Back first closes what is open.
-      canPop: _large.value == 0 && _c.selected == null && _group == null,
+      canPop:
+          !_working &&
+          _large.value == 0 &&
+          _c.selected == null &&
+          _group == null,
       onPopInvokedWithResult: (popped, _) {
         if (popped) return;
+        if (_working) return widget.others == null ? null : _leave();
         if (_large.value > 0) return _setLarge(false);
         if (_group != null) return setState(() => _group = null);
         if (_panel == null) return _c.select(null);
         _showPanel(null);
       },
-      child: Scaffold(
-        body: EditorLayout(
-          large: _large,
-          header: _Header(
-            large: _large,
-            title: _c.project.name,
-            onAi: () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (_) =>
-                    AutoEditPage(session: widget.ai, controller: _c),
-              ),
-            ),
-            onExport: _c.timeline.duration == 0 ? null : _export,
-          ),
-          tabs: ListenableBuilder(
-            listenable: widget.ai,
-            builder: (_, _) => _TimelineTabs(
-              controller: _c,
-              workingOn: widget.ai.busyTimelineId,
-            ),
-          ),
-          preview: PreviewView(
-            controller: _c,
-            large: _large.value > 0,
-            onLarge: () => _setLarge(true),
-            onDrag: _drag,
-            onDragEnd: _dragEnd,
-          ),
-          controls: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onVerticalDragUpdate: (d) => _drag(d.delta.dy),
-            onVerticalDragEnd: (d) => _dragEnd(d.velocity.pixelsPerSecond.dy),
-            child: _Transport(
-              controller: _c,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Scaffold(
+            body: EditorLayout(
               large: _large,
-              onEdit: () => _setLarge(false),
-            ),
-          ),
-          panel: _c.sketch.value != null
-              ? DrawPanel(controller: _c)
-              : switch (_c.selected == null ? null : _panel) {
-                  _Panel.adjust => ClipPanel(
-                    key: const ValueKey(_Panel.adjust),
-                    controller: _c,
-                  ),
-                  _Panel.mask => ClipPanel(
-                    key: const ValueKey(_Panel.mask),
-                    controller: _c,
-                    tab: ClipPanel.maskTab,
-                  ),
-                  _Panel.blur => ClipPanel(
-                    key: const ValueKey(_Panel.blur),
-                    controller: _c,
-                    tab: ClipPanel.blurTab,
-                  ),
-                  _Panel.erase => ErasePanel(controller: _c),
-                  _Panel.steady => SteadyPanel(controller: _c),
-                  _Panel.attach => FollowPanel(
-                    key: const ValueKey(_Panel.attach),
-                    controller: _c,
-                    use: FollowUse.attach,
-                  ),
-                  _Panel.middle => FollowPanel(
-                    key: const ValueKey(_Panel.middle),
-                    controller: _c,
-                    use: FollowUse.middle,
-                  ),
-                  _Panel.hide => FollowPanel(
-                    key: const ValueKey(_Panel.hide),
-                    controller: _c,
-                    use: FollowUse.hide,
-                  ),
-                  _Panel.area => AreaPanel(controller: _c),
-                  _Panel.grade => GradePanel(controller: _c),
-                  _Panel.text => TextPanel(controller: _c),
-                  null => TimelineView(controller: _c),
-                },
-          tools: _c.sketch.value != null
-              ? null
-              : SafeArea(
-                  top: false,
-                  child: _Tools(
-                    controller: _c,
-                    panel: _panel,
-                    onPanel: _showPanel,
-                    group: _group,
-                    onGroup: (group) => setState(() => _group = group),
-                    pairing: () => widget.ai.pairing,
+              header: _Header(
+                large: _large,
+                title: _c.project.name,
+                onAi: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        AutoEditPage(session: widget.ai, controller: _c),
                   ),
                 ),
-          strip: TimelineView(controller: _c, strip: true),
-        ),
+                onExport: _c.timeline.duration == 0 ? null : _export,
+              ),
+              tabs: ListenableBuilder(
+                listenable: widget.ai,
+                builder: (_, _) => _TimelineTabs(
+                  controller: _c,
+                  workingOn: widget.ai.busyTimelineId,
+                ),
+              ),
+              preview: PreviewView(
+                controller: _c,
+                large: _large.value > 0,
+                onLarge: () => _setLarge(true),
+                onDrag: _drag,
+                onDragEnd: _dragEnd,
+              ),
+              controls: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onVerticalDragUpdate: (d) => _drag(d.delta.dy),
+                onVerticalDragEnd: (d) =>
+                    _dragEnd(d.velocity.pixelsPerSecond.dy),
+                child: _Transport(
+                  controller: _c,
+                  large: _large,
+                  onEdit: () => _setLarge(false),
+                ),
+              ),
+              panel: _c.sketch.value != null
+                  ? DrawPanel(controller: _c)
+                  : switch (_c.selected == null ? null : _panel) {
+                      _Panel.adjust => ClipPanel(
+                        key: const ValueKey(_Panel.adjust),
+                        controller: _c,
+                      ),
+                      _Panel.mask => ClipPanel(
+                        key: const ValueKey(_Panel.mask),
+                        controller: _c,
+                        tab: ClipPanel.maskTab,
+                      ),
+                      _Panel.blur => ClipPanel(
+                        key: const ValueKey(_Panel.blur),
+                        controller: _c,
+                        tab: ClipPanel.blurTab,
+                      ),
+                      _Panel.erase => ErasePanel(controller: _c),
+                      _Panel.steady => SteadyPanel(controller: _c),
+                      _Panel.attach => FollowPanel(
+                        key: const ValueKey(_Panel.attach),
+                        controller: _c,
+                        use: FollowUse.attach,
+                      ),
+                      _Panel.middle => FollowPanel(
+                        key: const ValueKey(_Panel.middle),
+                        controller: _c,
+                        use: FollowUse.middle,
+                      ),
+                      _Panel.hide => FollowPanel(
+                        key: const ValueKey(_Panel.hide),
+                        controller: _c,
+                        use: FollowUse.hide,
+                      ),
+                      _Panel.area => AreaPanel(controller: _c),
+                      _Panel.grade => GradePanel(controller: _c),
+                      _Panel.text => TextPanel(controller: _c),
+                      null => TimelineView(controller: _c),
+                    },
+              tools: _c.sketch.value != null
+                  ? null
+                  : SafeArea(
+                      top: false,
+                      child: _Tools(
+                        controller: _c,
+                        panel: _panel,
+                        onPanel: _showPanel,
+                        group: _group,
+                        onGroup: (group) => setState(() => _group = group),
+                        pairing: () => widget.ai.pairing,
+                      ),
+                    ),
+              strip: TimelineView(controller: _c, strip: true),
+            ),
+          ),
+          if (_working) ...[
+            const ModalBarrier(dismissible: false, color: Colors.black54),
+            ProgressCard(
+              work: _work,
+              onLeave: widget.others == null ? null : _leave,
+            ),
+          ],
+        ],
       ),
     ),
   );
