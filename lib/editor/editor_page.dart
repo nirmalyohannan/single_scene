@@ -754,6 +754,16 @@ class _Tools extends StatelessWidget {
   final _Panel? panel;
   final ValueChanged<_Panel?> onPanel;
 
+  /// The AI tools that open a panel, by their names.
+  static const _smart = {
+    _Panel.blur: 'Blur behind',
+    _Panel.erase: 'Erase object',
+    _Panel.steady: 'Stabilise',
+    _Panel.attach: 'Attach',
+    _Panel.middle: 'Keep in middle',
+    _Panel.hide: 'Hide face',
+  };
+
   void _pasteLook(BuildContext context, Clip from) {
     if (!LookPart.values.any((part) => part.isIn(from))) {
       return controller.report('The copied clip has no adjustments yet');
@@ -930,10 +940,14 @@ class _Tools extends StatelessWidget {
             : null,
       ),
     ];
+    final open = selected == null ? null : panel;
+    ToolItem opens(_Panel to, IconData icon, String label) =>
+        ToolItem(icon, label, () => onPanel(to), selected: open == to);
     final smart = ToolItem(
       SceneIcons.auto,
       'AI tools',
       () => onGroup('AI tools'),
+      selected: _smart.containsKey(open),
       inside: aiTools(
         context,
         c,
@@ -957,26 +971,15 @@ class _Tools extends StatelessWidget {
       ),
       ToolItem(SceneIcons.split, 'Split', hasClips ? c.split : null),
       if (selected case (final track, final clip)) ...[
-        if (panel != _Panel.text && clip.text != null)
-          ToolItem(
-            SceneIcons.editText,
-            'Edit text',
-            () => onPanel(_Panel.text),
-          ),
-        if (panel != _Panel.adjust)
-          ToolItem(SceneIcons.adjust, 'Adjust', () => onPanel(_Panel.adjust)),
-        if (panel != _Panel.grade && track.kind == TrackKind.video)
-          ToolItem(SceneIcons.colour, 'Colour', () => onPanel(_Panel.grade)),
-        if (panel != _Panel.area &&
-            !clip.isBuiltIn &&
-            track.kind == TrackKind.video)
-          ToolItem(
-            SceneIcons.selection,
-            'Selection',
-            () => onPanel(_Panel.area),
-          ),
-        if (panel != _Panel.mask && track.kind == TrackKind.video)
-          ToolItem(SceneIcons.mask, 'Mask', () => onPanel(_Panel.mask)),
+        if (clip.text != null)
+          opens(_Panel.text, SceneIcons.editText, 'Edit text'),
+        opens(_Panel.adjust, SceneIcons.adjust, 'Adjust'),
+        if (track.kind == TrackKind.video) ...[
+          opens(_Panel.grade, SceneIcons.colour, 'Colour'),
+          if (!clip.isBuiltIn)
+            opens(_Panel.area, SceneIcons.selection, 'Selection'),
+          opens(_Panel.mask, SceneIcons.mask, 'Mask'),
+        ],
         smart,
         if (c.ripples(track))
           ToolItem(SceneIcons.overlay, 'Overlay', c.moveToOverlay),
@@ -1046,12 +1049,12 @@ class _Tools extends StatelessWidget {
       ],
     ];
     if (usual.where((t) => t.inside.isNotEmpty && t.id == group).firstOrNull
-        case final open?) {
+        case final outer?) {
       return _ToolRow(
-        name: open.id,
+        name: outer.id,
         pinned: _Tool(SceneIcons.back, 'Back', () => onGroup(null)),
         tools: [
-          for (final tool in open.inside)
+          for (final tool in outer.inside)
             _Tool(
               tool.icon,
               tool.label,
@@ -1064,6 +1067,7 @@ class _Tools extends StatelessWidget {
                   use();
                 },
               },
+              selected: outer == smart && tool.label == _smart[open],
               onRefused: tool.why == null
                   ? null
                   : () => c.report(tool.why!, NoticeKind.warning),
@@ -1084,8 +1088,12 @@ class _Tools extends StatelessWidget {
           _Tool(
             tool.icon,
             tool.label,
-            tool.onTap,
+            // A second tap closes what it opened.
+            tool.selected && tool.inside.isEmpty
+                ? () => onPanel(null)
+                : tool.onTap,
             more: tool.inside.isNotEmpty,
+            selected: tool.selected,
           ),
         _Tool(
           SceneIcons.search,
@@ -1192,6 +1200,7 @@ class _Tool extends StatelessWidget {
     this.label,
     this.onTap, {
     this.more = false,
+    this.selected = false,
     this.onRefused,
   }) : least = width;
 
@@ -1200,6 +1209,7 @@ class _Tool extends StatelessWidget {
       label = t.label,
       onTap = t.onTap,
       more = t.more,
+      selected = t.selected,
       onRefused = t.onRefused;
 
   /// Long names take more, so that they can be read.
@@ -1211,19 +1221,60 @@ class _Tool extends StatelessWidget {
 
   /// Whether it opens more tools.
   final bool more;
+
+  /// Whether what it opens is open now.
+  final bool selected;
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: BoxConstraints(minWidth: least),
-    child: TextButton(
+  Widget build(BuildContext context) => TweenAnimationBuilder(
+    tween: Tween<double>(begin: 0, end: selected ? 1 : 0),
+    duration: MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 260),
+    curve: Curves.easeOutCubic,
+    // The Timeline button that comes at the left may push it out of view. That
+    // ends in the same frame, so look after it.
+    onEnd: () {
+      if (!selected) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        Scrollable.ensureVisible(
+          context,
+          duration: const Duration(milliseconds: 120),
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        );
+      });
+    },
+    builder: (context, t, _) => ConstrainedBox(
+      constraints: BoxConstraints(minWidth: least),
+      child: MergeSemantics(
+        child: Semantics(
+          selected: selected,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: _button(context, t),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  /// White with dark letters at [t] 1, like a chosen tab.
+  Widget _button(BuildContext context, double t) {
+    final front = Color.lerp(Colors.white, SceneColors.background, t);
+    return TextButton(
       onPressed: onTap ?? onRefused,
       style: TextButton.styleFrom(
         minimumSize: Size.zero,
         padding: const EdgeInsets.symmetric(horizontal: 4),
-        foregroundColor: onTap == null ? Theme.of(context).disabledColor : null,
+        backgroundColor: Colors.white.withValues(alpha: t),
+        foregroundColor: onTap == null
+            ? Theme.of(context).disabledColor
+            : front,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -1245,11 +1296,14 @@ class _Tool extends StatelessWidget {
             maxLines: 1,
             style: TextStyle(
               fontSize: 11,
-              color: onTap == null ? null : SceneColors.muted,
+              fontWeight: selected ? FontWeight.w600 : null,
+              color: onTap == null
+                  ? null
+                  : Color.lerp(SceneColors.muted, SceneColors.background, t),
             ),
           ),
         ],
       ),
-    ),
-  );
+    );
+  }
 }

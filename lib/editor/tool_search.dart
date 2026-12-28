@@ -12,6 +12,7 @@ class ToolItem {
     String? id,
     this.inside = const [],
     this.why,
+    this.selected = false,
   }) : id = id ?? label;
 
   /// The tools that this one opens.
@@ -23,6 +24,9 @@ class ToolItem {
   final String id;
   final VoidCallback? onTap;
   final String? why;
+
+  /// Whether what it opens is open now.
+  final bool selected;
 }
 
 /// Puts the [items] that [order] names in that order. Others keep their place.

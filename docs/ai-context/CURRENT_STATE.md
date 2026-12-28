@@ -109,6 +109,7 @@ Built on 2026-12-28, asked for by the owner. Tried by hand on the emulator with 
 
 - Messages are at the top (`lib/widgets/notice.dart`), under the bar with Back and Export so that these stay in reach. Each has an icon for its kind, a close button and a ring that shows how long it stays: 4 to 10 s by its length, and until closed with a screen reader. In widget tests `pumpAndSettle` runs that time out, so look for a message after a fixed `pump`.
 - "Copy" on a clip, then "Paste adjustments" on another or on several marked ones. Speed is left out, because it changes the length. Findings such as objects only go along within the same footage. Keyframes keep their time from the start of the clip.
+- A tool whose panel is open stays in the toolbar and is white, like a chosen tab (`ToolItem.selected`); a second tap closes the panel. "AI tools" is marked too while a panel of one of its tools is open.
 - Tools are 61 instead of 76 wide; long names take what they need.
 - The parts of the Adjust, Colour and Selection panels have icons (`lib/widgets/panel_tabs.dart`).
 - Sliders are boxes with their name and value inside (`SettingSlider`), side by side where there is room (`packed`). A drag moves the value from where it is and a touch alone changes nothing, because the boxes cover the panel and scrolling would change values otherwise. A double tap goes back to the usual value; one undo brings the old one back. A value with keyframes is reset at the playhead only. Sliders without a usual value, such as Slip and Slide, have no reset.

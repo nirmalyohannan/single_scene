@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -416,6 +417,72 @@ void main() {
     await t.pumpAndSettle();
     expect(height(), small);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('an open tool stays in the toolbar and is marked', (t) async {
+    await open(t, smart: true);
+    await t.tapAt(
+      t.getTopLeft(find.bySemanticsLabel('Clip Photo')) + const Offset(60, 20),
+    );
+    await t.pumpAndSettle();
+    final row = find.byKey(const ValueKey('tools'));
+    Finder tool(String name) =>
+        find.descendant(of: row, matching: find.text(name));
+    bool marked(String name) =>
+        t.getSemantics(tool(name)).flagsCollection.isSelected ==
+        Tristate.isTrue;
+    expect(marked('Adjust'), isFalse);
+    await t.tap(tool('Adjust'));
+    await t.pumpAndSettle();
+    expect(marked('Adjust'), isTrue);
+    expect(marked('Colour'), isFalse);
+    // The one at the right edge is not pushed out by the Timeline button.
+    expect(find.text('Timeline'), findsOneWidget);
+    await t.tap(tool('Colour'));
+    await t.pumpAndSettle();
+    expect(marked('Colour'), isTrue);
+    expect(marked('Adjust'), isFalse);
+    expect(t.getBottomRight(tool('Colour')).dx, lessThanOrEqualTo(360));
+    // The one that the edge cuts through comes into view.
+    final scroll = find.descendant(of: row, matching: find.byType(Scrollable));
+    await t.scrollUntilVisible(tool('Mask'), 40, scrollable: scroll);
+    await t.pumpAndSettle();
+    final place = t.state<ScrollableState>(scroll).position;
+    place.jumpTo(place.pixels + t.getCenter(tool('Mask')).dx - 355);
+    await t.pump();
+    await t.tapAt(t.getCenter(tool('Mask')) - const Offset(8, 0));
+    await t.pumpAndSettle();
+    expect(marked('Mask'), isTrue);
+    final box = find.ancestor(
+      of: tool('Mask'),
+      matching: find.byType(TextButton),
+    );
+    expect(t.getBottomRight(box).dx, lessThanOrEqualTo(360.5));
+    // A second tap goes back to the timeline.
+    await t.tap(tool('Mask'));
+    await t.pumpAndSettle();
+    expect(marked('Mask'), isFalse);
+    expect(find.text('Timeline'), findsNothing);
+    expect(find.bySemanticsLabel('Clip Photo'), findsOneWidget);
+    // A panel that an inner tool opened marks the outer one, in view.
+    await t.scrollUntilVisible(tool('AI tools'), 40, scrollable: scroll);
+    await t.pumpAndSettle();
+    await t.tap(tool('AI tools'));
+    await t.pumpAndSettle();
+    final blur = find.text('Blur behind');
+    await t.scrollUntilVisible(
+      blur,
+      40,
+      scrollable: find.descendant(
+        of: find.byKey(const PageStorageKey('AI tools row')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(blur);
+    await t.pumpAndSettle();
+    expect(marked('AI tools'), isTrue);
+    expect(t.getBottomRight(tool('AI tools')).dx, lessThanOrEqualTo(360));
   });
 
   testWidgets('an object is selected by touching it', (t) async {
