@@ -25,7 +25,7 @@ Details: [feature tasks](../FEATURE_TASKS.md), [implementation plan](../IMPLEMEN
 | iOS | Deployment target 15.0 | `ios/Runner.xcodeproj/project.pbxproj` |
 | Platform folders | Android, iOS, macOS, Linux, Windows, web | Repository root |
 
-The application ID is still the placeholder `com.example.single_scene`, and release builds use debug signing.
+The application ID is `app.singlescene.mobile` since 2026-12-28 (before: a placeholder), and release builds use debug signing.
 
 ## Maturity
 

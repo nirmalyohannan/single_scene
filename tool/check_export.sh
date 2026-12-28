@@ -3,7 +3,7 @@
 # the same scene made by ffmpeg. Fails below VMAF 95.
 set -e
 cd "$(dirname "$0")/.."
-app=com.example.single_scene
+app=app.singlescene.mobile
 out=build/export_check
 media=android/app/src/androidTest/assets
 mkdir -p "$out"

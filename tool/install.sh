@@ -3,7 +3,7 @@
 # with: cd android && ./gradlew :app:assembleProfile -Ptarget-platform=android-arm64
 set -e
 cd "$(dirname "$0")/.."
-app=com.example.single_scene
+app=app.singlescene.mobile
 # A debug build from `flutter run` leaves 63 MB of its own code here, and makes
 # it again when needed. Emulators need that space for the installation.
 if adb shell pm path $app >/dev/null; then

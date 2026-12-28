@@ -13,8 +13,8 @@
 | Smart tools: objects, background blur, removing, less noise, enlarging, light, haze, slow motion, speech, splitting sounds, fine cut out | Built; measured on the Find X9 with made-up clips, not on a Snapdragon | `GpuTest.kt`, `SmartTest.kt`, `test/smart_tools_test.dart`, `test/smart_models_test.dart` |
 | Stabilising, attaching, keeping in the middle, hiding | Built; measured and tried by hand on the Find X9 with made-up clips, not on real footage | `CameraTest.kt`, `test/follow_test.dart` |
 | Auto Edit (AI) in the app | Pairing, chat, history, files of any kind, instructions, changing AI, model and effort, copy by default, background service; run with both real AIs | `test/ai_session_test.dart`, `test/auto_edit_page_test.dart` |
-| Media engine | Layers, cuts, images, rotation, sound, preview and export, in normal colours and HDR (HLG) | `android/app/src/androidTest/kotlin/com/example/single_scene/engine/` |
-| YouTube audio | Spike: update, search and fetch work on the emulator | `android/app/src/androidTest/kotlin/com/example/single_scene/youtube/YoutubeTest.kt` |
+| Media engine | Layers, cuts, images, rotation, sound, preview and export, in normal colours and HDR (HLG) | `android/app/src/androidTest/kotlin/app/singlescene/mobile/engine/` |
+| YouTube audio | Spike: update, search and fetch work on the emulator | `android/app/src/androidTest/kotlin/app/singlescene/mobile/youtube/YoutubeTest.kt` |
 | Project storage | Atomic autosave; media copied into the project | `test/project_store_test.dart` |
 | Project list, editor, export sheet | Partial: main flow works on the emulator; no widget tests | `lib/projects/`, `lib/editor/` |
 | Other features | Not started | [feature tasks](../FEATURE_TASKS.md) |
