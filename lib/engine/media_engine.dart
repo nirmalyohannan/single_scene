@@ -10,6 +10,24 @@ import '../grading/scopes.dart';
 import 'samples.dart';
 import 'work.dart';
 
+/// What only the file itself says. All can be unknown.
+class FileFacts {
+  const FileFacts({
+    this.picture,
+    this.sound,
+    this.framesPerSecond,
+    this.sampleRate,
+    this.channels,
+  });
+
+  /// The formats, such as HEVC and AAC.
+  final String? picture;
+  final String? sound;
+  final double? framesPerSecond;
+  final int? sampleRate;
+  final int? channels;
+}
+
 class MediaFacts {
   const MediaFacts({
     required this.kind,
@@ -127,6 +145,19 @@ class MediaEngine {
       height: map['height'] as int,
       hasAudio: map['hasAudio'] as bool,
       isHdr: map['isHdr'] as bool? ?? false,
+    );
+  }
+
+  Future<FileFacts> fileFacts(String path) async {
+    final map = await _channel.invokeMapMethod<String, Object?>('fileFacts', {
+      'path': path,
+    });
+    return FileFacts(
+      picture: map?['picture'] as String?,
+      sound: map?['sound'] as String?,
+      framesPerSecond: map?['framesPerSecond'] as double?,
+      sampleRate: map?['sampleRate'] as int?,
+      channels: map?['channels'] as int?,
     );
   }
 

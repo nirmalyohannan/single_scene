@@ -326,7 +326,12 @@ void main() {
     expect(c.timeline.tracks.any((t) => t.muted), isFalse);
     expect(c.shown, same(c.timeline));
     c.undo();
-    expect(c.project.media, hasLength(2), reason: 'one step back');
+    expect(
+      c.timeline.tracks.expand((t) => t.clips).map((k) => k.mediaId),
+      isNot(contains(c.project.media.last.id)),
+      reason: 'one step back',
+    );
+    expect(c.project.media, hasLength(3), reason: 'files stay');
     c.dispose();
   });
 

@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/scene_core.dart';
 import 'package:single_scene/data/exports.dart';
 import 'package:single_scene/data/project_store.dart';
-import 'package:single_scene/editor/export_player.dart';
+import 'package:single_scene/editor/film_player.dart';
 import 'package:single_scene/editor/export_sheet.dart';
 import 'package:single_scene/editor/tool_search.dart';
 import 'package:single_scene/engine/media_engine.dart';
@@ -172,7 +172,7 @@ void main() {
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.byType(ExportPlayer), findsNothing);
+    expect(find.byType(FilmPlayer), findsNothing);
     expect(find.textContaining('not in the gallery any more'), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('^Play ')), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
@@ -181,7 +181,7 @@ void main() {
     await tester.tap(find.bySemanticsLabel(RegExp('^Play A')));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect(find.byType(ExportPlayer), findsOneWidget);
+    expect(find.byType(FilmPlayer), findsOneWidget);
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
     // It can come back from the bin.

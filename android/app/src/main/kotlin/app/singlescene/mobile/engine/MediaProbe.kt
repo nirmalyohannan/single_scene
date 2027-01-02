@@ -41,6 +41,44 @@ private fun probeImage(path: String): MediaFacts? {
     )
 }
 
+/** Formats and rates of a file, for people to read. Unknown ones are null. */
+fun fileFacts(path: String): Map<String, Any?> {
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, options)
+    options.outMimeType?.let { return mapOf("picture" to it.substringAfter('/').uppercase()) }
+    val extractor = MediaExtractor()
+    try {
+        extractor.setDataSource(path)
+        val formats = (0 until extractor.trackCount).map(extractor::getTrackFormat)
+        val video = formats.firstOrNull { it.mime.startsWith("video/") }
+        val audio = formats.firstOrNull { it.mime.startsWith("audio/") }
+        fun MediaFormat.number(key: String) = if (containsKey(key)) getNumber(key) else null
+        return mapOf(
+            "picture" to video?.mime?.let(::formatName),
+            "sound" to audio?.mime?.let(::formatName),
+            "framesPerSecond" to video?.number(MediaFormat.KEY_FRAME_RATE)?.toDouble(),
+            "sampleRate" to audio?.number(MediaFormat.KEY_SAMPLE_RATE)?.toInt(),
+            "channels" to audio?.number(MediaFormat.KEY_CHANNEL_COUNT)?.toInt(),
+        )
+    } catch (_: java.io.IOException) {
+        return emptyMap()
+    } finally {
+        extractor.release()
+    }
+}
+
+private fun formatName(mime: String) = when (mime) {
+    MediaFormat.MIMETYPE_VIDEO_AVC -> "H.264"
+    MediaFormat.MIMETYPE_VIDEO_HEVC -> "HEVC"
+    MediaFormat.MIMETYPE_VIDEO_DOLBY_VISION -> "Dolby Vision"
+    MediaFormat.MIMETYPE_VIDEO_AV1 -> "AV1"
+    MediaFormat.MIMETYPE_VIDEO_VP9 -> "VP9"
+    MediaFormat.MIMETYPE_AUDIO_AAC -> "AAC"
+    MediaFormat.MIMETYPE_AUDIO_MPEG -> "MP3"
+    MediaFormat.MIMETYPE_AUDIO_RAW -> "PCM"
+    else -> mime.substringAfter('/').uppercase()
+}
+
 internal fun imageRotation(path: String): Int =
     when (
         runCatching {

@@ -36,6 +36,57 @@ void main() {
     expect(host.describe().toString(), isNot(contains('/private/')));
   });
 
+  test('files stay in the project when edits are undone', () {
+    const file = CommandCall('media_add', {
+      'kind': 'image',
+      'path': '/b.jpg',
+      'name': 'B',
+    });
+    final track = {'timelineId': 't', 'trackId': 'v'};
+    editor.apply([
+      CommandCall('clip_add', {...track, 'mediaId': 'm'}),
+    ]);
+    editor.undo();
+    final id = editor.addMedia(file);
+    expect(editor.canRedo, isTrue);
+    editor.apply([
+      CommandCall('clip_add', {...track, 'mediaId': id}),
+    ]);
+    final saved = editor.historyToJson();
+    while (editor.undo()) {}
+    expect(editor.project.timelines.single.duration, 0);
+    expect(editor.project.media.map((m) => m.id), ['m', id]);
+    editor.redo();
+    expect(editor.project.timelines.single.duration, greaterThan(0));
+
+    // Also in the next session.
+    final next = Editor(
+      Project.fromJson((saved['current']! as Map).cast<String, Object?>()),
+    );
+    expect(next.restoreHistory(saved), isTrue);
+    next.undo();
+    expect(next.project.media, hasLength(2));
+    // Taking it out by hand can be undone.
+    next.apply([
+      CommandCall('media_remove', {'mediaId': id}),
+    ]);
+    expect(next.project.media, hasLength(1));
+    next.undo();
+    expect(next.project.media, hasLength(2));
+  });
+
+  test('only the user takes files out of the project', () {
+    expect(
+      ToolHost.tools.map((t) => t['name']),
+      isNot(contains('media_remove')),
+    );
+    expect(
+      () =>
+          host.call('media_remove', {'mediaId': 'm'}, turnId: 'a', callId: '1'),
+      throwsA(isA<EditException>()),
+    );
+  });
+
   test('media_add is not available, also not inside a batch', () {
     expect(ToolHost.tools.map((t) => t['name']), isNot(contains('media_add')));
     final batch = {

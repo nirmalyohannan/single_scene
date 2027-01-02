@@ -221,14 +221,10 @@ class EditorController extends ChangeNotifier {
         a.name,
         keepSource: true,
       );
+      final call = CommandCall(command, {...args, 'path': path});
+      if (command == 'media_add') return editor.addMedia(call);
       return editor
-          .apply(
-            [
-              CommandCall(command, {...args, 'path': path}),
-            ],
-            group: group,
-            label: 'AI edit',
-          )
+          .apply([call], group: group, label: 'AI edit')
           .createdIds
           .single;
     }
@@ -2339,22 +2335,48 @@ class EditorController extends ChangeNotifier {
     bool onTop = false,
     bool atEnd = false,
   }) {
-    final group = randomId();
-    final added = run([
-      CommandCall('media_add', {
-        'kind': facts.kind.name,
-        'path': path,
-        'name': name,
-        if (facts.kind != MediaKind.image) 'durationTicks': facts.duration,
-        'width': facts.width,
-        'height': facts.height,
-        'hasAudio': facts.hasAudio,
-        if (facts.isHdr) 'isHdr': true,
-        'sourceUrl': ?address,
-        'sourceAuthor': ?author,
-      }),
-    ], group: group);
-    if (added == null) return false;
+    final String id;
+    try {
+      id = editor.addMedia(
+        CommandCall('media_add', {
+          'kind': facts.kind.name,
+          'path': path,
+          'name': name,
+          if (facts.kind != MediaKind.image) 'durationTicks': facts.duration,
+          'width': facts.width,
+          'height': facts.height,
+          'hasAudio': facts.hasAudio,
+          if (facts.isHdr) 'isHdr': true,
+          'sourceUrl': ?address,
+          'sourceAuthor': ?author,
+        }),
+      );
+    } on EditException catch (e) {
+      _say(e.message, NoticeKind.warning);
+      return false;
+    }
+    _changed();
+    return _place(
+      project.mediaById(id),
+      at,
+      part: part,
+      volume: volume,
+      onTop: onTop,
+      atEnd: atEnd,
+      group: randomId(),
+    );
+  }
+
+  /// Puts a file of the project on the timeline, as described at [_addMedia].
+  bool _place(
+    MediaItem facts,
+    int at, {
+    required String group,
+    (int, int)? part,
+    double volume = 1,
+    bool onTop = false,
+    bool atEnd = false,
+  }) {
     final sound = facts.kind == MediaKind.audio;
     final rate = timeline.frameRate;
     // The file can be a little shorter than its web page says.
@@ -2370,7 +2392,7 @@ class EditorController extends ChangeNotifier {
     final shown = facts.kind == MediaKind.image ? 3 * ticksPerSecond : length;
     final placed = edit('clip_add', {
       'trackId': own ?? track.id,
-      'mediaId': added.createdIds.single,
+      'mediaId': facts.id,
       if (sound || own != null)
         'startFrame': rate.floorFrame(at)
       else if (layer != null)
@@ -2390,6 +2412,88 @@ class EditorController extends ChangeNotifier {
     return true;
   }
 
+  /// Puts [media] of the pool on the timeline, as one undo step: sounds at the
+  /// playhead, pictures at the end of the main track, or [onTop] of the
+  /// others from the playhead on. Several follow each other.
+  bool addFromPool(List<MediaItem> media, {bool onTop = false}) {
+    final group = randomId();
+    final start = position.value;
+    final rate = timeline.frameRate;
+    var soundAt = start;
+    var pictureAt = start;
+    String? layer;
+    for (final m in media) {
+      final sound = m.kind == MediaKind.audio;
+      final length = rate.floorFrame(
+        m.kind == MediaKind.image ? 3 * ticksPerSecond : m.duration,
+      );
+      final bool done;
+      if (sound) {
+        done = _place(m, soundAt, group: group);
+        soundAt += rate.toTicks(length);
+      } else if (onTop) {
+        layer ??= _newLayer(group);
+        done =
+            layer != null &&
+            edit('clip_add', {
+                  'trackId': layer,
+                  'mediaId': m.id,
+                  'startFrame': rate.floorFrame(pictureAt),
+                }, group: group) !=
+                null;
+        pictureAt += rate.toTicks(length);
+      } else {
+        done = _place(m, start, atEnd: true, group: group);
+      }
+      if (!done) {
+        // All or nothing.
+        if (editor.undoGroup(group)) _changed();
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Takes unused files out of the project. Their storage is free once no undo
+  /// step needs them.
+  Future<bool> removeFromPool(List<MediaItem> media) async {
+    final paths = [
+      for (final m in media) ...[
+        m.path,
+        _store.proxyFile(project.id, m.id).path,
+        for (final f in project.findings)
+          if (f.mediaId == m.id) f.path,
+      ],
+    ];
+    final removed = run([
+      for (final m in media) CommandCall('media_remove', {'mediaId': m.id}),
+    ]);
+    if (removed == null) return false;
+    try {
+      await _store.noteRemoved(project.id, paths);
+    } on FileSystemException {
+      // They only take space for longer.
+    }
+    return true;
+  }
+
+  Future<FileFacts?> fileFactsOf(MediaItem media) async {
+    try {
+      return await _engine.fileFacts(media.path);
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  /// A picture for a card of the pool.
+  Future<Uint8List?> poolPicture(MediaItem media) =>
+      _poolPictures[media.id] ??= _engine
+          .thumbnail(media.path, media.duration ~/ 10, 240)
+          .catchError((Object _) => null);
+  final _poolPictures = <String, Future<Uint8List?>>{};
+
+  Future<void> pausePreview() => _engine.pause();
+
   /// Puts a fetched file in the project without placing it, for the AI.
   /// Returns its media id.
   Future<String> keepFound(
@@ -2408,28 +2512,20 @@ class EditorController extends ChangeNotifier {
       File(file),
       file.split('/').last,
     );
-    return editor
-        .apply(
-          [
-            CommandCall('media_add', {
-              'kind': facts.kind.name,
-              'path': path,
-              'name': title,
-              if (facts.kind != MediaKind.image)
-                'durationTicks': facts.duration,
-              'width': facts.width,
-              'height': facts.height,
-              'hasAudio': facts.hasAudio,
-              if (facts.isHdr) 'isHdr': true,
-              'sourceUrl': address,
-              'sourceAuthor': ?author,
-            }),
-          ],
-          group: group,
-          label: 'AI edit',
-        )
-        .createdIds
-        .single;
+    return editor.addMedia(
+      CommandCall('media_add', {
+        'kind': facts.kind.name,
+        'path': path,
+        'name': title,
+        if (facts.kind != MediaKind.image) 'durationTicks': facts.duration,
+        'width': facts.width,
+        'height': facts.height,
+        'hasAudio': facts.hasAudio,
+        if (facts.isHdr) 'isHdr': true,
+        'sourceUrl': address,
+        'sourceAuthor': ?author,
+      }),
+    );
   }
 
   // Sound effects
@@ -2858,8 +2954,13 @@ class EditorController extends ChangeNotifier {
     unawaited(models.check());
     unawaited(_recoverMedia());
     final history = await _store.loadHistory(project.id);
-    if (_disposed || history == null || editor.revision != 0) return;
-    if (editor.restoreHistory(history)) notifyListeners();
+    if (_disposed) return;
+    if (history != null &&
+        editor.revision == 0 &&
+        editor.restoreHistory(history)) {
+      notifyListeners();
+    }
+    await _store.deleteRemoved(project.id);
   }
 
   @override

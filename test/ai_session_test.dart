@@ -525,7 +525,8 @@ void main() {
     expect(File(item.path).readAsStringSync(), 'film');
     expect(c.project.media, hasLength(before.media.length + 1));
     c.undo();
-    expect(c.project, same(before));
+    expect(c.project.timelines, before.timelines);
+    expect(c.project.media.last, item, reason: 'files stay');
 
     // It is still there after a restart, and gone with the chat.
     await until(() => background.contains('end'));
@@ -917,7 +918,8 @@ void main() {
     expect(added.sourceAuthor, 'Someone');
     expect(c.timeline.tracks.first.clips, hasLength(2));
     c.undo();
-    expect(c.project, same(before));
+    expect(c.project.timelines, before.timelines);
+    expect(c.project.media, contains(added), reason: 'files stay');
   });
 
   test('the AI reads playlists and adds to them when asked', () async {
@@ -1067,10 +1069,10 @@ void main() {
       'clip_use_media': ToolHost.improveClip,
       'clip_split_audio': ToolHost.splitSound,
     };
-    expect(
-      commandSpecs.keys.where((n) => !tools.contains(n)).toSet(),
-      instead.keys.toSet(),
-    );
+    expect(commandSpecs.keys.where((n) => !tools.contains(n)).toSet(), {
+      ...instead.keys,
+      'media_remove', // Only the user takes files out of the project.
+    });
     expect(tools, containsAll(instead.values.toSet()));
     expect(tools, hasLength(ToolHost.tools.length));
   });

@@ -234,6 +234,12 @@ abstract final class SceneIcons {
   /// arrows-split
   static const splitSound = IconData(0xed3c, fontFamily: _lines);
 
+  /// arrows-down-up
+  static const sort = IconData(0xe098, fontFamily: _lines);
+
+  /// folders
+  static const pool = IconData(0xe260, fontFamily: _lines);
+
   /// stack-simple
   static const layers = IconData(0xe468, fontFamily: _lines);
 

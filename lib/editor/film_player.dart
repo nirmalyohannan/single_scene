@@ -1,31 +1,48 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:scene_core/scene_core.dart';
 import 'package:video_player/video_player.dart';
 
-import '../data/exports.dart';
 import '../widgets/scene_icons.dart';
 
-/// Plays an exported video from the gallery on the whole screen.
-class ExportPlayer extends StatefulWidget {
-  const ExportPlayer({super.key, required this.export, required this.onShare});
-  final PastExport export;
-  final VoidCallback onShare;
+/// Plays a finished video or a sound on the whole screen.
+class FilmPlayer extends StatefulWidget {
+  const FilmPlayer({
+    super.key,
+    required this.title,
+    required this.address,
+    this.hdr = false,
+    this.sound = false,
+    this.onShare,
+  });
+  final String title;
+
+  /// Of a file, or of a video in the gallery.
+  final Uri address;
+  final bool hdr;
+
+  /// Whether there is nothing to see.
+  final bool sound;
+  final VoidCallback? onShare;
 
   @override
-  State<ExportPlayer> createState() => _ExportPlayerState();
+  State<FilmPlayer> createState() => _FilmPlayerState();
 }
 
-class _ExportPlayerState extends State<ExportPlayer> {
-  late final _video = VideoPlayerController.contentUri(
-    Uri.parse(widget.export.address),
-    // Only a surface of its own shows HDR as it is.
-    viewType: widget.export.hdr
-        ? VideoViewType.platformView
-        : VideoViewType.textureView,
-  );
+class _FilmPlayerState extends State<FilmPlayer> {
+  late final _video = widget.address.isScheme('file')
+      ? VideoPlayerController.file(
+          File.fromUri(widget.address),
+          viewType: _view,
+        )
+      : VideoPlayerController.contentUri(widget.address, viewType: _view);
+
+  /// Only a surface of its own shows HDR as it is.
+  VideoViewType get _view =>
+      widget.hdr ? VideoViewType.platformView : VideoViewType.textureView;
   late final AppLifecycleListener _lifecycle;
   var _shown = true;
   Timer? _hide;
@@ -47,7 +64,7 @@ class _ExportPlayerState extends State<ExportPlayer> {
       await _video.play();
       _hideSoon();
     } on Object {
-      if (mounted) setState(() => _problem = 'This video cannot be played');
+      if (mounted) setState(() => _problem = 'This cannot be played');
     }
   }
 
@@ -63,11 +80,14 @@ class _ExportPlayerState extends State<ExportPlayer> {
   void _hideSoon() {
     _hide?.cancel();
     _hide = Timer(const Duration(seconds: 3), () {
-      if (mounted && _video.value.isPlaying) setState(() => _shown = false);
+      if (mounted && !widget.sound && _video.value.isPlaying) {
+        setState(() => _shown = false);
+      }
     });
   }
 
   void _toggleControls() {
+    if (widget.sound) return;
     setState(() => _shown = !_shown);
     if (_shown) _hideSoon();
   }
@@ -96,10 +116,12 @@ class _ExportPlayerState extends State<ExportPlayer> {
             child: _problem != null
                 ? Text(_problem!)
                 : _video.value.isInitialized
-                ? AspectRatio(
-                    aspectRatio: _video.value.aspectRatio,
-                    child: VideoPlayer(_video),
-                  )
+                ? widget.sound
+                      ? const Icon(SceneIcons.sounds, size: 72)
+                      : AspectRatio(
+                          aspectRatio: _video.value.aspectRatio,
+                          child: VideoPlayer(_video),
+                        )
                 : const CircularProgressIndicator(),
           ),
         ),
@@ -140,20 +162,21 @@ class _ExportPlayerState extends State<ExportPlayer> {
         ),
         Expanded(
           child: Text(
-            widget.export.name,
+            widget.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.titleMedium,
           ),
         ),
-        IconButton(
-          tooltip: 'Share',
-          onPressed: () {
-            unawaited(_video.pause());
-            widget.onShare();
-          },
-          icon: const Icon(SceneIcons.share),
-        ),
+        if (widget.onShare case final share?)
+          IconButton(
+            tooltip: 'Share',
+            onPressed: () {
+              unawaited(_video.pause());
+              share();
+            },
+            icon: const Icon(SceneIcons.share),
+          ),
       ],
     ),
   );

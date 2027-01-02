@@ -16,6 +16,7 @@ class ToolHost {
   /// Adding files needs access to the phone's storage, so only the app does it.
   static const _appOnly = {
     'media_add',
+    'media_remove', // Files stay until the user removes them.
     'lut_add',
     'font_add',
     'media_set_beats',

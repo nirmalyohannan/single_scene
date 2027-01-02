@@ -256,6 +256,7 @@ void main() {
     await media();
     const ways = [
       'Gallery',
+      'Media pool',
       'Camera',
       'Files',
       'Voice',

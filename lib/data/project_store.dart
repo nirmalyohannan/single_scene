@@ -120,6 +120,61 @@ class ProjectStore {
     await _saveAll(_exports(id), [for (final e in all) e.toJson()]);
   }
 
+  File _removed(String id) => File('${folder(id).path}/removed.json');
+
+  /// Remembers files that the user took out of a project, to delete them once
+  /// nothing needs them.
+  Future<void> noteRemoved(String id, List<String> paths) async {
+    final before = await _removedPaths(id);
+    await _saveAll(_removed(id), {...before, ...paths}.toList());
+  }
+
+  Future<List<String>> _removedPaths(String id) async {
+    try {
+      return (jsonDecode(await _removed(id).readAsString()) as List).cast();
+    } on Object {
+      return const [];
+    }
+  }
+
+  /// Deletes files that the user took out of the project, except those that
+  /// it or one of its undo steps still names. Nothing else is ever deleted.
+  /// Call it when the project was opened.
+  Future<void> deleteRemoved(String id) async {
+    final paths = await _removedPaths(id);
+    if (paths.isEmpty) return;
+    try {
+      final history = _history(id);
+      final texts = [
+        await _file(id).readAsString(),
+        if (history.existsSync()) await history.readAsString(),
+      ];
+      final own = ['${folder(id).path}/media/', '${proxies(id).path}/'];
+      final kept = <String>[];
+      for (final path in paths) {
+        if (!own.any(path.startsWith) || path.contains('/../')) continue;
+        final name = path.split('/').last;
+        // A small copy is named after the id of its media.
+        final word = path.startsWith(own.last) ? name.split('.').first : name;
+        if (texts.any((t) => t.contains(word))) {
+          kept.add(path);
+          continue;
+        }
+        for (final ending in const ['', '.peaks', '.noise']) {
+          final file = File('$path$ending');
+          if (file.existsSync()) await file.delete();
+        }
+      }
+      if (kept.isEmpty) {
+        await _removed(id).delete();
+      } else if (kept.length < paths.length) {
+        await _saveAll(_removed(id), kept);
+      }
+    } on FileSystemException {
+      // The next time.
+    }
+  }
+
   File _history(String id) => File('${folder(id).path}/history.json');
 
   Future<void> saveHistory(String id, Map<String, Object?> history) async {

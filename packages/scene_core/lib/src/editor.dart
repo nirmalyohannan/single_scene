@@ -146,6 +146,27 @@ class Editor {
     return result;
   }
 
+  /// Adds a file with a "media_add" [call] and returns its id. This is no undo
+  /// step: files stay in the project until they are removed by hand, also when
+  /// the edit that used them is undone.
+  String addMedia(CommandCall call) {
+    final id = _newId();
+    final next = runCommand(_project, call, () => id)..validate();
+    final item = next.mediaById(id);
+    for (final steps in [_undo, _redo]) {
+      for (final (i, s) in steps.indexed) {
+        steps[i] = _Step(
+          s.before.copyWith(media: [...s.before.media, item]),
+          s.label,
+          s.group,
+        );
+      }
+    }
+    _project = next;
+    _revision++;
+    return id;
+  }
+
   bool undo() => _swap(_undo, _redo);
 
   /// Undoes the last step only if it belongs to [group].

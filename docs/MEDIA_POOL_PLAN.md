@@ -1,6 +1,6 @@
 # Media pool: plan
 
-> Asked for by the owner on 2027-01-02. **Not built yet; waits for approval.**
+> Asked for by the owner on 2027-01-02. Built on the same day.
 
 A full-screen page with every media file of the project. It answers "what is in here, where is it used, and how large is it?", and adds a file again without the phone's gallery.
 
@@ -21,17 +21,18 @@ Media → **Media pool**, next to Gallery.
    - size in pixels, frame rate, codec, HDR or log, sound, file size, date added
    - where it is used: each timeline with its number of clips; a tap goes to the first one
    - source and credit, for files from YouTube or the web
-   - small preview copy and things found in it (objects, depth), with their sizes
 5. **Add to timeline:** from the details, or by holding to select several. Videos and photos go to the end of the main track or on top at the playhead; sounds go to the playhead. One undo takes it back.
 6. **Remove** unused files, one or all, after a question that names the size.
 
-## Decisions to make
+## Decisions
 
-| Question | Suggestion |
+The owner decided: the pool belongs to one project, and a file that is taken off a timeline, or anything else, stays in it. So undo never takes an imported file out either, and the AI cannot remove files. Only the user does, by hand, in the pool.
+
+| Question | Answer |
 |---|---|
 | Does removing free the storage at once? | No: undo may still need the file. It is deleted when the project is next opened and neither the project nor its undo steps use it. |
-| Files of other projects too? | Later. They would have to be copied, so that either project can be deleted safely. |
-| Do copies made by smart tools (cleaned, enlarged) show? | Yes, with a mark, because they take space. |
+| Files of other projects too? | No. |
+| Do copies made by smart tools (cleaned, enlarged) show? | Yes. Their names say what was done; there is no other mark. |
 
 ## Steps
 
@@ -39,4 +40,4 @@ Media → **Media pool**, next to Gallery.
 2. **Details:** facts from the file (the engine's `probe` must also report frame rate and codec), where it is used, player.
 3. **Cleaning up:** unused files, removing, deleting files that nothing needs. Tested most carefully, since it deletes: a file is kept if any timeline, undo step or finding names it.
 
-The AI already sees the pool through `get_project` and can add from it. It would get the usage counts and file sizes.
+The AI sees the files through `get_project` and can add from them.

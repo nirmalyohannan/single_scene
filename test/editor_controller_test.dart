@@ -595,7 +595,8 @@ void main() {
       expect(spans(c.timeline.tracks.last), [(2, 4)]);
       c.undo();
       c.undo();
-      expect(c.project, same(before));
+      expect(c.project.timelines, before.timelines);
+      expect(c.project.media, hasLength(before.media.length + 2));
     },
   );
 

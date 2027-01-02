@@ -233,7 +233,13 @@ Built on 2027-01-02. Each project has an `exports.json` with gallery addresses; 
 - Only videos that still exist are shown. One in the gallery's bin is left out, but comes back if it is restored.
 - Exports from before this version are not listed: nothing recorded which project they came from. After the app is installed anew, Android no longer lets it see its old videos.
 - The player is Flutter's `video_player`. HDR videos get a surface of their own; not tried, because the emulator cannot export HDR.
-- Next: the media pool, see `docs/MEDIA_POOL_PLAN.md`. It waits for the owner's approval.
+
+## Media pool
+
+Built on 2027-01-02, see `docs/MEDIA_POOL_PLAN.md` for the decisions.
+
+- Files are added with `Editor.addMedia`, which is no undo step and also adds them to all undo steps. So undo never takes one out. What tools make (enlarged copies, sound effects) still goes with undo.
+- Removing is done by hand in the pool and can be undone. `removed.json` remembers the files; `deleteRemoved` deletes them when the project is opened and neither `project.json` nor `history.json` names them. It deletes nothing else.
 
 ## Still open on the Find X9
 

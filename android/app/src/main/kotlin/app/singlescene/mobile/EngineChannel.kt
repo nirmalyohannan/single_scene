@@ -44,6 +44,7 @@ import app.singlescene.mobile.engine.Lut
 import app.singlescene.mobile.engine.NewSound
 import app.singlescene.mobile.engine.NoiseEraser
 import app.singlescene.mobile.engine.NoiseProfile
+import app.singlescene.mobile.engine.fileFacts
 import app.singlescene.mobile.engine.ObjectEraser
 import app.singlescene.mobile.engine.ObjectFinder
 import app.singlescene.mobile.engine.Onsets
@@ -124,6 +125,7 @@ class EngineChannel(
                 mapOf("count" to pages.count, "pictures" to pages.pictures)
             }
             "documentText" -> background(files, result) { DocumentText.of(File(call.argument<String>("path")!!)) }
+            "fileFacts" -> background(files, result) { fileFacts(call.argument<String>("path")!!) }
             "thumbnail" -> background(thumbnails, result) {
                 thumbnailOf(
                     call.argument<String>("path")!!,

@@ -11,6 +11,7 @@ import '../photos/web_photos.dart';
 import '../theme.dart';
 import '../widgets/scene_icons.dart';
 import 'editor_controller.dart';
+import 'media_pool_page.dart';
 import 'sounds_sheet.dart';
 import 'tool_search.dart';
 
@@ -26,6 +27,14 @@ List<ToolItem> mediaWays(
     c.importing ? 'Adding…' : 'Gallery',
     c.importing ? null : c.importMedia,
     id: 'Gallery',
+  ),
+  ToolItem(
+    SceneIcons.pool,
+    'Media pool',
+    () => Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => MediaPoolPage(controller: c)),
+    ),
   ),
   ToolItem(
     SceneIcons.camera,

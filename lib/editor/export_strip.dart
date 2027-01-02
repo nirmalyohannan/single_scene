@@ -7,7 +7,7 @@ import '../data/space.dart';
 import '../theme.dart';
 import '../widgets/notice.dart';
 import '../widgets/scene_icons.dart';
-import 'export_player.dart';
+import 'film_player.dart';
 
 /// The project's exports that are still in the gallery, newest first. Nothing
 /// if there are none.
@@ -35,8 +35,10 @@ class ExportStrip extends StatelessWidget {
     }
     await navigator.push(
       MaterialPageRoute<void>(
-        builder: (_) => ExportPlayer(
-          export: export,
+        builder: (_) => FilmPlayer(
+          title: export.name,
+          address: Uri.parse(export.address),
+          hdr: export.hdr,
           onShare: () => unawaited(exports.engine.share(export.address)),
         ),
       ),
