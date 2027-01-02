@@ -697,7 +697,7 @@ void main() {
     await t.tap(find.text('Adjust'));
     await t.pumpAndSettle();
     hasIcons('Picture');
-    final tabs = find.byType(PanelTabs);
+    final tabs = find.byWidgetPredicate((w) => w is PanelTabs);
     await t.tap(find.descendant(of: tabs, matching: find.text('Perspective')));
     await t.pumpAndSettle();
     c.setProps({ClipProp.tiltY: 30});
