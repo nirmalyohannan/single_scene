@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/scene_core.dart';
 import 'package:single_scene/audio/audio_source.dart';
 import 'package:single_scene/audio/find_sound_page.dart';
+import 'package:single_scene/audio/review_page.dart';
+import 'package:single_scene/audio/search_filter.dart';
 import 'package:single_scene/data/project_store.dart';
 import 'package:single_scene/editor/editor_controller.dart';
 import 'package:single_scene/engine/media_engine.dart';
@@ -42,27 +44,43 @@ class _Fake implements AudioSourceProvider {
   @override
   Stream<(String, double)> get progress => const Stream.empty();
   @override
-  Future<List<FoundSound>> search(String words) async => problem != null
-      ? throw problem!
-      : [
-          const FoundSound(
-            id: 'x',
-            title: 'A song',
-            author: 'A band',
-            duration: 200 * second,
-            address: 'https://youtube/x',
-          ),
-          const FoundSound(
-            id: 'y',
-            title: 'Another song',
-            duration: 100 * second,
-            address: 'https://youtube/y',
-          ),
-        ];
+  Future<List<FoundSound>> search(
+    String words, [
+    SearchFilter filter = const SearchFilter(),
+  ]) async {
+    filters.add(filter);
+    return problem != null
+        ? throw problem!
+        : [
+            const FoundSound(
+              id: 'x',
+              title: 'A song',
+              author: 'A band',
+              duration: 200 * second,
+              address: 'https://youtube/x',
+            ),
+            const FoundSound(
+              id: 'y',
+              title: 'Another song',
+              duration: 100 * second,
+              address: 'https://youtube/y',
+            ),
+          ];
+  }
+
+  final filters = <SearchFilter>[];
   @override
-  Future<String> download(FoundSound sound) => (done = Completer()).future;
+  Future<List<VideoQuality>> qualities(FoundSound video) async => qualitiesHad;
+  List<VideoQuality> qualitiesHad = const [];
+  final asked = <VideoQuality?>[];
   @override
-  Future<void> cancel(FoundSound sound) async {
+  Future<String> download(FoundSound sound, [VideoQuality? quality]) {
+    asked.add(quality);
+    return (done = Completer()).future;
+  }
+
+  @override
+  Future<void> cancel(FoundSound sound, [VideoQuality? quality]) async {
     cancelled++;
     done.completeError(PlatformException(code: 'cancelled'));
   }
@@ -75,9 +93,11 @@ void main() {
   late EditorController c;
   late _Fake source;
   final calls = <MethodCall>[];
+  var video = false;
 
   setUp(() async {
     calls.clear();
+    video = false;
     TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('single_scene/engine'), (
           call,
@@ -86,10 +106,10 @@ void main() {
           return switch (call.method) {
             'waveform' => Uint8List.fromList(List.filled(20000, 200)),
             'probe' => {
-              'kind': 'audio',
+              'kind': video ? 'video' : 'audio',
               'durationUs': 199900000,
-              'width': 0,
-              'height': 0,
+              'width': video ? 1920 : 0,
+              'height': video ? 1080 : 0,
               'hasAudio': true,
             },
             _ => null,
@@ -108,7 +128,8 @@ void main() {
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute<void>(
-                builder: (_) => FindSoundPage(controller: c, source: source),
+                builder: (_) =>
+                    FindSoundPage(controller: c, source: source, video: video),
               ),
             ),
             child: const Text('Open'),
@@ -123,32 +144,92 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  /// A film of 60 seconds with sound, and a song under it.
+  void film() {
+    final ids = [
+      for (final (kind, name) in [('video', 'film'), ('audio', 'song')])
+        c
+            .run([
+              CommandCall('media_add', {
+                'kind': kind,
+                'path': '/$name',
+                'name': name,
+                'durationTicks': 60 * second,
+                'hasAudio': true,
+              }),
+            ])!
+            .createdIds
+            .single,
+    ];
+    c.edit('clip_add', {'trackId': c.mainTrack.id, 'mediaId': ids.first});
+    final track = c.edit('track_add', {'kind': 'audio'})!.createdIds.single;
+    c.edit('clip_add', {
+      'trackId': track,
+      'mediaId': ids.last,
+      'startFrame': 0,
+    });
+  }
+
+  /// A tap at this part of a line.
+  Future<void> tapLine(WidgetTester t, String label, double part) async {
+    final line = find.bySemanticsLabel(label);
+    await t.ensureVisible(line);
+    await t.pumpAndSettle();
+    final box = t.getRect(line);
+    await t.tapAt(Offset(box.left + box.width * part, box.center.dy));
+    await t.pumpAndSettle();
+  }
+
+  Future<void> tap(WidgetTester t, Finder what) async {
+    await t.ensureVisible(what);
+    await t.pumpAndSettle();
+    await t.tap(what);
+    await t.pumpAndSettle();
+  }
+
+  Future<void> close(WidgetTester t) async {
+    await t.tap(find.byType(BackButton));
+    await t.pumpAndSettle();
+  }
+
+  /// Nothing settles while a bar moves.
+  Future<void> tapLineWhileFetching(WidgetTester t) async {
+    await t.tap(find.bySemanticsLabel('Place in your video'));
+    await t.pump();
+  }
+
+  final add = find.widgetWithText(FilledButton, 'Add');
+
   testWidgets('a part of a found song lands on the timeline', (t) async {
     await open(t);
     expect(find.text('A band · 3:20'), findsOneWidget);
 
     await t.tap(find.text('A song'));
     await t.pump(const Duration(seconds: 1));
-    final add = find.widgetWithText(FilledButton, 'Add');
+    await t.pump(const Duration(seconds: 1));
     expect(t.widget<FilledButton>(add).enabled, isFalse, reason: 'on its way');
     source.done.complete(source.file);
     await t.pumpAndSettle();
     // It plays without being asked to.
-    final listen = calls.lastWhere((m) => m.method == 'listen');
-    expect((listen.arguments as Map)['path'], source.file);
-    expect(find.byTooltip('Stop'), findsOneWidget);
-    expect(find.text('0:00 to 3:20'), findsOneWidget);
+    expect(calls.map((m) => m.method), contains('play'));
+    expect(find.text('0:00 to 3:19'), findsOneWidget);
 
-    // Halve it at the end, then put its middle in the middle.
-    final slider = t.getRect(find.byType(RangeSlider));
+    // Halve it at the end, then move the start.
+    final slider = find.byType(RangeSlider);
+    await t.ensureVisible(slider);
+    await t.pumpAndSettle();
+    final box = t.getRect(slider);
     await t.dragFrom(
-      Offset(slider.right - 24, slider.center.dy),
-      Offset(-(slider.width - 48) / 2, 0),
+      Offset(box.right - 24, box.center.dy),
+      Offset(-(box.width - 48) / 2, 0),
     );
     await t.pumpAndSettle();
-    await t.tapAt(Offset(slider.center.dx, slider.top - 28));
+    await t.dragFrom(
+      Offset(box.left + 24, box.center.dy),
+      Offset((box.width - 48) / 4, 0),
+    );
     await t.pumpAndSettle();
-    await t.tap(find.widgetWithText(FilledButton, 'Add'));
+    await t.tap(add);
     await t.pumpAndSettle();
     final media = c.project.media.single;
     expect(media.name, 'A song');
@@ -163,29 +244,143 @@ void main() {
     c.dispose();
   });
 
-  testWidgets('closing the sheet stops fetching or playing', (t) async {
+  testWidgets('sound and video are lined up before it is added', (t) async {
+    film();
+    c.seek(10 * second);
+    final before = c.project;
     await open(t);
     await t.tap(find.text('A song'));
     await t.pump(const Duration(seconds: 1));
-    await t.tapAt(const Offset(10, 10));
+    source.done.complete(source.file);
     await t.pumpAndSettle();
-    expect(find.byType(PartSheet), findsNothing);
+    // The rest of the video is what it is for.
+    expect(find.textContaining('0:00 to 0:50'), findsOneWidget);
+    Clip tried() => c.shown.tracks.last.clips.single;
+    expect(tried().start, 10 * second);
+    expect(tried().duration, 50 * second);
+    expect(c.project, same(before), reason: 'nothing is added yet');
+
+    // Together: one clock for both.
+    await tapLine(t, 'Place in the chosen part', .5);
+    expect(c.position.value / second, closeTo(35, .2));
+    expect(tried().start, 10 * second);
+    await tapLine(t, 'Place in your video', .25);
+    expect(c.position.value / second, closeTo(15, .2));
+    expect(tried().start, 10 * second);
+
+    // Alone: the sound is pulled along under a video that stands still.
+    await tap(t, find.byTooltip('They move together. Tap to move one alone'));
+    await tapLine(t, 'Place in the chosen part', .2);
+    expect(c.position.value / second, closeTo(15, .2));
+    expect(tried().start / second, closeTo(5, .3));
+    final start = tried().start;
+    // And the other way around, the moment of the sound stays.
+    await tapLine(t, 'Place in your video', .5);
+    expect(c.position.value / second, closeTo(30, .2));
+    expect((tried().start - start) / second, closeTo(15, .3));
+    final now = tried().start;
+    await tap(t, find.text('+1'));
+    expect(tried().start - now, c.timeline.frameRate.toTicks(1));
+    await tap(t, find.byTooltip('Start at this moment of your video'));
+    expect(tried().start / second, closeTo(30, .2));
+
+    // The film is silent here, and only here.
+    await tap(t, find.widgetWithText(FilterChip, 'Video'));
+    expect(c.shown.tracks.first.muted, isTrue);
+    expect(c.shown.tracks[1].muted, isFalse);
+    expect(c.project, same(before));
+
+    await t.tap(add);
+    await t.pumpAndSettle();
+    final sounds = c.timeline.tracks.where((t) => t.kind == TrackKind.audio);
+    expect(sounds, hasLength(2));
+    final added = sounds
+        .expand((t) => t.clips)
+        .singleWhere((k) => k.mediaId == c.project.media.last.id);
+    expect(added.start / second, closeTo(30, .2));
+    expect(c.timeline.tracks.any((t) => t.muted), isFalse);
+    expect(c.shown, same(c.timeline));
+    c.undo();
+    expect(c.project.media, hasLength(2), reason: 'one step back');
+    c.dispose();
+  });
+
+  testWidgets('leaving stops fetching and puts all back', (t) async {
+    film();
+    c.seek(10 * second);
+    await open(t);
+    await t.tap(find.text('A song'));
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 1));
+    // The video can be watched meanwhile.
+    await tapLineWhileFetching(t);
+    expect(c.position.value / second, closeTo(30, .2));
+    await t.tap(find.byType(BackButton));
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(ReviewPage), findsNothing);
     expect(source.cancelled, 1);
+    expect(c.position.value, 10 * second);
+    expect(c.shown, same(c.timeline));
 
     await t.tap(find.text('Another song'));
     await t.pump(const Duration(seconds: 1));
     source.done.complete(source.file);
     await t.pumpAndSettle();
     calls.clear();
-    await t.tapAt(const Offset(10, 10));
-    await t.pumpAndSettle();
-    expect(calls.map((m) => m.method), contains('stopListening'));
+    await close(t);
+    expect(calls.map((m) => m.method), contains('pause'));
     expect(source.cancelled, 1);
     expect(source.cleared, 0, reason: 'it may be opened again');
-    await t.tap(find.byType(BackButton));
-    await t.pumpAndSettle();
+    await close(t);
     expect(source.cleared, 1);
-    expect(c.project.media, isEmpty);
+    expect(c.project.media, hasLength(2));
+    c.dispose();
+  });
+
+  testWidgets('a video is fetched in the size to add', (t) async {
+    film();
+    video = true;
+    VideoQuality size(int lines) => VideoQuality(
+      lines: lines,
+      rate: 30,
+      bytes: lines * 100000,
+      picture: '$lines',
+      sound: '140',
+    );
+    source.qualitiesHad = [size(2160), size(1080), size(360)];
+    await open(t);
+    await tap(t, find.widgetWithText(ChoiceChip, '4K'));
+    await tap(t, find.text('Free to reuse'));
+    expect(source.filters.last.lines, FoundLines.fourK);
+    expect(source.filters.last.reusable, isTrue);
+
+    await t.tap(find.text('A song'));
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 1));
+    expect(source.asked.single!.lines, 360, reason: 'enough to choose with');
+    source.done.complete('/tmp/small.mp4');
+    await t.pumpAndSettle();
+    expect(c.shown.width, 1920, reason: 'by itself');
+    expect(c.shown.tracks, hasLength(1));
+    await tap(t, find.text('Over your video'));
+    expect(c.shown.tracks.first.clips, isNotEmpty);
+    expect(c.shown.tracks.last.clips.single.mediaId, 'trial');
+    await tap(t, find.textContaining('2160p'));
+
+    await t.tap(add);
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('Fetching 2160p…'), findsOneWidget);
+    expect(source.asked.last!.lines, 2160);
+    source.done.complete('/tmp/large.mp4');
+    await t.pumpAndSettle();
+    final added = c.project.media.last;
+    expect(added.kind, MediaKind.video);
+    expect(added.path, '/project/large.mp4');
+    final over = c.timeline.tracks.where((t) => t.kind == TrackKind.video);
+    expect(over, hasLength(2));
+    expect(over.last.clips.single.mediaId, added.id);
+    expect(over.last.clips.single.start, 0);
     c.dispose();
   });
 
@@ -202,7 +397,7 @@ void main() {
     await t.pump();
     source.done.complete(source.file);
     await t.pumpAndSettle();
-    expect(find.byTooltip('Stop'), findsOneWidget);
+    expect(t.widget<FilledButton>(add).enabled, isTrue);
     await t.pumpWidget(const SizedBox());
     expect(source.cancelled, 0);
     c.dispose();

@@ -435,8 +435,9 @@ class EditorController extends ChangeNotifier {
 
   Future<void> _updatePreview() async {
     if (!_active || _disposed) return;
-    proxies.use(project.media);
+    proxies.use(this.project.media);
     final shown = this.shown;
+    final project = _trial?.$1 ?? this.project;
     final size = _sizeOf(shown);
     if (size != _previewSize) {
       _previewSize = size;
@@ -497,8 +498,32 @@ class EditorController extends ChangeNotifier {
       from,
       max(from, to - timeline.frameRate.toTicks(1)),
     ),
-    null => ticks.clamp(0, timeline.duration),
+    null => ticks.clamp(0, (_trial?.$2 ?? timeline).duration),
   };
+
+  /// What the preview plays in place of the open timeline, to try something
+  /// before it is added.
+  (Project, Timeline)? _trial;
+  var _beforeTrial = 0;
+
+  /// Plays [timeline] of [project], which are like the open ones but are not
+  /// kept. Ends with [endTryOut].
+  void tryOut(Project project, Timeline timeline) {
+    if (_trial == null) {
+      _beforeTrial = position.value;
+      if (_playing) unawaited(_engine.pause());
+    }
+    _trial = (project, timeline);
+    _rangeChanged();
+  }
+
+  void endTryOut() {
+    if (_trial == null || _disposed) return;
+    _trial = null;
+    unawaited(_engine.pause());
+    position.value = _beforeTrial;
+    unawaited(_updatePreview());
+  }
 
   /// Enough for the picture between the bars, or for the whole screen.
   (int, int) _sizeOf(Timeline t) =>
@@ -522,6 +547,7 @@ class EditorController extends ChangeNotifier {
 
   /// The timeline in the preview: the open one, unless another is compared.
   Timeline get shown =>
+      _trial?.$2 ??
       project.timelines.where((t) => t.id == _comparedId).firstOrNull ??
       timeline;
   String? _comparedId;
@@ -2290,7 +2316,8 @@ class EditorController extends ChangeNotifier {
 
   /// Sound goes to [at], pictures to the end of the main track, or to [at] if
   /// another layer is chosen.
-  /// [part] is the wanted start and length of a sound, in ticks.
+  /// [part] is the wanted start and length, in ticks. A picture that is to lie
+  /// [onTop] gets a layer of its own at [at].
   bool _addMedia(
     MediaFacts facts,
     String path,
@@ -2299,6 +2326,8 @@ class EditorController extends ChangeNotifier {
     (int, int)? part,
     String? address,
     String? author,
+    double volume = 1,
+    bool onTop = false,
   }) {
     final group = randomId();
     final added = run([
@@ -2321,24 +2350,75 @@ class EditorController extends ChangeNotifier {
     // The file can be a little shorter than its web page says.
     final from = min(part?.$1 ?? 0, facts.duration - rate.toTicks(1));
     final length = min(part?.$2 ?? facts.duration, facts.duration - from);
-    final layer = _chosenLayer;
+    final layer = onTop ? null : _chosenLayer;
     final track = sound
         ? _audioTrackFor(at, length, group: group)
         : layer ?? mainTrack;
+    final own = onTop && !sound
+        ? edit('track_add', {'kind': 'video'}, group: group)?.createdIds.single
+        : null;
     final shown = facts.kind == MediaKind.image ? 3 * ticksPerSecond : length;
-    return edit('clip_add', {
-          'trackId': track.id,
-          'mediaId': added.createdIds.single,
-          if (sound)
-            'startFrame': rate.floorFrame(at)
-          else if (layer != null)
-            'startFrame': rate.floorFrame(nextFree(layer.clips, at, shown)),
-          if (part != null) ...{
-            'sourceInFrame': rate.floorFrame(from),
-            'durationFrames': max(1, rate.floorFrame(length)),
-          },
-        }, group: group) !=
-        null;
+    final placed = edit('clip_add', {
+      'trackId': own ?? track.id,
+      'mediaId': added.createdIds.single,
+      if (sound || own != null)
+        'startFrame': rate.floorFrame(at)
+      else if (layer != null)
+        'startFrame': rate.floorFrame(nextFree(layer.clips, at, shown)),
+      if (part != null) ...{
+        'sourceInFrame': rate.floorFrame(from),
+        'durationFrames': max(1, rate.floorFrame(length)),
+      },
+    }, group: group);
+    if (placed == null) return false;
+    if (volume != 1) {
+      edit('clip_set', {
+        'clipId': placed.createdIds.single,
+        'volume': volume,
+      }, group: group);
+    }
+    return true;
+  }
+
+  /// Puts a fetched file in the project without placing it, for the AI.
+  /// Returns its media id.
+  Future<String> keepFound(
+    String file, {
+    required String title,
+    required String address,
+    String? author,
+    required String group,
+  }) async {
+    final facts = await _engine.probe(file);
+    if (facts == null) {
+      throw const EditException('The phone cannot play this file');
+    }
+    final path = await _store.importFile(
+      project.id,
+      File(file),
+      file.split('/').last,
+    );
+    return editor
+        .apply(
+          [
+            CommandCall('media_add', {
+              'kind': facts.kind.name,
+              'path': path,
+              'name': title,
+              'durationTicks': facts.duration,
+              'width': facts.width,
+              'height': facts.height,
+              'hasAudio': facts.hasAudio,
+              if (facts.isHdr) 'isHdr': true,
+              'sourceUrl': address,
+              'sourceAuthor': ?author,
+            }),
+          ],
+          group: group,
+          label: 'AI edit',
+        )
+        .createdIds
+        .single;
   }
 
   // Sound effects
@@ -2365,7 +2445,12 @@ class EditorController extends ChangeNotifier {
     }
   }
 
-  /// Adds a part of a sound from the internet at the playhead.
+  /// What is in a file, or null if the phone cannot play it.
+  Future<MediaFacts?> factsOf(String path) => _engine.probe(path);
+
+  /// Adds a part of a sound or video from the internet. Sounds start [at] a
+  /// moment or the playhead. Videos go to the end of the main track or, if they
+  /// are to lie [onTop], to a layer of their own.
   Future<bool> addFoundSound(
     String file, {
     required String title,
@@ -2373,8 +2458,11 @@ class EditorController extends ChangeNotifier {
     required int from,
     required int length,
     String? author,
+    int? at,
+    double volume = 1,
+    bool onTop = false,
   }) async {
-    final at = position.value;
+    at ??= position.value;
     try {
       final facts = await _engine.probe(file);
       if (facts == null || _disposed) return false;
@@ -2395,6 +2483,8 @@ class EditorController extends ChangeNotifier {
             part: (from, length),
             address: address,
             author: author,
+            volume: volume,
+            onTop: onTop,
           );
     } on PlatformException catch (e) {
       _fail('Could not add the sound: ${e.message}');

@@ -274,16 +274,19 @@ class Bridge {
     );
   }
 
-  /// `/youtube/search?q=` answers with JSON lines, `/youtube/sound?id=` with
-  /// the file.
+  /// `/youtube/search?q=&filter=` answers with JSON lines, `/youtube/formats?id=`
+  /// with JSON, `/youtube/sound?id=` and `/youtube/format?id=&format=` with a
+  /// file.
   Future<void> _onYouTube(HttpRequest request) async {
     final response = request.response;
     final query = request.uri.queryParameters;
     File? file;
     try {
       switch (request.uri.path) {
-        case '/youtube/search':
-          final found = await _youtube.search(query['q'] ?? '');
+        case '/youtube/search' || '/youtube/formats':
+          final found = request.uri.path.endsWith('search')
+              ? await _youtube.search(query['q'] ?? '', query['filter'])
+              : await _youtube.formats(query['id'] ?? '');
           response
             ..headers.contentType = ContentType(
               'text',
@@ -291,8 +294,13 @@ class Bridge {
               charset: 'utf-8',
             )
             ..write(found);
-        case '/youtube/sound':
-          file = await _youtube.download(query['id'] ?? '');
+        case '/youtube/sound' || '/youtube/format':
+          file = request.uri.path.endsWith('sound')
+              ? await _youtube.download(query['id'] ?? '')
+              : await _youtube.download(
+                  query['id'] ?? '',
+                  query['format'] ?? '',
+                );
           response
             ..contentLength = file.lengthSync()
             ..headers.set('x-file-name', file.uri.pathSegments.last);

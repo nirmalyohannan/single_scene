@@ -247,29 +247,39 @@ void main() {
 
   testWidgets('the ways to add media are in a grid', (t) async {
     await open(t);
-    expect(find.text('YouTube'), findsNothing);
+    expect(find.text('YouTube video'), findsNothing);
     Future<void> media() async {
       await t.tap(find.text('Media'));
       await t.pumpAndSettle();
     }
 
     await media();
-    const ways = ['Gallery', 'Camera', 'Files', 'Voice', 'Sounds', 'YouTube'];
+    const ways = [
+      'Gallery',
+      'Camera',
+      'Files',
+      'Voice',
+      'Sounds',
+      'YouTube video',
+      'YouTube sound',
+    ];
     for (final way in ways) {
       expect(find.text(way).hitTestable(), findsOneWidget);
     }
     // More than one row, and the other tools stay.
-    expect({for (final w in ways) t.getCenter(find.text(w)).dy}, hasLength(2));
+    expect({
+      for (final w in ways) t.getCenter(find.text(w)).dy,
+    }, hasLength(greaterThan(1)));
     expect(find.text('Split'), findsOneWidget);
     expect(find.byType(TimelineView).hitTestable(), findsNothing);
     // It goes with a second tap, and with the phone's Back button, which does
     // not leave the project.
     await media();
-    expect(find.text('YouTube'), findsNothing);
+    expect(find.text('YouTube video'), findsNothing);
     await media();
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
-    expect(find.text('YouTube'), findsNothing);
+    expect(find.text('YouTube video'), findsNothing);
     expect(find.byType(TimelineView).hitTestable(), findsOneWidget);
     // Using one shows the timeline that it adds to.
     await media();
@@ -277,7 +287,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tapAt(const Offset(20, 20));
     await t.pumpAndSettle();
-    expect(find.text('YouTube'), findsNothing);
+    expect(find.text('YouTube video'), findsNothing);
     await t.scrollUntilVisible(
       find.text('Find tool'),
       100,

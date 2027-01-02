@@ -1,23 +1,31 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:scene_bridge/client.dart';
 import 'package:scene_core/scene_core.dart';
 
 import 'audio_source.dart';
+import 'search_filter.dart';
 
 /// YouTube, read by the paired computer. It must be running the bridge.
 class YouTubeOnComputer implements AudioSourceProvider {
-  YouTubeOnComputer(this._pairing, {Directory? folder})
-    : _folder = folder ?? defaultFolder;
+  YouTubeOnComputer(
+    this._pairing, {
+    Directory? folder,
+    this.join = YouTubeOnPhone.join,
+  }) : _folder = folder ?? defaultFolder;
 
   static Directory get defaultFolder =>
       Directory('${Directory.systemTemp.path}/youtube');
 
   final Pairing _pairing;
   final Directory _folder;
+
+  /// Puts the two files of a video into one. Replaced in tests.
+  final Future<String> Function(String picture, String? sound, String out) join;
   final _progress = StreamController<(String, double)>.broadcast();
   final _coming = <String, HttpClient>{};
 
@@ -25,10 +33,16 @@ class YouTubeOnComputer implements AudioSourceProvider {
   Stream<(String, double)> get progress => _progress.stream;
 
   @override
-  Future<List<FoundSound>> search(String words) async {
+  Future<List<FoundSound>> search(
+    String words, [
+    SearchFilter filter = const SearchFilter(),
+  ]) async {
     final client = _pairing.newClient();
     try {
-      final answer = await _ask(client, 'search', {'q': words});
+      final answer = await _ask(client, 'search', {
+        'q': words,
+        'filter': ?filter.code,
+      });
       final text = await answer.transform(utf8.decoder).join();
       return [
         for (final line in const LineSplitter().convert(text))
@@ -56,40 +70,90 @@ class YouTubeOnComputer implements AudioSourceProvider {
   }
 
   @override
-  Future<String> download(FoundSound sound) async {
-    final client = _coming[sound.id] = _pairing.newClient();
+  Future<List<VideoQuality>> qualities(FoundSound video) async {
+    final client = _pairing.newClient();
     try {
-      final answer = await _ask(client, 'sound', {'id': sound.id});
-      // Only the kind of file is taken from the answer.
-      final kind = RegExp(r'\.(\w{1,5})$')
-          .firstMatch(answer.headers.value('x-file-name') ?? '')?[1];
-      _folder.createSync(recursive: true);
-      final file = File('${_folder.path}/${sound.id}.${kind ?? 'webm'}');
-      final part = File('${file.path}.part');
-      final out = part.openWrite();
-      var done = 0;
-      try {
-        await for (final data in answer) {
-          out.add(data);
-          done += data.length;
-          _progress.add((sound.id, done / answer.contentLength));
-        }
-      } finally {
-        await out.close();
-      }
-      return part.renameSync(file.path).path;
-    } on IOException {
-      if (_coming[sound.id] == client) rethrow;
-      throw PlatformException(code: 'cancelled');
+      final answer = await _ask(client, 'formats', {'id': video.id});
+      return VideoQuality.read(await answer.transform(utf8.decoder).join());
     } finally {
-      if (_coming[sound.id] == client) _coming.remove(sound.id);
       client.close(force: true);
     }
   }
 
   @override
-  Future<void> cancel(FoundSound sound) async =>
-      _coming.remove(sound.id)?.close(force: true);
+  Future<String> download(FoundSound sound, [VideoQuality? quality]) async {
+    final key = sound.keyOf(quality);
+    final client = _coming[key] = _pairing.newClient();
+    try {
+      if (quality == null) {
+        return await _fetch(client, 'sound', {'id': sound.id}, sound.id, key);
+      }
+      var done = 0;
+      Future<String> part(String format) => _fetch(
+        client,
+        'format',
+        {'id': sound.id, 'format': format},
+        '$key.$format',
+        key,
+        all: quality.bytes,
+        before: done,
+        onDone: (bytes) => done += bytes,
+      );
+      final picture = await part(quality.picture);
+      final tone = quality.sound == null ? null : await part(quality.sound!);
+      final file = File('${_folder.path}/$key.${picture.split('.').last}');
+      await join(picture, tone, file.path);
+      for (final p in [picture, ?tone]) {
+        File(p).deleteSync();
+      }
+      return file.path;
+    } on IOException {
+      if (_coming[key] == client) rethrow;
+      throw PlatformException(code: 'cancelled');
+    } finally {
+      if (_coming[key] == client) _coming.remove(key);
+      client.close(force: true);
+    }
+  }
+
+  /// Copies one file into the folder as [name], with the ending it has on the
+  /// computer. It is one part of [all] bytes, after the first [before].
+  Future<String> _fetch(
+    HttpClient client,
+    String what,
+    Map<String, String> query,
+    String name,
+    String key, {
+    int all = 0,
+    int before = 0,
+    void Function(int bytes)? onDone,
+  }) async {
+    final answer = await _ask(client, what, query);
+    // Only the kind of file is taken from the answer.
+    final kind = RegExp(r'\.(\w{1,5})$')
+        .firstMatch(answer.headers.value('x-file-name') ?? '')?[1];
+    _folder.createSync(recursive: true);
+    final file = File('${_folder.path}/$name.${kind ?? 'webm'}');
+    final part = File('${file.path}.part');
+    final out = part.openWrite();
+    final whole = all > 0 ? all : answer.contentLength;
+    var done = 0;
+    try {
+      await for (final data in answer) {
+        out.add(data);
+        done += data.length;
+        _progress.add((key, min(1, (before + done) / whole)));
+      }
+    } finally {
+      await out.close();
+    }
+    onDone?.call(done);
+    return part.renameSync(file.path).path;
+  }
+
+  @override
+  Future<void> cancel(FoundSound sound, [VideoQuality? quality]) async =>
+      _coming.remove(sound.keyOf(quality))?.close(force: true);
 
   @override
   Future<void> clear() => _clear(_folder);
@@ -114,6 +178,12 @@ class YouTubeOnComputer implements AudioSourceProvider {
     );
   }
 }
+
+/// YouTube as it can be reached now. [pairing] is the computer, if any.
+YouTube youTubeWith(Pairing? pairing) => YouTube(
+  YouTubeOnPhone(),
+  pairing == null ? null : YouTubeOnComputer(pairing),
+);
 
 /// Asks [phone] first and, where that fails, [computer].
 class YouTube implements AudioSourceProvider {
@@ -162,20 +232,27 @@ class YouTube implements AudioSourceProvider {
   }
 
   @override
-  Future<List<FoundSound>> search(String words) =>
-      _try((source) => source.search(words));
+  Future<List<FoundSound>> search(
+    String words, [
+    SearchFilter filter = const SearchFilter(),
+  ]) => _try((source) => source.search(words, filter));
 
   @override
-  Future<String> download(FoundSound sound) {
-    _cancelled.remove(sound.id);
-    return _try((source) => source.download(sound), id: sound.id);
+  Future<List<VideoQuality>> qualities(FoundSound video) =>
+      _try((source) => source.qualities(video));
+
+  @override
+  Future<String> download(FoundSound sound, [VideoQuality? quality]) {
+    final key = sound.keyOf(quality);
+    _cancelled.remove(key);
+    return _try((source) => source.download(sound, quality), id: key);
   }
 
   @override
-  Future<void> cancel(FoundSound sound) async {
-    _cancelled.add(sound.id);
-    await phone.cancel(sound);
-    await computer?.cancel(sound);
+  Future<void> cancel(FoundSound sound, [VideoQuality? quality]) async {
+    _cancelled.add(sound.keyOf(quality));
+    await phone.cancel(sound, quality);
+    await computer?.cancel(sound, quality);
   }
 
   @override

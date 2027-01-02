@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_bridge/client.dart';
 import 'package:scene_bridge/server.dart';
 import 'package:scene_core/scene_core.dart';
+import 'package:single_scene/audio/audio_source.dart';
+import 'package:single_scene/audio/search_filter.dart';
 import 'package:single_scene/ai/ai_session.dart';
 import 'package:single_scene/ai/attachment.dart';
 import 'package:single_scene/ai/background.dart';
@@ -89,6 +91,62 @@ class FakeAi implements AgentProvider {
   }
 }
 
+/// One video, whose files are empty.
+class _YouTube implements AudioSourceProvider {
+  _YouTube(this.dir);
+  final Directory dir;
+  SearchFilter? filter;
+  var waits = false;
+  var cancelled = 0;
+  final _done = Completer<String>();
+
+  /// The lines of every download, or null for sound.
+  final fetched = <int?>[];
+
+  @override
+  Stream<(String, double)> get progress => const Stream.empty();
+  @override
+  Future<List<FoundSound>> search(
+    String words, [
+    SearchFilter filter = const SearchFilter(),
+  ]) async {
+    this.filter = filter;
+    return const [
+      FoundSound(
+        id: 'abcdefghijk',
+        title: 'Green screen',
+        author: 'Someone',
+        duration: 20 * ticksPerSecond,
+        address: 'https://www.youtube.com/watch?v=abcdefghijk',
+      ),
+    ];
+  }
+
+  @override
+  Future<List<VideoQuality>> qualities(FoundSound video) async => [
+    for (final n in [2160, 1080, 360])
+      VideoQuality(lines: n, rate: 30, bytes: 1, picture: '$n', sound: '140'),
+  ];
+  @override
+  Future<String> download(FoundSound sound, [VideoQuality? quality]) async {
+    fetched.add(quality?.lines);
+    if (waits) return _done.future;
+    final name = quality == null ? 'sound.webm' : 'film.mp4';
+    return (await File('${dir.path}/$name').create()).path;
+  }
+
+  @override
+  Future<void> cancel(FoundSound sound, [VideoQuality? quality]) async {
+    cancelled++;
+    if (!_done.isCompleted) {
+      _done.completeError(PlatformException(code: 'cancelled'));
+    }
+  }
+
+  @override
+  Future<void> clear() async {}
+}
+
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null; // Use the real network, on this computer only.
@@ -99,6 +157,7 @@ void main() {
   late FakeAi other;
   late ProjectStore store;
   late AiSession ai;
+  late _YouTube youTube;
   late EditorController c;
   final background = <String>[];
   var asked = const <Object?, Object?>{};
@@ -149,6 +208,7 @@ void main() {
       pairingFile: File('${dir.path}/pairing'),
       choicesFile: File('${dir.path}/choices'),
       memories: Directory('${dir.path}/memories'),
+      youTube: (_) => youTube,
     );
     await ai.pair(
       Pairing(
@@ -729,6 +789,92 @@ void main() {
     ]);
     c.undo();
     expect(c.project, same(before));
+  });
+
+  test('music and footage come from YouTube', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('single_scene/engine'),
+          (call) async => call.method == 'probe'
+              ? {
+                  'kind': '${(call.arguments as Map)['path']}'.endsWith('mp4')
+                      ? 'video'
+                      : 'audio',
+                  'durationUs': 20000000,
+                  'width': 1920,
+                  'height': 1080,
+                  'hasAudio': true,
+                }
+              : null,
+        );
+    youTube = _YouTube(dir);
+    final answers = <Map<String, Object?>>[];
+    Map<String, Object?> read(Map<String, Object?> answer) => (jsonDecode(
+      ((answer['content']! as List).first as Map)['text'] as String,
+    ) as Map).cast<String, Object?>();
+    fake.answer = (r, tool) async {
+      final copy = RegExp(r'\(id (\w+)\)').firstMatch(r.prompt)![1]!;
+      final found = read(
+        await tool('search_youtube', {
+          'query': 'green screen',
+          'resolution': '4k',
+          'reusable': true,
+        }),
+      );
+      answers.add(found);
+      final id = ((found['results']! as List).single as Map)['id'];
+      for (final kind in ['video', 'sound', 'sound']) {
+        answers.add(
+          read(await tool('add_from_youtube', {'videoId': id, 'kind': kind})),
+        );
+      }
+      final placed = await tool('clip_add', {
+        'timelineId': copy,
+        'trackId': c.project.timelineById(copy).tracks.first.id,
+        'mediaId': answers[1]['mediaId'],
+        'sourceInFrame': 30,
+        'durationFrames': 60,
+      });
+      expect(placed['isError'], isNull);
+      for (final wrong in [
+        {'videoId': '../../etc', 'kind': 'video'},
+        {'videoId': id, 'kind': 'all'},
+      ]) {
+        final refused = await tool('add_from_youtube', wrong);
+        expect(refused['isError'], isTrue);
+      }
+      return 'Done';
+    };
+    final before = c.project;
+    await ask('Add a green screen clip');
+    expect(youTube.filter!.lines, FoundLines.fourK);
+    expect(youTube.filter!.reusable, isTrue);
+    expect(youTube.fetched, [1080, null], reason: 'the same sound only once');
+    expect(answers[3]['mediaId'], answers[2]['mediaId']);
+    expect(answers[1]['resolution'], '1080p');
+    final added = c.project.mediaById(answers[1]['mediaId']! as String);
+    expect(added.sourceUrl, 'https://www.youtube.com/watch?v=abcdefghijk');
+    expect(added.sourceAuthor, 'Someone');
+    expect(c.timeline.tracks.first.clips, hasLength(2));
+    c.undo();
+    expect(c.project, same(before));
+  });
+
+  test('a download ends with the request', () async {
+    youTube = _YouTube(dir)..waits = true;
+    fake.answer = (r, tool) async {
+      await tool('add_from_youtube', {
+        'videoId': 'abcdefghijk',
+        'kind': 'sound',
+      });
+      return 'Done';
+    };
+    await until(() => ai.connected && ai.providers.isNotEmpty);
+    ai.send(c, ai.chats.create(), 'Add music', useCopy: true);
+    await until(() => youTube.fetched.isNotEmpty);
+    ai.stop();
+    await until(() => youTube.cancelled == 1);
+    expect(c.project.media, hasLength(1));
   });
 
   test('the chosen model is used, and another computer starts anew', () async {

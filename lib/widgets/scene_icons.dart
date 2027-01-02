@@ -399,6 +399,24 @@ abstract final class SceneIcons {
   /// video-camera
   static const video = IconData(0xe4da, fontFamily: _lines);
 
+  /// music-notes
+  static const youtubeSound = IconData(0xe340, fontFamily: _lines);
+
+  /// link-simple
+  static const linked = IconData(0xe2e6, fontFamily: _lines);
+
+  /// link-simple-break
+  static const unlinked = IconData(0xe2e8, fontFamily: _lines);
+
+  /// repeat
+  static const again = IconData(0xe3f6, fontFamily: _lines);
+
+  /// skip-back
+  static const toStart = IconData(0xe5a4, fontFamily: _lines);
+
+  /// map-pin-line
+  static const startHere = IconData(0xe318, fontFamily: _lines);
+
   /// youtube-logo
   static const youtube = IconData(0xe4fc, fontFamily: _lines);
 }

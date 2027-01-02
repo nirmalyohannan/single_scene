@@ -174,6 +174,55 @@ class ToolHost {
       required: ['timelineId', 'name', 'atFrame'],
     ),
     _tool(
+      searchYouTube,
+      'Search YouTube for music, sounds, stock footage, overlays or green '
+      'screen effects. Returns id, title, author and seconds of each. Use '
+      'reusable unless the user names a certain piece: only then may others '
+      'use it. Add what fits with add_from_youtube.',
+      {
+        'query': {'type': 'string', 'description': 'Words, or a link'},
+        'resolution': {
+          'type': 'string',
+          'enum': ['any', 'hd', '4k'],
+          'description': 'At least this. hd is 720p. Default any',
+        },
+        'length': {
+          'type': 'string',
+          'enum': ['any', 'short', 'medium', 'long'],
+          'description': 'Under 4 minutes, 4 to 20, or over 20. Default any',
+        },
+        'reusable': {
+          'type': 'boolean',
+          'description': 'Only Creative Commons. Default false',
+        },
+      },
+      required: ['query'],
+    ),
+    _tool(
+      addFromYouTube,
+      'Put the sound or the video of a search result in the project, so that '
+      'edits can use it. It does not appear on a timeline by itself: look at '
+      'a video with contact_sheet, then place the part you want with '
+      'clip_add. Can take minutes. Returns its mediaId. Tell the user the '
+      'title and author of what you used.',
+      {
+        'videoId': {'type': 'string', 'description': 'Id from the search'},
+        'kind': {
+          'type': 'string',
+          'enum': ['sound', 'video'],
+          'description': 'Only the sound, or the picture with its sound',
+        },
+        'lines': {
+          'type': 'integer',
+          'minimum': 144,
+          'description':
+              'Least resolution of a video, such as 1080. Default: what the '
+              'open timeline needs',
+        },
+      },
+      required: ['videoId', 'kind'],
+    ),
+    _tool(
       findObject,
       'Find one thing in the picture of a clip and follow it through the whole '
       'clip. Look at the frame with view_frames first, and give a point on the '
@@ -402,6 +451,8 @@ class ToolHost {
   static const openAttachment = 'open_attachment';
   static const attachmentToProject = 'attachment_to_project';
   static const addSoundEffect = 'sound_effect_add';
+  static const searchYouTube = 'search_youtube';
+  static const addFromYouTube = 'add_from_youtube';
   static const findObject = 'object_find';
   static const stabilise = 'clip_stabilise';
   static const followObject = 'clip_follow';

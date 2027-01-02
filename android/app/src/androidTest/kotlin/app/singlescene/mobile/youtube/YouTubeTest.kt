@@ -60,6 +60,35 @@ class YouTubeTest {
         assertEquals("length of the waveform", facts.durationUs / 10_000.0, peaks.size.toDouble(), 100.0)
     }
 
+    /** Both kinds of files that YouTube has, in their smallest size. */
+    @Test
+    fun fetchesVideos() {
+        File(context.cacheDir, "youtube").deleteRecursively()
+        val filtered = timed("filtered") { youtube.search("green screen", "EgYQATABcAE=") }
+        assertTrue("${filtered.size} in 4K to reuse", filtered.size >= 5)
+        val formats = timed("formats") { org.json.JSONArray(youtube.formats(FILM)) }
+        val ids = (0 until formats.length()).map { formats.getJSONObject(it).getString("format_id") }
+        assertTrue("$ids", ids.containsAll(listOf("160", "278", "140", "251")))
+        for ((picture, sound, ending) in listOf(Triple("160", "140", "mp4"), Triple("278", "251", "webm"))) {
+            val seen = ArrayList<Float>()
+            val path = timed(ending) { youtube.downloadVideo(FILM, "$FILM-$ending", picture, sound) { seen += it } }
+            assertTrue(path, path.endsWith("$FILM-$ending.$ending"))
+            assertEquals("only goes up", seen.sorted(), seen)
+            assertEquals(1f, seen.last(), 0.01f)
+            val facts = probeMedia(path)!!
+            assertEquals("video", facts.kind)
+            assertTrue("sound", facts.hasAudio)
+            assertEquals("lines", 144, facts.height)
+            assertEquals("length", 634.6, facts.durationUs / 1e6, 1.0)
+            plays(path)
+            // Every frame that YouTube has, and sound up to the end.
+            assertTrue("waveform", Waveform.of(path).size > 63_000)
+        }
+        val left = File(context.cacheDir, "youtube").listFiles()!!.map { it.name }.filter { !it.endsWith(".peaks") }.sorted()
+        assertEquals(listOf("$FILM-mp4.mp4", "$FILM-webm.webm"), left)
+        youtube.clear()
+    }
+
     /** Whether the player that is used for listening gets on with it. */
     private fun plays(path: String) {
         val player = MediaPlayer()

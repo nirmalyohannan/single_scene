@@ -8,6 +8,9 @@ import 'package:flutter/services.dart';
 import 'package:scene_bridge/client.dart';
 import 'package:scene_core/scene_core.dart';
 
+import '../audio/audio_source.dart';
+import '../audio/search_filter.dart';
+import '../audio/youtube.dart';
 import '../editor/editor_controller.dart';
 import '../editor/depth_tools.dart' show blurBehind;
 import '../editor/follow.dart';
@@ -117,6 +120,7 @@ class AiSession extends ChangeNotifier {
     required this._memories,
     this._secrets = const Secrets(),
     this._apiServer,
+    this.youTube,
   }) {
     _background.onStop = stop;
   }
@@ -130,6 +134,9 @@ class AiSession extends ChangeNotifier {
   final Directory _memories;
   final Secrets _secrets;
   final Uri? _apiServer;
+
+  /// Replaced in tests.
+  final AudioSourceProvider Function(Pairing?)? youTube;
   ClaudeApi? _api;
   List<AiModel>? _apiModels;
   String? _apiProblem;
@@ -736,6 +743,8 @@ class AiSession extends ChangeNotifier {
     final result = switch (name) {
       ToolHost.addSoundEffect => await _addEffect(turn, args),
       ToolHost.attachmentToProject => await _useAttachment(turn, args),
+      ToolHost.searchYouTube => await _searchYouTube(args),
+      ToolHost.addFromYouTube => await _addFromYouTube(turn, args),
       ToolHost.findObject => await _findObject(turn, args),
       ToolHost.findDepth => await _findDepth(turn, args),
       ToolHost.stabilise => await _stabilise(turn, args),
@@ -947,6 +956,135 @@ class AiSession extends ChangeNotifier {
       group: turn.group,
     );
     return {'revision': turn.controller.editor.revision, kind: id};
+  }
+
+  /// What was found lately, by id: adding it needs its title and author.
+  final _found = <String, FoundSound>{};
+
+  AudioSourceProvider get _youTube =>
+      youTube?.call(_pairing) ?? youTubeWith(_pairing);
+
+  Future<Map<String, Object?>> _searchYouTube(Map<String, Object?> args) async {
+    T choose<T>(String name, Map<String, T> all) =>
+        all[args[name] ?? 'any'] ??
+        (throw EditException('"$name" must be one of ${all.keys.join(', ')}'));
+    final query = args['query'];
+    if (query is! String || query.trim().isEmpty) {
+      throw const EditException('"query" is empty');
+    }
+    final filter = SearchFilter(
+      lines: choose('resolution', const {
+        'any': FoundLines.any,
+        'hd': FoundLines.hd,
+        '4k': FoundLines.fourK,
+      }),
+      length: choose('length', {for (final l in FoundLength.values) l.name: l}),
+      reusable: args['reusable'] == true,
+    );
+    final found = await _asked(() => _youTube.search(query.trim(), filter));
+    for (final f in found) {
+      _found[f.id] = f;
+    }
+    return {
+      'results': [
+        for (final f in found)
+          {
+            'id': f.id,
+            'title': f.title,
+            'author': ?f.author,
+            'seconds': (f.duration / ticksPerSecond).round(),
+          },
+      ],
+    };
+  }
+
+  Future<Map<String, Object?>> _addFromYouTube(
+    _Turn turn,
+    Map<String, Object?> args,
+  ) async {
+    final id = args['videoId'];
+    if (id is! String || !RegExp(r'^[\w-]{11}$').hasMatch(id)) {
+      throw const EditException('"videoId" is an id from search_youtube');
+    }
+    final video = switch (args['kind']) {
+      'sound' => false,
+      'video' => true,
+      _ => throw const EditException('"kind" must be sound or video'),
+    };
+    final c = turn.controller;
+    final address = 'https://www.youtube.com/watch?v=$id';
+    final known = c.project.media.where(
+      (m) =>
+          m.sourceUrl == address &&
+          (m.kind == MediaKind.video) == video &&
+          args['lines'] == null,
+    );
+    // Fetching it again would only fill the phone.
+    if (known.firstOrNull case final media?) {
+      return {'revision': c.editor.revision, 'mediaId': media.id};
+    }
+    final source = _youTube;
+    final found =
+        _found[id] ??
+        (await _asked(() => source.search(address)))
+            .where((f) => f.id == id)
+            .firstOrNull ??
+        (throw const EditException('There is no such video'));
+    VideoQuality? size;
+    if (video) {
+      final lines = switch (args['lines']) {
+        null => min(c.timeline.width, c.timeline.height),
+        final int n => n,
+        _ => throw const EditException('"lines" must be a whole number'),
+      };
+      size = VideoQuality.fitting(
+        await _asked(() => source.qualities(found)),
+        lines,
+      );
+      if (size == null) {
+        throw const EditException(
+          'This video cannot be fetched without losing quality',
+        );
+      }
+    }
+    if (_turn != turn) throw const EditException('The request ended');
+    void cancel() => unawaited(source.cancel(found, size));
+    _fetching.add(cancel);
+    final String file;
+    try {
+      file = await _asked(() => source.download(found, size));
+    } finally {
+      _fetching.remove(cancel);
+      // It may have taken longer than the phone waits for an answer.
+      _watchIdle();
+    }
+    if (_turn != turn) throw const EditException('The request ended');
+    final media = await c.keepFound(
+      file,
+      title: found.title,
+      address: address,
+      author: found.author,
+      group: turn.group,
+    );
+    return {
+      'revision': c.editor.revision,
+      'mediaId': media,
+      'seconds': c.project.mediaById(media).duration / ticksPerSecond,
+      'resolution': ?size?.label,
+    };
+  }
+
+  /// These end the downloads that the AI waits for.
+  final _fetching = <void Function()>{};
+
+  static Future<T> _asked<T>(Future<T> Function() ask) async {
+    try {
+      return await ask();
+    } on PlatformException catch (e) {
+      throw EditException(
+        e.code == 'cancelled' ? 'Cancelled' : e.message ?? 'YouTube failed',
+      );
+    }
   }
 
   static Future<Map<String, Object?>> _addEffect(
@@ -1471,6 +1609,9 @@ class AiSession extends ChangeNotifier {
     _idle?.cancel();
     final controller = turn.controller;
     if (turn.searching) unawaited(controller.engine.cancelExport());
+    for (final cancel in _fetching.toList()) {
+      cancel();
+    }
     final copied = turn.copied;
     if (copied != null && controller.editor.revision == copied.revision) {
       // Nothing was edited, so the copy is of no use.

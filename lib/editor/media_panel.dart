@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:scene_bridge/client.dart';
 
-import '../audio/audio_source.dart';
 import '../audio/find_sound_page.dart';
 import '../audio/youtube.dart';
 import '../theme.dart';
@@ -63,22 +62,24 @@ List<ToolItem> mediaWays(
       builder: (_) => SoundsSheet(controller: c),
     ),
   ),
-  ToolItem(
-    SceneIcons.youtube,
-    'YouTube',
-    () => Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => FindSoundPage(
-          controller: c,
-          source: YouTube(YouTubeOnPhone(), switch (pairing()) {
-            null => null,
-            final p => YouTubeOnComputer(p),
-          }),
+  for (final (icon, label, video) in const [
+    (SceneIcons.youtube, 'YouTube video', true),
+    (SceneIcons.youtubeSound, 'YouTube sound', false),
+  ])
+    ToolItem(
+      icon,
+      label,
+      () => Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => FindSoundPage(
+            controller: c,
+            source: youTubeWith(pairing()),
+            video: video,
+          ),
         ),
       ),
     ),
-  ),
   if (c.nestable.isNotEmpty)
     ToolItem(
       SceneIcons.nested,

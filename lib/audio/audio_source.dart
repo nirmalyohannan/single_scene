@@ -3,8 +3,9 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import '../engine/media_engine.dart';
+import 'search_filter.dart';
 
-/// A sound that was found on the internet. Its length is in ticks.
+/// A sound or video that was found on the internet. Its length is in ticks.
 class FoundSound {
   const FoundSound({
     required this.id,
@@ -23,24 +24,35 @@ class FoundSound {
   final String address;
   final String? author;
   final String? picture;
+
+  /// What it is called while it is fetched: a video has several sizes.
+  String keyOf(VideoQuality? quality) =>
+      quality == null ? id : '$id-v${quality.lines}';
 }
 
-/// Finds sounds and copies them to the phone. Failures are
+/// Finds sounds and videos and copies them to the phone. Failures are
 /// [PlatformException]s with a message for the user, and the code "cancelled"
 /// after [cancel].
 abstract interface class AudioSourceProvider {
   /// [words] can also be a link to one item.
-  Future<List<FoundSound>> search(String words);
+  Future<List<FoundSound>> search(
+    String words, [
+    SearchFilter filter = const SearchFilter(),
+  ]);
+
+  /// The sizes in which a video can be had, the best first.
+  Future<List<VideoQuality>> qualities(FoundSound video);
 
   /// Returns a temporary file with the sound as the source has it. Asking again
   /// gives the same file, so it can be heard first and then imported.
-  Future<String> download(FoundSound sound);
-  Future<void> cancel(FoundSound sound);
+  /// With a [quality] it is the video in that size, with its sound.
+  Future<String> download(FoundSound sound, [VideoQuality? quality]);
+  Future<void> cancel(FoundSound sound, [VideoQuality? quality]);
 
   /// Deletes the fetched files that were not imported.
   Future<void> clear();
 
-  /// The id of a sound and how much of it has arrived, 0 to 1.
+  /// The [FoundSound.keyOf] of a file and how much of it has arrived, 0 to 1.
   Stream<(String, double)> get progress;
 }
 
@@ -63,9 +75,16 @@ class YouTubeOnPhone implements AudioSourceProvider {
   Stream<(String, double)> get progress => _progress.stream;
 
   @override
-  Future<List<FoundSound>> search(String words) async => [
+  Future<List<FoundSound>> search(
+    String words, [
+    SearchFilter filter = const SearchFilter(),
+  ]) async => [
     for (final map
-        in await _channel.invokeListMethod<Map>('search', words) ?? [])
+        in await _channel.invokeListMethod<Map>('search', {
+              'words': words,
+              'filter': filter.code,
+            }) ??
+            [])
       FoundSound(
         id: map['id'] as String,
         title: map['title'] as String,
@@ -77,17 +96,40 @@ class YouTubeOnPhone implements AudioSourceProvider {
   ];
 
   @override
-  Future<String> download(FoundSound sound) => _coming[sound.id] ??= _channel
-      .invokeMethod<String>('download', sound.id)
-      .then((path) => path!)
-      .whenComplete(() {
-        // Not returned: it would wait for itself.
-        unawaited(_coming.remove(sound.id));
-      });
+  Future<List<VideoQuality>> qualities(FoundSound video) async =>
+      VideoQuality.read(
+        (await _channel.invokeMethod<String>('formats', video.id))!,
+      );
 
   @override
-  Future<void> cancel(FoundSound sound) =>
-      _channel.invokeMethod('cancel', sound.id);
+  Future<String> download(FoundSound sound, [VideoQuality? quality]) {
+    final key = sound.keyOf(quality);
+    return _coming[key] ??= _channel
+        .invokeMethod<String>(
+          'download',
+          quality == null
+              ? {'id': sound.id}
+              : {
+                  'id': sound.id,
+                  'key': key,
+                  'picture': quality.picture,
+                  'sound': quality.sound,
+                },
+        )
+        .then((path) => path!)
+        .whenComplete(() {
+          // Not returned: it would wait for itself.
+          unawaited(_coming.remove(key));
+        });
+  }
+
+  /// Puts a picture and a sound, as YouTube has them, into one file.
+  static Future<String> join(String picture, String? sound, String out) async =>
+      (await _channel.invokeMethod<String>('join', [picture, sound, out]))!;
+
+  @override
+  Future<void> cancel(FoundSound sound, [VideoQuality? quality]) =>
+      _channel.invokeMethod('cancel', sound.keyOf(quality));
 
   @override
   Future<void> clear() => _channel.invokeMethod('clear');

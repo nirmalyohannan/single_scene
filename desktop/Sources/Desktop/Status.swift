@@ -56,6 +56,8 @@ struct Job: Decodable, Equatable {
         case "get_transcript": "Listening to the speech"
         case "open_attachment": "Opening your files"
         case "sound_effect_add": "Adding a sound effect"
+        case "search_youtube": "Searching YouTube"
+        case "add_from_youtube": "Fetching from YouTube"
         case "undo_my_edits": "Undoing"
         default: "Editing"
         }

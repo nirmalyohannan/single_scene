@@ -29,17 +29,23 @@ class YouTubeOnComputer {
   );
 
   /// What yt-dlp says about each result, one JSON object per line.
-  /// [words] can also be a link to one video.
-  Future<String> search(String words) async {
+  /// [words] can also be a link to one video. [filter] is the `sp` of
+  /// YouTube's own search page.
+  Future<String> search(String words, [String? filter]) async {
     final linked = _link.firstMatch(words)?[1];
     final process = await _start([
       '--dump-json',
       '--flat-playlist',
       '--no-playlist',
+      '--playlist-items',
+      '1:20',
       '--',
-      linked == null
-          ? 'ytsearch20:$words'
-          : 'https://www.youtube.com/watch?v=$linked',
+      if (linked != null)
+        'https://www.youtube.com/watch?v=$linked'
+      else if (filter == null)
+        'ytsearch20:$words'
+      else
+        '${Uri.https('www.youtube.com', '/results', {'search_query': words, 'sp': filter})}',
     ]);
     final errors = process.stderr.transform(utf8.decoder).join();
     final found = await process.stdout.transform(utf8.decoder).join();
@@ -49,16 +55,45 @@ class YouTubeOnComputer {
     return found;
   }
 
-  /// Puts the best sound, as YouTube has it, into a new folder in [folder].
-  /// The caller deletes that folder.
-  Future<File> download(String id) async {
+  /// The formats of a video as JSON, with what is needed to choose one.
+  Future<String> formats(String id) async {
+    if (!_id.hasMatch(id)) throw YouTubeProblem('This is not a YouTube video');
+    final process = await _start([
+      '--no-playlist',
+      '--print',
+      formatFields,
+      '--',
+      'https://www.youtube.com/watch?v=$id',
+    ]);
+    final errors = process.stderr.transform(utf8.decoder).join();
+    final found = await process.stdout.transform(utf8.decoder).join();
+    if (await process.exitCode != 0) {
+      throw YouTubeProblem(_reason(await errors));
+    }
+    return found;
+  }
+
+  /// Also in YouTubeAudio.kt.
+  static const formatFields =
+      '%(formats.:.{format_id,width,height,fps,vcodec,acodec,protocol,'
+      'dynamic_range,filesize,filesize_approx,format_note,abr,audio_channels,'
+      'language_preference})j';
+  static const _bestSound =
+      'bestaudio[audio_channels<=?2][protocol^=http]/bestaudio';
+
+  /// Puts the best sound, or the given [format], as YouTube has it, into a new
+  /// folder in [folder]. The caller deletes that folder.
+  Future<File> download(String id, [String format = _bestSound]) async {
+    if (format != _bestSound && !RegExp(r'^[\w-]{1,20}$').hasMatch(format)) {
+      throw YouTubeProblem('This is not a format');
+    }
     if (!_id.hasMatch(id)) throw YouTubeProblem('This is not a YouTube video');
     folder.createSync(recursive: true);
     final target = await folder.createTemp('sound');
     try {
       final process = await _start([
         '-f',
-        'bestaudio[audio_channels<=?2][protocol^=http]/bestaudio',
+        format,
         '--no-playlist',
         '--fixup',
         'never',
