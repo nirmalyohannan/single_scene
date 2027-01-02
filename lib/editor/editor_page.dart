@@ -935,16 +935,28 @@ class _Tools extends StatelessWidget {
         if (c.recording)
           _Tool(SceneIcons.stopRecording, 'Stop recording', c.stopVoice),
         for (final tool in tools)
-          _Tool(
-            tool.icon,
-            tool.label,
-            // A second tap closes what it opened.
-            tool.selected ? () => onPanel(null) : tool.onTap,
-            selected: tool.selected,
-            onRefused: tool.why == null
-                ? null
-                : () => c.report(tool.why!, NoticeKind.warning),
-          ),
+          if (tool.id == 'Split' && hasClips)
+            // Only this one depends on where the playhead is.
+            ValueListenableBuilder(
+              valueListenable: c.position,
+              builder: (_, _, _) => _Tool(
+                tool.icon,
+                tool.label,
+                c.canSplit ? c.split : null,
+                onRefused: c.split,
+              ),
+            )
+          else
+            _Tool(
+              tool.icon,
+              tool.label,
+              // A second tap closes what it opened.
+              tool.selected ? () => onPanel(null) : tool.onTap,
+              selected: tool.selected,
+              onRefused: tool.why == null
+                  ? null
+                  : () => c.report(tool.why!, NoticeKind.warning),
+            ),
         _Tool(
           SceneIcons.search,
           'Find tool',
@@ -971,7 +983,7 @@ class _Tools extends StatelessWidget {
 class _ToolRow extends StatelessWidget {
   const _ToolRow({this.pinned, required this.tools});
   final Widget? pinned;
-  final List<_Tool> tools;
+  final List<Widget> tools;
 
   @override
   Widget build(BuildContext context) => SizedBox(

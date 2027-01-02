@@ -145,6 +145,38 @@ void main() {
     expect(t.getTopLeft(clips.last).dx, closeTo(cut, 1), reason: 'it follows');
   });
 
+  testWidgets('a clip cannot be split at its ends', (t) async {
+    await open(t);
+    bool usable() =>
+        t
+            .widget<TextButton>(
+              find.ancestor(
+                of: find.text('Split'),
+                matching: find.byType(TextButton),
+              ),
+            )
+            .style!
+            .foregroundColor!
+            .resolve({}) ==
+        Colors.white;
+    expect(usable(), isFalse, reason: 'at the start');
+    final clip = find.bySemanticsLabel('Clip Photo');
+    await t.tapAt(t.getTopLeft(clip) + const Offset(60, 20));
+    await t.pumpAndSettle();
+    await t.dragFrom(const Offset(300, 600), const Offset(-60, 0));
+    await t.pumpAndSettle();
+    expect(usable(), isTrue);
+    await t.dragFrom(const Offset(300, 600), const Offset(-600, 0));
+    await t.pumpAndSettle();
+    expect(usable(), isFalse, reason: 'at the end');
+    await t.tap(find.text('Split'));
+    await t.pump();
+    expect(find.textContaining('Move the playhead away'), findsOneWidget);
+    await t.pumpAndSettle(const Duration(seconds: 5));
+    expect(clip, findsOneWidget);
+    expect(find.bySemanticsLabel('Transition'), findsNothing);
+  });
+
   /// Holds [clip] and drags it, without letting go.
   Future<TestGesture> hold(WidgetTester t, Finder clip, Offset by) async {
     final finger = await t.startGesture(

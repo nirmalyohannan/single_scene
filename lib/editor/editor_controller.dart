@@ -1857,14 +1857,30 @@ class EditorController extends ChangeNotifier {
     }
   }
 
+  /// The clip that [split] would cut: the selected one, or the main one. The
+  /// playhead stops on the last frame of a clip, so a cut there would only
+  /// leave a single frame behind.
+  Clip? get _toSplit {
+    final at = _frameStart;
+    final frame = timeline.frameRate.toTicks(1);
+    bool inside(Clip c) => at > c.start && at + frame < c.end;
+    final chosen = selected;
+    return chosen == null
+        ? mainTrack.clips.where(inside).firstOrNull
+        : inside(chosen.$2)
+        ? chosen.$2
+        : null;
+  }
+
+  /// Whether the playhead is where a clip can be split.
+  bool get canSplit => _toSplit != null;
+
   /// Cuts the selected clip, or the main clip, at the playhead.
   void split() {
-    final at = _frameStart;
-    bool under(Clip c) => at > c.start && at < c.end;
-    final clip = selected?.$2 ?? mainTrack.clips.where(under).firstOrNull;
-    if (clip == null || !under(clip)) {
+    final clip = _toSplit;
+    if (clip == null) {
       return _say(
-        'Move the playhead inside a clip to split it',
+        'Move the playhead away from the ends of the clip to split it',
         NoticeKind.warning,
       );
     }
