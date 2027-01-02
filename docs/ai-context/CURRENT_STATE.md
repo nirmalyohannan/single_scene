@@ -201,7 +201,9 @@ Built on 2027-01-01 and 2027-01-02, asked for by the owner. Checked on the emula
 - While trying, the preview shows a copy of the timeline that is never saved (`TryOut`). One clock, that of the timeline, moves both.
 - The filter "Free to reuse" is YouTube's own Creative Commons filter. It says nothing about music that somebody used without asking.
 - `sp` codes of YouTube's search address are made in `SearchFilter.code`; if filters stop working, look there first.
-- Not tried: a real AI using the YouTube tools, and videos through the computer with the phone. The Mac app in /Applications must be updated for the latter.
+- Round corners are `ClipProp.corners`, drawn in the layer shader of `Compositor.kt`. Text and drawings have no visible edges, so they ignore it.
+- Playlists are in `projects/playlists.json`, with titles and addresses only. A sound that YouTube removes cannot be used any more.
+- Not tried: a real AI using the YouTube and playlist tools, and videos through the computer with the phone. The Mac app in /Applications must be updated for the latter.
 
 ## Still open on the Find X9
 

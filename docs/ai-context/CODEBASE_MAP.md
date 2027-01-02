@@ -57,6 +57,7 @@
 | Sound from YouTube | `lib/audio/audio_source.dart`, `lib/audio/find_sound_page.dart`, `android/app/src/main/kotlin/app/singlescene/mobile/YouTubeAudio.kt`, `android/app/src/main/kotlin/app/singlescene/mobile/YouTubeChannel.kt` | `AudioSourceProvider`, `YouTubeOnPhone`, `FindSoundPage`, `PartSheet`, `YouTubeAudio` |
 | Videos from YouTube, sizes, filters | `lib/audio/search_filter.dart`, `android/app/src/main/kotlin/app/singlescene/mobile/Joiner.kt` | `SearchFilter`, `VideoQuality`, `join()` |
 | Trying a sound or video with the timeline | `lib/audio/review_page.dart`, `lib/audio/try_out.dart`, `lib/editor/editor_controller.dart` | `ReviewPage`, `TryOut`, `EditorController.tryOut()` |
+| Playlists of sounds | `lib/audio/playlists.dart`, `lib/audio/playlist_pages.dart`, `lib/data/project_store.dart` | `Playlists`, `KeepButton`, `ProjectStore.playlists`; AI tools `list_playlists`, `save_to_playlist` |
 | Volume as a line with nodes | `lib/editor/volume_graph.dart` | `VolumeGraph` |
 | Any colour, saved text styles | `lib/widgets/colour_row.dart`, `lib/editor/text_styles.dart`, `lib/settings/text_styles_page.dart` | `ColourRow`, `SavedTextStyle` |
 | YouTube for the AI | `packages/scene_core/lib/src/tools.dart`, `lib/ai/ai_session.dart` | `ToolHost.searchYouTube`, `ToolHost.addFromYouTube` |

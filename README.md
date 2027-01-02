@@ -19,7 +19,7 @@
 - Text, stickers and pictures that go along with something in the video, or stay at a place of the scene; a person kept in the middle; a face or number plate hidden wherever it goes
 - With a small download each: brighten dark footage, clear haze, slow motion that understands movement, fine edges when cutting out people, and hair, skin or clothes as a selection for colours
 - Finding videos on YouTube, such as green screen effects, filtered by resolution and by licence, and adding a part of them in the size you choose
-- Perspective for any clip, and movements with which it appears and leaves
+- Round corners and perspective for any clip, and movements with which it appears and leaves
 - Undo that survives closing the app; backups of projects in one file
 - Small copies of large videos for the preview, if you want them. Exports always use the originals
 
@@ -32,7 +32,7 @@
 - 32 fonts for many scripts, your own fonts, and text effects; any colour, a shadow in detail, and your own styles in every project
 - Voice-over, noise reduction, ducking, beat markers, cutting silences, sound effects
 - Speech cleaned of everything else, and any sound split into speech, music and other sounds, on the phone
-- Finding sound on YouTube, and trying it together with your video before adding it
+- Finding sound on YouTube, and trying it together with your video before adding it, and keeping it in playlists for later projects
 - Volume as a line with nodes over the sound
 - Captions made on the phone, with the phone's own speech model; SRT and WebVTT files
 
@@ -59,7 +59,7 @@ AI apps that support MCP can also edit the project that is open on the phone.
 </p>
 <p align="center"><sub>The Mac app, with example data</sub></p>
 
-**What leaves the phone:** your request, the layout of the project, small pictures of the footage, the words said in it and files that you attach go to the AI service that you chose, through your Mac or, with an API key, directly. The video files themselves stay on the phone, unless you attach one. Without Auto Edit, the app only goes online for YouTube: to search, to fetch sound and to update yt-dlp. More in [docs/DESKTOP_AI.md](docs/DESKTOP_AI.md).
+**What leaves the phone:** your request, the layout of the project, small pictures of the footage, the words said in it, files that you attach and, if the AI looks them up, the titles in your playlists go to the AI service that you chose, through your Mac or, with an API key, directly. The video files themselves stay on the phone, unless you attach one. Without Auto Edit, the app only goes online for YouTube: to search, to fetch sound and video, to show their pictures and to update yt-dlp. More in [docs/DESKTOP_AI.md](docs/DESKTOP_AI.md).
 
 ## Install
 
