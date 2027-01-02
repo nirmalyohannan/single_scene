@@ -113,7 +113,8 @@ class _ReviewPageState extends State<ReviewPage> {
           message: 'The phone cannot play this file',
         );
       }
-      _try.setFile(path, facts);
+      await _try.setFile(path, facts);
+      if (!mounted) return;
       setState(() => _path = path);
       if (!_c.playing) _c.togglePlay();
       final peaks = await _c.peaksOf(path);
@@ -194,11 +195,11 @@ class _ReviewPageState extends State<ReviewPage> {
       spacing: 8,
       children: [
         Text(
-          size == null
-              ? 'Fetching the sound…'
-              : _adding
+          _adding && size != null
               ? 'Fetching ${size.label}…'
-              : 'Fetching the video…',
+              : widget.video
+              ? 'Fetching the video…'
+              : 'Fetching the sound…',
           style: const TextStyle(color: SceneColors.muted, fontSize: 12),
         ),
         LinearProgressIndicator(
@@ -332,6 +333,27 @@ class _ReviewPageState extends State<ReviewPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _label('Trim', '${clockTime(_try.from)} to ${clockTime(_try.to)}'),
+        // By ear, which is finer than the handles in a long mix.
+        Row(
+          spacing: 8,
+          children: [
+            for (final (label, trim) in [
+              ('Begin at this moment', _try.trimStart),
+              ('End at this moment', _try.trimEnd),
+            ])
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: trim,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    textStyle: const TextStyle(fontSize: 12),
+                  ),
+                  child: Text(label),
+                ),
+              ),
+          ],
+        ),
         Stack(
           alignment: Alignment.center,
           children: [
@@ -377,6 +399,9 @@ class _ReviewPageState extends State<ReviewPage> {
                 avatar: Icon(
                   _try.muted.contains(id) ? SceneIcons.mute : SceneIcons.sound,
                   size: 18,
+                  color: _try.muted.contains(id)
+                      ? SceneColors.muted
+                      : Colors.black,
                 ),
                 label: Text(name),
                 selected: !_try.muted.contains(id),
@@ -403,7 +428,7 @@ class _ReviewPageState extends State<ReviewPage> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       if (_sizes.isNotEmpty)
-        ChoiceRow(label: 'Size', [
+        ChoiceRow([
           for (final size in _sizes)
             ChoiceChip(
               showCheckmark: false,
@@ -421,7 +446,7 @@ class _ReviewPageState extends State<ReviewPage> {
       if (_try.total > 0)
         ChoiceRow(label: 'Place', [
           for (final (alone, name) in const [
-            (true, 'On its own'),
+            (true, 'After your video'),
             (false, 'Over your video'),
           ])
             ChoiceChip(

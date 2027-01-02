@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -21,7 +22,7 @@ class TryOut extends ChangeNotifier {
     // As long as the rest of the video, which is what most people want.
     to = !video && room >= ticksPerSecond ? min(room, length) : length;
     c.position.addListener(_onMoved);
-    _show();
+    unawaited(_show());
   }
 
   static const _id = 'trial';
@@ -75,7 +76,7 @@ class TryOut extends ChangeNotifier {
   set alone(bool on) {
     final into = heard - from;
     _alone = on;
-    _show();
+    unawaited(_show());
     // By itself, its own clock is that of the preview.
     c.seek(_begins + into);
     notifyListeners();
@@ -114,8 +115,8 @@ class TryOut extends ChangeNotifier {
     ];
   }
 
-  /// Plays [path] from now on, which has arrived.
-  void setFile(String path, MediaFacts facts) {
+  /// Uses [path] from now on, which has arrived. Done once it can play.
+  Future<void> setFile(String path, MediaFacts facts) {
     _media = MediaItem(
       id: _id,
       kind: facts.kind,
@@ -130,20 +131,21 @@ class TryOut extends ChangeNotifier {
     length = min(length, facts.duration);
     to = min(to, length);
     from = min(from, to - _rate.toTicks(1));
-    _show();
+    final shown = _show();
     notifyListeners();
+    return shown;
   }
 
   void mute(String track, bool on) {
     on ? muted.add(track) : muted.remove(track);
-    _show();
+    unawaited(_show());
     notifyListeners();
   }
 
   /// [done] is false while the finger is still down.
   void setVolume(double volume, {bool done = true}) {
     _volume = volume;
-    if (done) _show();
+    if (done) unawaited(_show());
     notifyListeners();
   }
 
@@ -152,14 +154,28 @@ class TryOut extends ChangeNotifier {
   void setPart(int from, int to, {bool done = true}) {
     this.from = max(0, from);
     this.to = min(max(to, this.from + _rate.toTicks(1)), length);
-    if (done) _show();
+    if (done) unawaited(_show());
     notifyListeners();
+  }
+
+  /// Begins the part with what is heard now. What is left stays where it is
+  /// in the video.
+  void trimStart() {
+    final cut = heard - from;
+    if (!_alone) start = max(0, _whole(start + cut));
+    setPart(from + cut, to);
+    if (_alone) c.seek(0);
+  }
+
+  /// Ends the part with what is heard now.
+  void trimEnd() {
+    if (heard > from) setPart(from, heard);
   }
 
   /// Begins at another moment of the video.
   void setStart(int ticks, {bool done = true}) {
     start = max(0, _whole(ticks));
-    if (done) _show();
+    if (done) unawaited(_show());
     notifyListeners();
   }
 
@@ -178,7 +194,7 @@ class TryOut extends ChangeNotifier {
       if (inside) {
         setStart(ticks - (heard - from), done: done);
       } else if (done) {
-        _show();
+        unawaited(_show());
       }
     }
     c.seek(ticks);
@@ -200,7 +216,7 @@ class TryOut extends ChangeNotifier {
 
   int get _lastMoment => _begins + to - from - _rate.toTicks(1);
 
-  void _show() {
+  Future<void> _show() {
     final media = _media;
     final clip = media == null
         ? null
@@ -241,7 +257,7 @@ class TryOut extends ChangeNotifier {
         ],
       );
     }
-    c.tryOut(
+    return c.tryOut(
       c.project.copyWith(
         media: [...c.project.media, ?media],
         timelines: [

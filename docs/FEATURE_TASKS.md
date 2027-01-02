@@ -66,6 +66,7 @@ Edits has only "Add version" in the project menu (S).
 - [x] P8 Heart, star and hand-drawn masks (+)
 - [x] P8 Selections: parts of a clip (a shape, a drawn line, the people or the background) with colours and effects of their own (+)
 - [x] P4 Green screen (S)
+- [x] Every clip can appear and leave with the transitions' own movements; perspective, turn in space, and 10 more ways of blending (owner, 2027-01-01)
 - [x] P7 Cutout of people (S), on the phone (ADR 0007). Tried with a real person: clean edges, no flicker. Someone behind stays visible while they touch the outline of the main person
 - [x] P4 Effects (S), 11 to start with: blur, glow, pixels, wave, glitch, colour split, screen lines, grain, flicker, shake, pulse
 
@@ -101,13 +102,17 @@ Edits has only "Add version" in the project menu (S).
 - [x] P4 Audio FX (S); noise reduction, ducking, loudness normalisation (+)
 - [x] P4 Sound FX library (S); 12 sounds made by `tool/make_sounds.py`, so no licence is needed
 - [x] P4 Cut silences (S)
+- [x] Volume as a line with nodes over the sound (owner, 2027-01-01)
 
 ### YouTube audio search (R)
 
 - [x] P5 Search with thumbnail, title, channel, duration
 - [x] P5 Preview before import
 - [x] P5 Import with progress and cancel; best audio stream, no needless re-encode
-- [x] P5 Pick a section before adding it to the timeline; a tap opens the sheet and plays
+- [x] P5 Pick a section before adding it to the timeline
+- [x] A page of its own plays the sound together with the open timeline: one Play button, both can be moved together or alone, trimming, other tracks muted, volume (owner, 2027-01-01)
+- [x] Videos too, with filters for HD, 4K, free to reuse and length, and a choice of size before adding (owner, 2027-01-01)
+- [x] The AI can search YouTube and add from it (owner, 2027-01-01)
 - [x] P5 Delete fetched sounds that were not added
 - [x] P5 Store source URL, title and channel with the media item
 - [x] P5 Update the extractor without an app release

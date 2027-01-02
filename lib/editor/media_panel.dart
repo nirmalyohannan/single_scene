@@ -148,10 +148,13 @@ class MediaPanel extends StatelessWidget {
             spacing: 8,
             children: [
               Icon(way.icon, size: 26),
-              Text(
-                way.label,
-                maxLines: 1,
-                style: const TextStyle(fontSize: 12),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  way.label,
+                  maxLines: 1,
+                  style: const TextStyle(fontSize: 12),
+                ),
               ),
             ],
           ),

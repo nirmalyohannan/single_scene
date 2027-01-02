@@ -18,6 +18,8 @@
 - Stabilising of shaky videos, also as if from a tripod, without a new file
 - Text, stickers and pictures that go along with something in the video, or stay at a place of the scene; a person kept in the middle; a face or number plate hidden wherever it goes
 - With a small download each: brighten dark footage, clear haze, slow motion that understands movement, fine edges when cutting out people, and hair, skin or clothes as a selection for colours
+- Finding videos on YouTube, such as green screen effects, filtered by resolution and by licence, and adding a part of them in the size you choose
+- Perspective for any clip, and movements with which it appears and leaves
 - Undo that survives closing the app; backups of projects in one file
 - Small copies of large videos for the preview, if you want them. Exports always use the originals
 
@@ -27,10 +29,11 @@
 - Camera log footage (O-Log, S-Log3, V-Log, C-Log3, LogC and others), HLG, HDR10 and Dolby Vision recordings that are HLG based
 
 **Sound and text**
-- 32 fonts for many scripts, your own fonts, and text effects
+- 32 fonts for many scripts, your own fonts, and text effects; any colour, a shadow in detail, and your own styles in every project
 - Voice-over, noise reduction, ducking, beat markers, cutting silences, sound effects
 - Speech cleaned of everything else, and any sound split into speech, music and other sounds, on the phone
-- Finding and importing sound from YouTube
+- Finding sound on YouTube, and trying it together with your video before adding it
+- Volume as a line with nodes over the sound
 - Captions made on the phone, with the phone's own speech model; SRT and WebVTT files
 
 **Export**
@@ -113,7 +116,7 @@ Issues and pull requests are welcome. Please run the tests above and add some fo
 
 ## Use of YouTube
 
-Only import sound that you have the right to use. You are responsible for following YouTube's terms and the law where you live.
+Only import sound and video that you have the right to use. You are responsible for following YouTube's terms and the law where you live.
 
 ## Licence
 

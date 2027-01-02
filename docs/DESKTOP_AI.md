@@ -43,7 +43,7 @@ Your files, videos and the chats that you see stay on the phone. On the Mac:
 | Identity, pairing secret, list of its conversations | `~/Library/Application Support/SingleSceneBridge/` | Stays; about 16 KB |
 | Phones and requests of the last 30 days: AI, model, project name, time and tokens, but no words of the chat | `…/SingleSceneBridge/activity.json` | After 30 days |
 | Working folder: one log, a settings file during a request | `…/SingleSceneBridge/work/` | At the next start or once a day |
-| YouTube helper `yt-dlp`, only if the phone needed the Mac for YouTube | `…/SingleSceneBridge/youtube/` | One file, replaced; songs are deleted once sent |
+| YouTube helper `yt-dlp`, only if the phone needed the Mac for YouTube | `…/SingleSceneBridge/youtube/` | One file, replaced; songs and videos are deleted once sent |
 | Conversations of Claude Code, with the small pictures it saw | `~/.claude/projects/-Users-<you>-Library-Application-Support-SingleSceneBridge-work/` | With the chat or project, or 30 days after the last use |
 | Logs of Claude Code | `~/Library/Caches/claude-cli-nodejs/…SingleSceneBridge-work/` | At the next start or once a day |
 | Conversations of Antigravity, with pictures | `~/.gemini/antigravity-cli/conversations/`, `brain/`, `annotations/` | With the chat or project, or 30 days after the last use |

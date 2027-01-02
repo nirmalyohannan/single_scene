@@ -284,6 +284,26 @@ void main() {
     await tap(t, find.byTooltip('Start at this moment of your video'));
     expect(tried().start / second, closeTo(30, .2));
 
+    // What is left of the sound stays where it is.
+    await tapLine(t, 'Place in your video', .75);
+    await tap(t, find.byTooltip('They move alone. Tap to move both together'));
+    final placed = tried();
+    await tapLine(t, 'Place in the chosen part', .5);
+    final cut = c.position.value - placed.start;
+    await tap(t, find.text('Begin at this moment'));
+    expect((tried().start - placed.start - cut) / second, closeTo(0, .05));
+    expect(
+      (tried().sourceIn - placed.sourceIn - cut) / second,
+      closeTo(0, .05),
+    );
+    await tapLine(t, 'Place in the chosen part', .5);
+    final half = tried().duration / 2;
+    await tap(t, find.text('End at this moment'));
+    expect((tried().duration - half) / second, closeTo(0, .1));
+    await tap(t, find.byTooltip('Play from where the sound starts'));
+    await tap(t, find.byTooltip('Start at this moment of your video'));
+    final chosen = tried().start;
+
     // The film is silent here, and only here.
     await tap(t, find.widgetWithText(FilterChip, 'Video'));
     expect(c.shown.tracks.first.muted, isTrue);
@@ -297,7 +317,7 @@ void main() {
     final added = sounds
         .expand((t) => t.clips)
         .singleWhere((k) => k.mediaId == c.project.media.last.id);
-    expect(added.start / second, closeTo(30, .2));
+    expect(added.start, chosen);
     expect(c.timeline.tracks.any((t) => t.muted), isFalse);
     expect(c.shown, same(c.timeline));
     c.undo();

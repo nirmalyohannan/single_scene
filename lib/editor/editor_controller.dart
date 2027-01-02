@@ -507,14 +507,16 @@ class EditorController extends ChangeNotifier {
   var _beforeTrial = 0;
 
   /// Plays [timeline] of [project], which are like the open ones but are not
-  /// kept. Ends with [endTryOut].
-  void tryOut(Project project, Timeline timeline) {
+  /// kept. Done once the preview has it. Ends with [endTryOut].
+  Future<void> tryOut(Project project, Timeline timeline) {
     if (_trial == null) {
       _beforeTrial = position.value;
       if (_playing) unawaited(_engine.pause());
     }
     _trial = (project, timeline);
-    _rangeChanged();
+    _keepInRange();
+    notifyListeners();
+    return _updatePreview();
   }
 
   void endTryOut() {

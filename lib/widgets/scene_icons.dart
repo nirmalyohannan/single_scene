@@ -399,8 +399,8 @@ abstract final class SceneIcons {
   /// video-camera
   static const video = IconData(0xe4da, fontFamily: _lines);
 
-  /// music-notes
-  static const youtubeSound = IconData(0xe340, fontFamily: _lines);
+  /// headphones
+  static const youtubeSound = IconData(0xe2a6, fontFamily: _lines);
 
   /// link-simple
   static const linked = IconData(0xe2e6, fontFamily: _lines);

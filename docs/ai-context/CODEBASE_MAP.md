@@ -55,6 +55,11 @@
 | Sound effects library | `lib/editor/sounds_sheet.dart`, `tool/make_sounds.py`, `android/app/src/main/kotlin/app/singlescene/mobile/SoundPlayer.kt` | `SoundsSheet`, `SoundPlayer` |
 | Sound from YouTube, by the computer | `lib/audio/youtube.dart`, `packages/scene_bridge/lib/src/youtube.dart` | `YouTube`, `YouTubeOnComputer` |
 | Sound from YouTube | `lib/audio/audio_source.dart`, `lib/audio/find_sound_page.dart`, `android/app/src/main/kotlin/app/singlescene/mobile/YouTubeAudio.kt`, `android/app/src/main/kotlin/app/singlescene/mobile/YouTubeChannel.kt` | `AudioSourceProvider`, `YouTubeOnPhone`, `FindSoundPage`, `PartSheet`, `YouTubeAudio` |
+| Videos from YouTube, sizes, filters | `lib/audio/search_filter.dart`, `android/app/src/main/kotlin/app/singlescene/mobile/Joiner.kt` | `SearchFilter`, `VideoQuality`, `join()` |
+| Trying a sound or video with the timeline | `lib/audio/review_page.dart`, `lib/audio/try_out.dart`, `lib/editor/editor_controller.dart` | `ReviewPage`, `TryOut`, `EditorController.tryOut()` |
+| Volume as a line with nodes | `lib/editor/volume_graph.dart` | `VolumeGraph` |
+| Any colour, saved text styles | `lib/widgets/colour_row.dart`, `lib/editor/text_styles.dart`, `lib/settings/text_styles_page.dart` | `ColourRow`, `SavedTextStyle` |
+| YouTube for the AI | `packages/scene_core/lib/src/tools.dart`, `lib/ai/ai_session.dart` | `ToolHost.searchYouTube`, `ToolHost.addFromYouTube` |
 | Drawings, shapes, stickers | `packages/scene_core/lib/src/drawing.dart`, `android/app/src/main/kotlin/app/singlescene/mobile/engine/DrawingPicture.kt`, `lib/editor/draw_panel.dart`, `lib/editor/sticker_grid.dart` | `Stroke`, `Drawing`, `DrawingPicture`, commands `drawing_add`, `drawing_set` |
 | Pictures drawn by Android (text, drawings) | `android/app/src/main/kotlin/app/singlescene/mobile/engine/CanvasPicture.kt` | `CanvasPicture` |
 | Own fonts | `android/app/src/main/kotlin/app/singlescene/mobile/engine/TextPicture.kt`, `lib/editor/editor_controller.dart` | `TextLayout.fontOf()`, `importFont()`, command `font_add` |

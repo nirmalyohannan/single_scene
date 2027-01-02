@@ -22,4 +22,6 @@ We will put YouTube behind an `AudioSourceProvider` interface with on-device yt-
 
 The bridge downloads its own yt-dlp from the project's releases, checks its SHA-256, and renews it after three days. It does not use or change a copy that the user installed, because those are often too old for YouTube.
 
+Since 2027-01-02 videos come the same way. YouTube keeps large pictures apart from their sound, so both are fetched and joined by Android's `MediaMuxer` without coding again: H.264 and AAC in MP4, VP9 or AV1 and Opus in WebM. HDR versions are left out. The AI has the tools `search_youtube` and `add_from_youtube`, which the app runs itself; they use the same interface.
+
 Import can be repaired quickly. GPL terms apply when distributing a build that contains these libraries.

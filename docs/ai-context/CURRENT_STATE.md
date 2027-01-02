@@ -1,6 +1,6 @@
 # Current State
 
-> **Last updated:** 2026-12-28 · **Observed at commit:** `4598ff5` and the commits after it · **Updated by:** Find X9 session
+> **Last updated:** 2027-01-02 · **Observed at commit:** `4598ff5` and the commits after it · **Updated by:** Find X9 session
 
 ## Snapshot
 
@@ -192,7 +192,20 @@ Built on 2026-12-28. How it works: ADR 0011.
 - The Find X9 writes no gyro data into its recordings.
 - Not tried: real walking footage, a real face, and a real AI using these tools.
 
+## YouTube videos, trying out, volume line, text in detail
+
+Built on 2027-01-01 and 2027-01-02, asked for by the owner. Checked on the emulator only; the phone was not connected.
+
+- `YouTubeTest.fetchesVideos` fetches and joins a 10 minute film in both kinds of files. Joining took 29 s until each sample's time was asked for only once; now about 6 s.
+- By hand on the emulator: a 4K green screen clip was found, tried over the timeline and added in 1080p; a song was tried with the video and added.
+- While trying, the preview shows a copy of the timeline that is never saved (`TryOut`). One clock, that of the timeline, moves both.
+- The filter "Free to reuse" is YouTube's own Creative Commons filter. It says nothing about music that somebody used without asking.
+- `sp` codes of YouTube's search address are made in `SearchFilter.code`; if filters stop working, look there first.
+- Not tried: a real AI using the YouTube tools, and videos through the computer with the phone. The Mac app in /Applications must be updated for the latter.
+
 ## Still open on the Find X9
+
+- Everything of the section above.
 
 - A real request with a real API key. The owner has to enter it.
 - The AI over Tailscale, which is on neither device yet. The hour of background work ran over Wi-Fi.
