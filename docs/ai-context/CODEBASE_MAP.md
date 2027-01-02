@@ -58,6 +58,7 @@
 | Videos from YouTube, sizes, filters | `lib/audio/search_filter.dart`, `android/app/src/main/kotlin/app/singlescene/mobile/Joiner.kt` | `SearchFilter`, `VideoQuality`, `join()` |
 | Photos from the web | `lib/photos/web_photos.dart`, `lib/photos/find_photo_page.dart`, `lib/editor/editor_controller.dart` | `WebPhotos`, `PhotoSearch`, `FindPhotoPage`, `PhotoPage`, `EditorController.addFoundPhoto()` |
 | Trying a sound or video with the timeline | `lib/audio/review_page.dart`, `lib/audio/try_out.dart`, `lib/editor/editor_controller.dart` | `ReviewPage`, `TryOut`, `EditorController.tryOut()` |
+| Earlier exports, and playing them | `lib/data/exports.dart`, `lib/editor/export_strip.dart`, `lib/editor/export_player.dart` | `Exports`, `PastExport`, `ExportStrip`, `ExportPlayer` |
 | Playlists of sounds | `lib/audio/playlists.dart`, `lib/audio/playlist_pages.dart`, `lib/data/project_store.dart` | `Playlists`, `KeepButton`, `ProjectStore.playlists`; AI tools `list_playlists`, `save_to_playlist` |
 | Volume as a line with nodes | `lib/editor/volume_graph.dart` | `VolumeGraph` |
 | Any colour, saved text styles | `lib/widgets/colour_row.dart`, `lib/editor/text_styles.dart`, `lib/settings/text_styles_page.dart` | `ColourRow`, `SavedTextStyle` |

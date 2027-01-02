@@ -247,6 +247,7 @@ class _EditorPageState extends State<EditorPage>
         _exportSheet = ModalRoute.of(context) as ModalRoute<void>?;
         return ExportSheet(
           engine: widget.engine,
+          exports: _c.exports,
           project: _c.project,
           timeline: _c.timeline,
           onLeave: widget.others == null ? null : _leave,

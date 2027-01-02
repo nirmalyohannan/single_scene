@@ -11,6 +11,7 @@ import 'package:image_picker/image_picker.dart' hide PickedFile;
 import 'package:scene_core/scene_core.dart';
 
 import '../audio/playlists.dart';
+import '../data/exports.dart';
 import '../data/project_store.dart';
 import '../ai/attachment.dart';
 import '../engine/media_engine.dart';
@@ -72,6 +73,9 @@ class EditorController extends ChangeNotifier {
 
   MediaEngine get engine => _engine;
   late final models = SmartModels(_store.modelsFolder, _engine);
+
+  /// What was exported from this project.
+  late final exports = Exports(_store, _engine, project.id);
   late final objects = ObjectPicker(this, _engine, _store, models);
 
   void _onProxies() {
@@ -2864,6 +2868,7 @@ class EditorController extends ChangeNotifier {
     proxies.dispose();
     objects.dispose();
     models.dispose();
+    exports.dispose();
     for (final s in _subscriptions) {
       unawaited(s.cancel());
     }

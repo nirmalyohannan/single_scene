@@ -46,6 +46,9 @@ enum ExportQuality {
   final String label;
 }
 
+/// A video in the gallery.
+typedef SavedVideo = ({int bytes, String? name});
+
 class ExportSettings {
   const ExportSettings({this.h264 = false, this.quality = ExportQuality.high});
 
@@ -373,6 +376,23 @@ class MediaEngine {
     'name': name,
     'more': more,
   }))!;
+
+  /// The videos at these places of the gallery, null where there is none now.
+  Future<List<SavedVideo?>> savedVideos(List<String> addresses) async => [
+    for (final found
+        in await _channel.invokeListMethod<Map<Object?, Object?>?>(
+              'savedVideos',
+              {'addresses': addresses},
+            ) ??
+            const <Map<Object?, Object?>?>[])
+      found == null
+          ? null
+          : (bytes: found['bytes']! as int, name: found['name'] as String?),
+  ];
+
+  /// A small JPEG picture of a video in the gallery.
+  Future<Uint8List?> savedPicture(String address) =>
+      _channel.invokeMethod('savedPicture', {'address': address});
 
   /// Opens the phone's camera app.
   Future<void> openCamera({required bool video}) =>

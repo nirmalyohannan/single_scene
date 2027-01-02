@@ -8,6 +8,7 @@ import android.app.usage.StorageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -18,6 +19,7 @@ import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Log
+import android.util.Size
 import app.singlescene.mobile.engine.BodyFinder
 import app.singlescene.mobile.engine.Brightener
 import app.singlescene.mobile.engine.CameraFinder
@@ -71,6 +73,7 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.view.TextureRegistry
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
@@ -270,6 +273,15 @@ class EngineChannel(
                     call.argument<String>("path")!!, call.argument<Number>("fromUs")!!.toLong(),
                     call.argument<Number>("lengthUs")!!.toLong(), path, onProgress,
                 )
+            }
+            "savedVideos" -> background(files, result) {
+                call.argument<List<String>>("addresses")!!.map(::savedVideo)
+            }
+            "savedPicture" -> background(thumbnails, result) {
+                val small = context.contentResolver.loadThumbnail(
+                    Uri.parse(call.argument<String>("address")!!), Size(480, 480), null,
+                )
+                ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
             }
             "share" -> {
                 val send = Intent(Intent.ACTION_SEND).setType("video/mp4")
@@ -647,6 +659,23 @@ class EngineChannel(
         }
         return uri.toString()
     }
+
+    /** A video in the gallery, or null if it was deleted or is in the bin. */
+    private fun savedVideo(address: String): Map<String, Any?>? = runCatching {
+        val uri = Uri.parse(address)
+        val resolver = context.contentResolver
+        val columns = listOfNotNull(
+            MediaStore.Video.Media.DISPLAY_NAME,
+            MediaStore.Video.Media.IS_TRASHED.takeIf { Build.VERSION.SDK_INT >= 30 },
+        )
+        val name = resolver.query(uri, columns.toTypedArray(), null, null, null)?.use {
+            if (!it.moveToFirst() || columns.size > 1 && it.getInt(1) != 0) return null
+            it.getString(0)
+        } ?: return null
+        // The gallery can still list a file that is gone.
+        val bytes = resolver.openFileDescriptor(uri, "r")!!.use { it.statSize }
+        mapOf("bytes" to bytes, "name" to name)
+    }.getOrNull()
 
     private fun saveText(text: String, name: String) {
         val resolver = context.contentResolver

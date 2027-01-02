@@ -735,7 +735,7 @@ extension _AppTools on AiSession {
     var left = false;
     final work = () async {
       try {
-        await c.withoutPreview(
+        final saved = await c.withoutPreview(
           () => copies
               ? engine.copyOriginal(part, name)
               : engine.export(
@@ -743,6 +743,14 @@ extension _AppTools on AiSession {
                   name,
                   settings,
                 ),
+        );
+        unawaited(
+          c.exports.add(
+            saved,
+            name: timeline.name,
+            duration: timeline.duration,
+            hdr: timeline.hdr,
+          ),
         );
         if (left) c.report('Saved to Movies/Single Scene', NoticeKind.success);
         return null;

@@ -226,7 +226,18 @@ Built on 2027-01-02, asked for by the owner. The tools are in `lib/ai/app_tools.
 - Checked on the emulator with a scripted AI through the real bridge: all tools except speech and model downloads, which the emulator cannot do. Not tried: a real AI, and the Find X9.
 - The Mac app in /Applications must be updated for the new instructions and step names.
 
+## Earlier exports
+
+Built on 2027-01-02. Each project has an `exports.json` with gallery addresses; the videos are not copied.
+
+- Only videos that still exist are shown. One in the gallery's bin is left out, but comes back if it is restored.
+- Exports from before this version are not listed: nothing recorded which project they came from. After the app is installed anew, Android no longer lets it see its old videos.
+- The player is Flutter's `video_player`. HDR videos get a surface of their own; not tried, because the emulator cannot export HDR.
+- Next: the media pool, see `docs/MEDIA_POOL_PLAN.md`. It waits for the owner's approval.
+
 ## Still open on the Find X9
+
+- Playing an HDR export in the app.
 
 - The AI's new tools: captions from speech and model downloads above all.
 

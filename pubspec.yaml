@@ -41,6 +41,7 @@ dependencies:
     path: packages/scene_bridge
   scene_core:
     path: packages/scene_core
+  video_player: ^2.14.1
 
 dev_dependencies:
   flutter_test:

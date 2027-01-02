@@ -116,6 +116,7 @@ Edits has only "Add version" in the project menu (S).
 - [x] Videos too, with filters for HD, 4K, free to reuse and length, and a choice of size before adding (owner, 2027-01-01)
 - [x] The AI can search YouTube and add from it (owner, 2027-01-01)
 - [x] The AI can use every editing tool of the app: web photos, beats, loudness, silences, captions, automatic colour, style of a photo, scopes, colour picking, filters, text styles, fitting, export, model downloads (owner, 2027-01-02). Tried with a scripted AI, not with a real one
+- [ ] Media pool: all files of the project, where they are used, adding them again (owner, 2027-01-02). Plan: [MEDIA_POOL_PLAN.md](MEDIA_POOL_PLAN.md), waits for approval
 - [x] Playlists for sounds to use again, in every project and for the AI; only where a sound is gets saved (owner, 2027-01-02)
 - [x] P5 Delete fetched sounds that were not added
 - [x] P5 Store source URL, title and channel with the media item
@@ -142,6 +143,7 @@ Edits has only "Add version" in the project menu (S).
 - [x] P3 Codec and quality controls, with a warning before any downgrade
 - [x] P3 Lossless copy for untouched single clips
 - [x] P7 Batch export of several timelines
+- [x] The export sheet shows the project's earlier exports that are still in the gallery, and plays them on the whole screen (owner, 2027-01-02). HDR playback not tried
 
 ## 9. AI editing (R)
 

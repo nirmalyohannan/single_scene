@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:scene_core/scene_core.dart';
 
+import '../data/exports.dart';
 import '../engine/media_engine.dart';
 import '../engine/work.dart';
 import '../widgets/notice.dart';
 import '../widgets/scene_icons.dart';
+import 'export_strip.dart';
 import 'shared_edits.dart';
 
 /// Exports a timeline to the gallery, and others with the same choices.
@@ -15,6 +17,7 @@ class ExportSheet extends StatefulWidget {
   const ExportSheet({
     super.key,
     required this.engine,
+    required this.exports,
     required this.project,
     required this.timeline,
     this.onLeave,
@@ -28,6 +31,7 @@ class ExportSheet extends StatefulWidget {
   final void Function(String message, NoticeKind kind)? onDone;
 
   final MediaEngine engine;
+  final Exports exports;
   final Project project;
   final Timeline timeline;
 
@@ -64,6 +68,7 @@ class _ExportSheetState extends State<ExportSheet> {
     super.initState();
     unawaited(_check());
     unawaited(_findOriginal());
+    unawaited(widget.exports.refresh());
   }
 
   Future<void> _findOriginal() async {
@@ -154,6 +159,14 @@ class _ExportSheetState extends State<ExportSheet> {
           );
         }
         saved = await _exportOne(t, more: t != timelines.last);
+        unawaited(
+          widget.exports.add(
+            saved,
+            name: t.name,
+            duration: t.duration,
+            hdr: t.hdr,
+          ),
+        );
         done++;
       }
       message = several
@@ -340,6 +353,7 @@ class _ExportSheetState extends State<ExportSheet> {
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 16),
+              ExportStrip(exports: widget.exports, enabled: !_running),
               if (_original != null)
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,

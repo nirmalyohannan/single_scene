@@ -7,6 +7,7 @@ import 'package:scene_core/scene_core.dart';
 import '../audio/playlists.dart';
 import '../editor/text_styles.dart';
 import '../grading/looks.dart';
+import 'exports.dart';
 
 class ProjectSummary {
   const ProjectSummary(this.id, this.name, this.modified, {this.duration = 0});
@@ -98,6 +99,25 @@ class ProjectStore {
     await next.writeAsString(jsonEncode(project.toJson()), flush: true);
     await next.rename(_file(project.id).path);
     _saved.add(project.id);
+  }
+
+  File _exports(String id) => File('${folder(id).path}/exports.json');
+
+  /// What was exported from a project, newest first. Use [Exports].
+  Future<List<PastExport>> loadExports(String id) async {
+    try {
+      return await _loadAll(_exports(id), PastExport.fromJson);
+    } on FileSystemException {
+      rethrow;
+    } on Object {
+      return []; // Damaged. The videos are in the gallery anyway.
+    }
+  }
+
+  Future<void> saveExports(String id, List<PastExport> all) async {
+    // The project may have been deleted during the export.
+    if (!folder(id).existsSync()) return;
+    await _saveAll(_exports(id), [for (final e in all) e.toJson()]);
   }
 
   File _history(String id) => File('${folder(id).path}/history.json');
