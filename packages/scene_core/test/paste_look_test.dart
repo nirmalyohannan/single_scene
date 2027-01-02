@@ -147,6 +147,14 @@ void main() {
     expect(clip.prop(ClipProp.scale).keys.last.easing, Easing.hold);
   });
 
+  test('round corners go with cropping', () {
+    final round = from.withProp(ClipProp.corners, const Animated(0.4));
+    final clip = paste(open([round, other]), 'to', {LookPart.crop});
+    expect(clip.prop(ClipProp.corners).fixed, 0.4);
+    expect(clip.flipX, isTrue);
+    expect(clip.props.keys, isNot(contains(ClipProp.fxGrain)));
+  });
+
   test('only the chosen parts change', () {
     final clip = paste(open([from, other]), 'to', {LookPart.colour});
     expect(clip.grade.isNone, isFalse);

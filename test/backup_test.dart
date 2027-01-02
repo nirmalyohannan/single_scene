@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/scene_core.dart';
 import 'package:single_scene/ai/attachment.dart';
 import 'package:single_scene/ai/chat.dart';
+import 'package:single_scene/audio/audio_source.dart';
 import 'package:single_scene/data/backup.dart';
 import 'package:single_scene/data/project_store.dart';
 import 'package:single_scene/editor/text_styles.dart';
@@ -105,6 +106,20 @@ void main() {
     await backups.takeIn();
     final all = await other.loadTextStyles();
     expect([for (final s in all) s.look.color], ['#111111', '#333333']);
+  });
+
+  test('playlists come back, and equal ones are joined', () async {
+    FoundSound sound(String id) =>
+        FoundSound(id: id, title: id, duration: 1, address: 'https://y/$id');
+    await other.playlists.add('Travel', [sound('a')]);
+    unpack();
+    await old.playlists.add('travel', [sound('b'), sound('a')]);
+    await old.playlists.add('Calm', [sound('c')]);
+    old.playlistsFile.copySync('${backups.unpacked.path}/playlists.json');
+    await backups.takeIn();
+    final all = await ProjectStore(other.root).loadPlaylists();
+    expect(all.map((p) => p.name), ['Travel', 'Calm']);
+    expect(all.first.sounds.map((s) => s.id), ['a', 'b']);
   });
 
   test('restoring twice makes a copy and replaces nothing', () async {

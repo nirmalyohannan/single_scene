@@ -311,6 +311,8 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
             height = height,
             rotation = clip.rotation.at(sourceUs).toFloat(),
             tilt = tilt(clip, sourceUs),
+            // The edges of words and drawings are not seen.
+            corners = if (picture is CanvasPicture) 0f else clip.corners.at(sourceUs).toFloat(),
             crop = crop,
             flipX = clip.flipX,
             flipY = clip.flipY,

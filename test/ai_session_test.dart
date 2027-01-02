@@ -860,6 +860,78 @@ void main() {
     expect(c.project, same(before));
   });
 
+  test('the AI reads playlists and adds to them when asked', () async {
+    youTube = _YouTube(dir);
+    await c.playlists.add('Travel', [
+      const FoundSound(
+        id: 'zzzzzzzzzzz',
+        title: 'Road song',
+        author: 'A band',
+        duration: 20 * ticksPerSecond,
+        address: 'https://www.youtube.com/watch?v=zzzzzzzzzzz',
+      ),
+    ]);
+    late Object? read;
+    late Map<String, Object?> added;
+    fake.answer = (r, tool) async {
+      Map<String, Object?> of(Map<String, Object?> a) => (jsonDecode(
+        ((a['content']! as List).first as Map)['text'] as String,
+      ) as Map).cast();
+      read = of(await tool('list_playlists', {}))['playlists'];
+      // Known from the playlist, so nothing is searched.
+      added = await tool('add_from_youtube', {
+        'videoId': 'zzzzzzzzzzz',
+        'kind': 'sound',
+      });
+      expect(youTube.filter, isNull);
+      final saved = await tool('save_to_playlist', {
+        'playlist': 'Green',
+        'videoId': 'abcdefghijk',
+      });
+      expect(saved['isError'], isNull);
+      for (final wrong in [
+        {'playlist': ' ', 'videoId': 'abcdefghijk'},
+        {'playlist': 'Green', 'videoId': 'nope'},
+      ]) {
+        expect((await tool('save_to_playlist', wrong))['isError'], isTrue);
+      }
+      return 'Done';
+    };
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('single_scene/engine'),
+          (call) async => call.method == 'probe'
+              ? {
+                  'kind': 'audio',
+                  'durationUs': 20000000,
+                  'width': 0,
+                  'height': 0,
+                  'hasAudio': true,
+                }
+              : null,
+        );
+    await ask('Use my travel playlist');
+    expect(read, [
+      {
+        'name': 'Travel',
+        'sounds': [
+          {
+            'id': 'zzzzzzzzzzz',
+            'title': 'Road song',
+            'author': 'A band',
+            'seconds': 20,
+          },
+        ],
+      },
+    ]);
+    expect(added['isError'], isNull);
+    expect(c.project.media.last.name, 'Road song');
+    final kept = await ProjectStore(store.root).loadPlaylists();
+    expect(kept.last.name, 'Green');
+    expect(kept.last.sounds.single.title, 'Green screen');
+    store.playlistsFile.deleteSync();
+  });
+
   test('a download ends with the request', () async {
     youTube = _YouTube(dir)..waits = true;
     fake.answer = (r, tool) async {

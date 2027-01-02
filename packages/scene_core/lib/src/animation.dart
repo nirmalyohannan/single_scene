@@ -30,6 +30,13 @@ enum ClipProp {
     'How near the viewer of a tilted picture is: 0 is far away, without '
     'perspective',
   ),
+  corners(
+    0,
+    0,
+    1,
+    'Rounds the corners of the picture, after cropping. 1 is half of its '
+    'shorter side, which makes a square a circle. Not for text and drawings',
+  ),
   opacity(1, 0, 1, '0 is invisible, 1 is solid'),
   volume(1, 0, 4, '0 is silent, 1 is original'),
   maskX(0, -2, 2, "Mask's middle. 0 is the clip's middle, 0.5 its right edge"),

@@ -58,6 +58,8 @@ data class SceneClip(
     val skewX: Animated = Animated(0.0),
     val skewY: Animated = Animated(0.0),
     val perspective: Animated = Animated(0.5),
+    /** How round its corners are, from 0 to 1. */
+    val corners: Animated = Animated(0.0),
     val opacity: Animated = Animated(1.0),
     val volume: Animated = Animated(1.0),
     val crop: Crop = Crop(),
@@ -183,6 +185,7 @@ data class SceneClip(
             skewX = Animated.from(props["skewX"], 0.0),
             skewY = Animated.from(props["skewY"], 0.0),
             perspective = Animated.from(props["perspective"], 0.5),
+            corners = Animated.from(props["corners"], 0.0),
             opacity = Animated.from(props["opacity"], 1.0),
             volume = Animated.from(props["volume"], 1.0),
             crop = Crop.from(map["crop"] as List<*>),

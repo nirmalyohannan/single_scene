@@ -2622,6 +2622,7 @@ Project _clipPasteLook(Project p, _Args a, String Function() newId) {
       next = next.copyWith(intro: () => from.intro, outro: () => from.outro);
     }
     if (parts.contains(LookPart.crop)) {
+      useProps((prop) => prop == ClipProp.corners);
       next = next.copyWith(
         crop: from.crop,
         flipX: from.flipX,

@@ -223,6 +223,24 @@ class ToolHost {
       required: ['videoId', 'kind'],
     ),
     _tool(
+      listPlaylists,
+      'Read the playlists in which the user keeps sounds from YouTube, for all '
+      'projects. Use it when the user mentions a playlist or a sound they '
+      'saved. add_from_youtube takes the ids.',
+      const {},
+    ),
+    _tool(
+      saveToPlaylist,
+      'Keep a sound from search_youtube in a playlist of the user, for later '
+      'projects. Only when the user asks for it: undo_my_edits does not take '
+      'it back. A playlist with a new name is created.',
+      {
+        'playlist': {'type': 'string', 'description': 'Its name'},
+        'videoId': {'type': 'string', 'description': 'Id from the search'},
+      },
+      required: ['playlist', 'videoId'],
+    ),
+    _tool(
       findObject,
       'Find one thing in the picture of a clip and follow it through the whole '
       'clip. Look at the frame with view_frames first, and give a point on the '
@@ -453,6 +471,8 @@ class ToolHost {
   static const addSoundEffect = 'sound_effect_add';
   static const searchYouTube = 'search_youtube';
   static const addFromYouTube = 'add_from_youtube';
+  static const listPlaylists = 'list_playlists';
+  static const saveToPlaylist = 'save_to_playlist';
   static const findObject = 'object_find';
   static const stabilise = 'clip_stabilise';
   static const followObject = 'clip_follow';

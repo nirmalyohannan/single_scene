@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:scene_core/scene_core.dart';
 import 'package:single_scene/audio/audio_source.dart';
 import 'package:single_scene/audio/find_sound_page.dart';
+import 'package:single_scene/audio/playlists.dart';
 import 'package:single_scene/audio/review_page.dart';
 import 'package:single_scene/audio/search_filter.dart';
 import 'package:single_scene/data/project_store.dart';
@@ -23,6 +24,10 @@ class _NoDisk extends ProjectStore {
   Future<void> save(Project project) async {}
   @override
   Future<void> saveHistory(String id, Map<String, Object?> history) async {}
+  @override
+  Future<List<Playlist>> loadPlaylists() async => const [];
+  @override
+  Future<void> savePlaylists(List<Playlist> all) async {}
   @override
   Future<String> importFile(
     String id,
@@ -401,6 +406,49 @@ void main() {
     expect(over, hasLength(2));
     expect(over.last.clips.single.mediaId, added.id);
     expect(over.last.clips.single.start, 0);
+    c.dispose();
+  });
+
+  testWidgets('a sound is kept in playlists and used from there', (t) async {
+    await open(t);
+    await tap(t, find.byTooltip('Save to a playlist').first);
+    await tap(t, find.text('New playlist'));
+    await t.enterText(find.byType(TextField).last, 'Travel');
+    await tap(t, find.text('Create'));
+    expect(c.playlists.all!.single.sounds.single.title, 'A song');
+    expect(source.asked, isEmpty, reason: 'nothing is downloaded');
+    // Another one, which has the same name.
+    await tap(t, find.text('New playlist'));
+    await t.enterText(find.byType(TextField).last, 'travel');
+    await tap(t, find.text('Create'));
+    expect(find.text('There is one with that name already'), findsOneWidget);
+    await t.enterText(find.byType(TextField).last, 'Calm');
+    await tap(t, find.text('Create'));
+    await tap(t, find.widgetWithText(CheckboxListTile, 'Calm'));
+    expect(c.playlists.all!.last.sounds, isEmpty);
+    await t.tapAt(const Offset(10, 10));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('In a playlist'), findsOneWidget);
+
+    await tap(t, find.byTooltip('Playlists'));
+    await tap(t, find.byTooltip('Change Calm'));
+    await tap(t, find.text('Rename'));
+    await t.enterText(find.byType(TextField).last, 'Quiet');
+    await tap(t, find.text('Rename').last);
+    await tap(t, find.byTooltip('Change Quiet'));
+    await tap(t, find.text('Delete'));
+    expect(c.playlists.all!.map((p) => p.name), ['Travel']);
+
+    await tap(t, find.text('Travel'));
+    await t.tap(find.text('A song'));
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 1));
+    source.done.complete(source.file);
+    await t.pumpAndSettle();
+    await t.tap(add);
+    await t.pumpAndSettle();
+    expect(find.text('Open'), findsOneWidget, reason: 'back in the editor');
+    expect(c.project.media.single.sourceUrl, 'https://youtube/x');
     c.dispose();
   });
 

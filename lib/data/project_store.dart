@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:scene_core/scene_core.dart';
 
+import '../audio/playlists.dart';
 import '../editor/text_styles.dart';
 import '../grading/looks.dart';
 
@@ -173,6 +174,18 @@ class ProjectStore {
 
   Future<void> saveTextStyles(List<SavedTextStyle> styles) =>
       _saveAll(textStylesFile, [for (final s in styles) s.toJson()]);
+
+  File get playlistsFile => File('${root.path}/playlists.json');
+
+  /// Sounds that the user wants to find again, for use in every project.
+  late final playlists = Playlists(this);
+
+  /// For [playlists] only, which knows what was changed.
+  Future<List<Playlist>> loadPlaylists() =>
+      _loadAll(playlistsFile, Playlist.fromJson);
+
+  Future<void> savePlaylists(List<Playlist> all) =>
+      _saveAll(playlistsFile, [for (final p in all) p.toJson()]);
 
   Future<List<T>> _loadAll<T>(
     File file,

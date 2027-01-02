@@ -28,6 +28,7 @@ Future<void> backUp(
         if (items.length > 1) ...[
           store.looksFile.path,
           store.textStylesFile.path,
+          store.playlistsFile.path,
         ],
       ],
     ),

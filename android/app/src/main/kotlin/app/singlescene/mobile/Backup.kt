@@ -23,7 +23,7 @@ object Backup {
     private val name = Regex("""[A-Za-z0-9_][A-Za-z0-9_.-]*""")
 
     private fun isAllowed(path: String): Boolean {
-        if (path == INFO || path == "looks.json" || path == "textstyles.json") return true
+        if (path == INFO || path in listOf("looks.json", "textstyles.json", "playlists.json")) return true
         val parts = path.split('/')
         if (parts.any { !name.matches(it) }) return false
         return when (parts.size) {

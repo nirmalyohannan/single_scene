@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart' hide PickedFile;
 import 'package:scene_core/scene_core.dart';
 
+import '../audio/playlists.dart';
 import '../data/project_store.dart';
 import '../ai/attachment.dart';
 import '../engine/media_engine.dart';
@@ -2446,6 +2447,8 @@ class EditorController extends ChangeNotifier {
       return null;
     }
   }
+
+  Playlists get playlists => _store.playlists;
 
   /// What is in a file, or null if the phone cannot play it.
   Future<MediaFacts?> factsOf(String path) => _engine.probe(path);

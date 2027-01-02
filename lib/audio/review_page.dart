@@ -13,6 +13,7 @@ import '../widgets/scene_icons.dart';
 import '../widgets/setting_slider.dart';
 import 'audio_source.dart';
 import 'find_sound_page.dart';
+import 'playlist_pages.dart';
 import 'search_filter.dart';
 import 'try_out.dart';
 
@@ -518,6 +519,10 @@ class _ReviewPageState extends State<ReviewPage> {
             ),
         ],
       ),
+      actions: [
+        if (!widget.video)
+          KeepButton(playlists: _c.playlists, sound: widget.found),
+      ],
     ),
     body: SafeArea(
       child: ListenableBuilder(

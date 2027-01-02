@@ -329,6 +329,36 @@ class SceneTest {
         }
     }
 
+    @Test
+    fun roundsCorners() {
+        val image = SceneClip(quarters(), 0, 1_000_000, isImage = true)
+        fun corner(clip: SceneClip) = rendered(scene(listOf(clip))) { pixel -> listOf(42 to 2, 277 to 2, 42 to 237, 277 to 237).map { (x, y) -> pixel(x, y) } }
+        // A square from 40 to 280 in the frame.
+        assertTrue("square", corner(image).none { it == Color.BLACK })
+        val round = image.copy(corners = Animated(1.0))
+        rendered(scene(listOf(round))) { pixel ->
+            // A circle with a radius of 120 around the middle.
+            for ((x, y) in listOf(70 to 30, 250 to 30, 70 to 210, 250 to 210)) assertColor(Color.BLACK, pixel(x, y), "outside")
+            assertColor(Color.RED, pixel(82, 42), "inside")
+            assertColor(Color.RED, pixel(155, 3), "the top")
+            assertColor(Color.WHITE, pixel(238, 198), "inside")
+        }
+        // Also with effects, selections and cropping, which draw it in another way.
+        val all = mapOf("maskWidth" to Animated(3.0), "maskHeight" to Animated(3.0))
+        val area = SceneArea(MaskShape("rectangle"), all, Grade(light = floatArrayOf(2f, 2f, 2f)))
+        for (clip in listOf(
+            image.copy(corners = Animated(0.3), effects = mapOf("fxGrain" to Animated(0.01))),
+            image.copy(corners = Animated(0.3), areas = listOf(area)),
+            image.copy(corners = Animated(0.3), flipX = true),
+        )) assertTrue("$clip", corner(clip).all { Color.red(it) + Color.green(it) + Color.blue(it) < 12 })
+        // What is below shows through.
+        val below = SceneClip(quarters(), 0, 1_000_000, isImage = true, id = "b", rotation = Animated(180.0))
+        rendered(Scene(320, 240, 30, 1, listOf(listOf(below), listOf(round)), emptyList())) { pixel ->
+            assertColor(Color.WHITE, pixel(50, 10), "below")
+            assertColor(Color.RED, pixel(82, 42), "on top")
+        }
+    }
+
     /** The same case as in placement_test.dart. */
     @Test
     fun tiltsInSpace() {

@@ -58,6 +58,8 @@ struct Job: Decodable, Equatable {
         case "sound_effect_add": "Adding a sound effect"
         case "search_youtube": "Searching YouTube"
         case "add_from_youtube": "Fetching from YouTube"
+        case "list_playlists": "Looking through your playlists"
+        case "save_to_playlist": "Saving to a playlist"
         case "undo_my_edits": "Undoing"
         default: "Editing"
         }

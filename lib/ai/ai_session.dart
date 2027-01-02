@@ -9,6 +9,7 @@ import 'package:scene_bridge/client.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../audio/audio_source.dart';
+import '../audio/playlists.dart';
 import '../audio/search_filter.dart';
 import '../audio/youtube.dart';
 import '../editor/editor_controller.dart';
@@ -745,6 +746,8 @@ class AiSession extends ChangeNotifier {
       ToolHost.attachmentToProject => await _useAttachment(turn, args),
       ToolHost.searchYouTube => await _searchYouTube(args),
       ToolHost.addFromYouTube => await _addFromYouTube(turn, args),
+      ToolHost.listPlaylists => await _listPlaylists(turn),
+      ToolHost.saveToPlaylist => await _saveToPlaylist(turn, args),
       ToolHost.findObject => await _findObject(turn, args),
       ToolHost.findDepth => await _findDepth(turn, args),
       ToolHost.stabilise => await _stabilise(turn, args),
@@ -986,33 +989,86 @@ class AiSession extends ChangeNotifier {
       _found[f.id] = f;
     }
     return {
-      'results': [
-        for (final f in found)
-          {
-            'id': f.id,
-            'title': f.title,
-            'author': ?f.author,
-            'seconds': (f.duration / ticksPerSecond).round(),
-          },
+      'results': [for (final f in found) _about(f)],
+    };
+  }
+
+  static String _videoId(Map<String, Object?> args) =>
+      switch (args['videoId']) {
+        final String id when RegExp(r'^[\w-]{11}$').hasMatch(id) => id,
+        _ => throw const EditException(
+          '"videoId" is an id from search_youtube',
+        ),
+      };
+
+  static String _addressOf(String id) => 'https://www.youtube.com/watch?v=$id';
+
+  Future<FoundSound> _foundAs(String id) async =>
+      _found[id] ??
+      (await _asked(() => _youTube.search(_addressOf(id))))
+          .where((f) => f.id == id)
+          .firstOrNull ??
+      (throw const EditException('There is no such video'));
+
+  static Map<String, Object?> _about(FoundSound f) => {
+    'id': f.id,
+    'title': f.title,
+    'author': ?f.author,
+    'seconds': (f.duration / ticksPerSecond).round(),
+  };
+
+  Future<Map<String, Object?>> _listPlaylists(_Turn turn) async {
+    final List<Playlist> all;
+    try {
+      all = await turn.controller.playlists.load();
+    } on Object {
+      throw const EditException('The playlists could not be read');
+    }
+    for (final f in all.expand((p) => p.sounds)) {
+      _found.putIfAbsent(f.id, () => f);
+    }
+    return {
+      'playlists': [
+        for (final p in all)
+          {'name': p.name, 'sounds': p.sounds.map(_about).toList()},
       ],
     };
+  }
+
+  Future<Map<String, Object?>> _saveToPlaylist(
+    _Turn turn,
+    Map<String, Object?> args,
+  ) async {
+    final name = args['playlist'];
+    if (name is! String ||
+        name.trim().isEmpty ||
+        name.trim().length > Playlists.longestName) {
+      throw const EditException(
+        '"playlist" must be a name of up to ${Playlists.longestName} letters',
+      );
+    }
+    final found = await _foundAs(_videoId(args));
+    if (_turn != turn) throw const EditException('The request ended');
+    try {
+      await turn.controller.playlists.add(name, [found]);
+    } on Object {
+      throw const EditException('The playlist could not be saved');
+    }
+    return {'playlist': name.trim(), 'saved': _about(found)};
   }
 
   Future<Map<String, Object?>> _addFromYouTube(
     _Turn turn,
     Map<String, Object?> args,
   ) async {
-    final id = args['videoId'];
-    if (id is! String || !RegExp(r'^[\w-]{11}$').hasMatch(id)) {
-      throw const EditException('"videoId" is an id from search_youtube');
-    }
+    final id = _videoId(args);
     final video = switch (args['kind']) {
       'sound' => false,
       'video' => true,
       _ => throw const EditException('"kind" must be sound or video'),
     };
     final c = turn.controller;
-    final address = 'https://www.youtube.com/watch?v=$id';
+    final address = _addressOf(id);
     final known = c.project.media.where(
       (m) =>
           m.sourceUrl == address &&
@@ -1024,12 +1080,7 @@ class AiSession extends ChangeNotifier {
       return {'revision': c.editor.revision, 'mediaId': media.id};
     }
     final source = _youTube;
-    final found =
-        _found[id] ??
-        (await _asked(() => source.search(address)))
-            .where((f) => f.id == id)
-            .firstOrNull ??
-        (throw const EditException('There is no such video'));
+    final found = await _foundAs(id);
     VideoQuality? size;
     if (video) {
       final lines = switch (args['lines']) {

@@ -123,6 +123,8 @@ class _ClipPanelState extends State<ClipPanel> {
               _prop(clip, ClipProp.y, 'Up, down', _percent, min: -1, max: 1),
             ],
             _prop(clip, ClipProp.opacity, 'Opacity', _percent),
+            if (!clip.isBuiltIn)
+              _prop(clip, ClipProp.corners, 'Round corners', _percent),
             if (_c.easingHere case final easing?)
               Wrap(
                 spacing: 8,

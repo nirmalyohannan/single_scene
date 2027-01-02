@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:scene_core/scene_core.dart';
 
+import '../audio/playlists.dart';
 import '../ai/chat.dart';
 import '../editor/text_styles.dart';
 import '../grading/looks.dart';
@@ -198,6 +199,16 @@ class BackupStore {
       _store.loadTextStyles,
       _store.saveTextStyles,
     );
+    final lists = File('${unpacked.path}/playlists.json');
+    if (!lists.existsSync()) return;
+    try {
+      await _store.playlists.merge([
+        for (final j in jsonDecode(await lists.readAsString()) as List)
+          Playlist.fromJson((j as Map).cast<String, Object?>()),
+      ]);
+    } on Object {
+      // The projects are what matters.
+    }
   }
 
   Future<void> _add<T>(

@@ -959,7 +959,7 @@ void main() {
     await t.pumpAndSettle();
     // Only what the copied clip has.
     expect(find.byType(CheckboxListTile), findsNWidgets(2));
-    await t.tap(find.text('Crop and mirror'));
+    await t.tap(find.text('Crop, corners and mirror'));
     await t.pump();
     await t.tap(find.text('Paste').last);
     await t.pumpAndSettle();

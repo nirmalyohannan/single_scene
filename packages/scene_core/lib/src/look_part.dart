@@ -7,7 +7,7 @@ enum LookPart {
   effects('Effects', 'Effects, such as blur and grain'),
   selections('Selections', 'Areas with colours of their own'),
   position('Position and size', 'Place, size, turn and tilt'),
-  crop('Crop and mirror', 'Cropping and mirroring'),
+  crop('Crop, corners and mirror', 'Cropping, round corners and mirroring'),
   opacity(
     'Opacity and blending',
     'Opacity and how it mixes with what is below',
@@ -29,7 +29,11 @@ enum LookPart {
     position => clip.props.keys.any(
       (p) => p.isTilt || const {'x', 'y', 'scale', 'rotation'}.contains(p.name),
     ),
-    crop => !clip.crop.isNone || clip.flipX || clip.flipY,
+    crop =>
+      !clip.crop.isNone ||
+          clip.flipX ||
+          clip.flipY ||
+          clip.props.keys.any((p) => p.name == 'corners'),
     opacity =>
       clip.props.keys.any((p) => p.name == 'opacity') ||
           clip.blend.name != 'normal',

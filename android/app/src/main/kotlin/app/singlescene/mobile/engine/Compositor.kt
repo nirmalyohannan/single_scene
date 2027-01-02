@@ -15,6 +15,8 @@ data class LayerLook(
     /** Clockwise around the middle, in degrees. */
     val rotation: Float = 0f,
     val tilt: Tilt? = null,
+    /** How round its corners are: 1 is half of the shorter side. */
+    val corners: Float = 0f,
     val crop: Crop = Crop(),
     val flipX: Boolean = false,
     val flipY: Boolean = false,
@@ -275,6 +277,8 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         turn("uTiltY", look.tilt?.y ?: 0f)
         fun slant(degrees: Float?) = kotlin.math.tan(Math.toRadians((degrees ?: 0f).toDouble())).toFloat()
         GLES30.glUniform3f(at("uSlant"), slant(look.tilt?.skewX), slant(look.tilt?.skewY), NEAREST * (look.tilt?.near ?: 0f))
+        val wide = look.width * width / height
+        GLES30.glUniform3f(at("uCorners"), wide, look.height, look.corners * minOf(wide, look.height) / 2)
         GLES30.glUniform1i(at("uMix"), mixing)
         // Start and direction of each axis, after cropping and mirroring.
         val across = 1 - look.crop.left - look.crop.right
@@ -663,6 +667,7 @@ uniform vec3 uLutLow;
 uniform vec3 uLutHigh;
 uniform float uLutStrength;
 uniform bool uLutFirst;
+uniform vec3 uCorners;
 uniform int uMask;
 uniform vec4 uMaskArea;
 uniform vec2 uMaskHalf;
@@ -1033,6 +1038,12 @@ void main() {
   // Smooth edges: the part of this pixel that the picture covers.
   vec2 inside = min(vCorner, 1.0 - vCorner) / fwidth(vCorner) + 0.5;
   float cover = clamp(min(inside.x, inside.y), 0.0, 1.0) * uOpacity;
+  if (uCorners.z > 0.0) {
+    vec2 e = abs(vCorner - 0.5) * uCorners.xy - uCorners.xy * 0.5 + uCorners.z;
+    float d = length(max(e, 0.0)) - uCorners.z;
+    // Straight edges are smooth already.
+    if (min(e.x, e.y) > 0.0) cover *= clamp(0.5 - d / max(fwidth(d), 0.00001), 0.0, 1.0);
+  }
   if (uMask > 0) cover *= masked();
   if (uCut > 0) cover *= cutOut();
   if (uShowNear) {

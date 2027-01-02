@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../audio/playlist_pages.dart';
 import '../ai/ai_session.dart';
 import '../ai/ai_settings_page.dart';
 import '../data/project_store.dart';
@@ -195,6 +196,13 @@ class _SettingsPageState extends State<SettingsPage> {
             'Text styles',
             'Those you saved, for use in every project',
             () => _go(TextStylesPage(store: widget.store)),
+            opens: true,
+          ),
+          _entry(
+            SceneIcons.playlist,
+            'Playlists',
+            'Sounds from YouTube to use again',
+            () => _go(PlaylistsPage(playlists: widget.store.playlists)),
             opens: true,
           ),
           SwitchListTile(

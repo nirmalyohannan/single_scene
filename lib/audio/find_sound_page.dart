@@ -5,10 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../editor/editor_controller.dart';
-import '../theme.dart';
 import '../widgets/choice_row.dart';
 import '../widgets/scene_icons.dart';
 import 'audio_source.dart';
+import 'playlist_pages.dart';
 import 'review_page.dart';
 import 'search_filter.dart';
 
@@ -52,6 +52,13 @@ class _FindSoundPageState extends State<FindSoundPage> {
   var _search = 0;
 
   @override
+  void initState() {
+    super.initState();
+    // So that the bookmarks are right. Opening one tells about problems.
+    widget.controller.playlists.load().ignore();
+  }
+
+  @override
   void dispose() {
     unawaited(widget.source.clear());
     _words.dispose();
@@ -83,16 +90,34 @@ class _FindSoundPageState extends State<FindSoundPage> {
     });
   }
 
+  /// Whether it was added to the timeline.
+  Future<bool> _review(BuildContext context, FoundSound sound) async =>
+      await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ReviewPage(
+            controller: widget.controller,
+            source: widget.source,
+            found: sound,
+            video: widget.video,
+          ),
+        ),
+      ) ??
+      false;
+
   Future<void> _open(FoundSound sound) async {
+    FocusScope.of(context).unfocus();
+    if (await _review(context, sound) && mounted) Navigator.pop(context);
+  }
+
+  Future<void> _openPlaylists() async {
     FocusScope.of(context).unfocus();
     final added = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) => ReviewPage(
-          controller: widget.controller,
-          source: widget.source,
-          found: sound,
-          video: widget.video,
+        builder: (_) => PlaylistsPage(
+          playlists: widget.controller.playlists,
+          onOpen: _review,
         ),
       ),
     );
@@ -158,6 +183,12 @@ class _FindSoundPageState extends State<FindSoundPage> {
           icon: const Icon(SceneIcons.search),
           onPressed: () => unawaited(_find()),
         ),
+        if (!widget.video)
+          IconButton(
+            tooltip: 'Playlists',
+            icon: const Icon(SceneIcons.playlist),
+            onPressed: () => unawaited(_openPlaylists()),
+          ),
       ],
     ),
     body: Column(
@@ -187,29 +218,11 @@ class _FindSoundPageState extends State<FindSoundPage> {
         )
       : ListView(children: [for (final sound in _found!) _row(sound)]);
 
-  Widget _row(FoundSound sound) => ListTile(
-    leading: ClipRRect(
-      borderRadius: BorderRadius.circular(8),
-      child: SizedBox(
-        width: 80,
-        height: 45,
-        child: switch (sound.picture) {
-          null => const ColoredBox(color: SceneColors.track),
-          final picture => Image.network(
-            picture,
-            fit: BoxFit.cover,
-            errorBuilder: (_, _, _) =>
-                const ColoredBox(color: SceneColors.track),
-          ),
-        },
-      ),
-    ),
-    title: Text(sound.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-    subtitle: Text(
-      [?sound.author, clockTime(sound.duration)].join(' · '),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    ),
+  Widget _row(FoundSound sound) => FoundSoundTile(
+    sound: sound,
     onTap: () => unawaited(_open(sound)),
+    trailing: widget.video
+        ? null
+        : KeepButton(playlists: widget.controller.playlists, sound: sound),
   );
 }

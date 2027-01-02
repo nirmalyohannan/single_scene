@@ -25,6 +25,25 @@ class FoundSound {
   final String? author;
   final String? picture;
 
+  /// For playlists.
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'title': title,
+    'duration': duration,
+    'address': address,
+    'author': ?author,
+    'picture': ?picture,
+  };
+
+  factory FoundSound.fromJson(Map<String, Object?> j) => FoundSound(
+    id: j['id'] as String,
+    title: j['title'] as String,
+    duration: j['duration'] as int,
+    address: j['address'] as String,
+    author: j['author'] as String?,
+    picture: j['picture'] as String?,
+  );
+
   /// What it is called while it is fetched: a video has several sizes.
   String keyOf(VideoQuality? quality) =>
       quality == null ? id : '$id-v${quality.lines}';
