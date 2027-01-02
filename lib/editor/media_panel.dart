@@ -1,8 +1,13 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:scene_bridge/client.dart';
 
 import '../audio/find_sound_page.dart';
 import '../audio/youtube.dart';
+import '../photos/find_photo_page.dart';
+import '../photos/web_photos.dart';
 import '../theme.dart';
 import '../widgets/scene_icons.dart';
 import 'editor_controller.dart';
@@ -80,6 +85,22 @@ List<ToolItem> mediaWays(
         ),
       ),
     ),
+  ToolItem(
+    SceneIcons.internet,
+    'Web photos',
+    () => Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => FindPhotoPage(
+          controller: c,
+          source: WebPhotos(
+            () async =>
+                Directory('${(await getTemporaryDirectory()).path}/photos'),
+          ),
+        ),
+      ),
+    ),
+  ),
   if (c.nestable.isNotEmpty)
     ToolItem(
       SceneIcons.nested,

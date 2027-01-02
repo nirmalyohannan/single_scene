@@ -19,6 +19,7 @@
 - Text, stickers and pictures that go along with something in the video, or stay at a place of the scene; a person kept in the middle; a face or number plate hidden wherever it goes
 - With a small download each: brighten dark footage, clear haze, slow motion that understands movement, fine edges when cutting out people, and hair, skin or clothes as a selection for colours
 - Finding videos on YouTube, such as green screen effects, filtered by resolution and by licence, and adding a part of them in the size you choose
+- Finding photos on the web, also ones without a background or free to reuse, and adding them at the end or on top
 - Round corners and perspective for any clip, and movements with which it appears and leaves
 - Undo that survives closing the app; backups of projects in one file
 - Small copies of large videos for the preview, if you want them. Exports always use the originals
@@ -59,7 +60,7 @@ AI apps that support MCP can also edit the project that is open on the phone.
 </p>
 <p align="center"><sub>The Mac app, with example data</sub></p>
 
-**What leaves the phone:** your request, the layout of the project, small pictures of the footage, the words said in it, files that you attach and, if the AI looks them up, the titles in your playlists go to the AI service that you chose, through your Mac or, with an API key, directly. The video files themselves stay on the phone, unless you attach one. Without Auto Edit, the app only goes online for YouTube: to search, to fetch sound and video, to show their pictures and to update yt-dlp. More in [docs/DESKTOP_AI.md](docs/DESKTOP_AI.md).
+**What leaves the phone:** your request, the layout of the project, small pictures of the footage, the words said in it, files that you attach and, if the AI looks them up, the titles in your playlists go to the AI service that you chose, through your Mac or, with an API key, directly. The video files themselves stay on the phone, unless you attach one. Without Auto Edit, the app only goes online for what you look for: on YouTube, to search, to fetch sound and video, to show their pictures and to update yt-dlp; and for web photos, where your words go to Bing, the names of free photos to Wikimedia Commons, and the photo you open comes from its own site. Models are downloaded when you ask for them. More in [docs/DESKTOP_AI.md](docs/DESKTOP_AI.md).
 
 ## Install
 
@@ -114,9 +115,9 @@ tool/check_export.sh   # engine and export quality; needs a device and ffmpeg wi
 
 Issues and pull requests are welcome. Please run the tests above and add some for changed behaviour. By contributing you agree that your work is under the licence below.
 
-## Use of YouTube
+## Use of YouTube and web photos
 
-Only import sound and video that you have the right to use. You are responsible for following YouTube's terms and the law where you live.
+Only import sound, video and photos that you have the right to use. You are responsible for following the terms of YouTube and of the other sites, and the law where you live. "Free to reuse" is what the search says; the page of a photo has the licence.
 
 ## Licence
 
@@ -131,4 +132,4 @@ It contains or uses, among others:
 - The sample photos on the cards: [Lighthouse Zadar](https://commons.wikimedia.org/wiki/File:Lighthouse_Zadar.jpg) and [Lighthouse Chania evening sun](https://commons.wikimedia.org/wiki/File:Lighthouse_Chania_evening_sun.jpg) (CC0)
 - [Phosphor icons](https://phosphoricons.com) ([MIT](assets/icons/LICENSE.txt))
 
-Single Scene is an independent project. It is not connected to Instagram, YouTube, Google, Anthropic or any other company named here.
+Single Scene is an independent project. It is not connected to Instagram, YouTube, Google, Microsoft, Wikimedia, Anthropic or any other company named here.

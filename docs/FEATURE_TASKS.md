@@ -28,6 +28,7 @@ Reference: Instagram Edits 460.0.0.48.74 on Android, inspected on the emulator o
 - [x] P1 Main track plus stacked overlay, audio and text tracks (S); track lock and hide (+)
 - [x] P8 Empty tracks of either kind, tracks in another order, and every clip can be dragged to another or a new track (+)
 - [x] P8 One Media tool in the toolbar with a grid for gallery, camera, files, voice, sounds and YouTube
+- [x] Photos from the web in the Media tool, with filters for free to reuse, no background, large and shape (owner, 2027-01-02)
 - [x] P9 Layers and AI tools are panels with tabs, like Adjust and Colour; Timeline stays at the left of the toolbar; scopes need no selected clip
 - [x] P1 Trim handles, split, delete, duplicate, copy, paste, reorder (S)
 - [x] P1 Undo and redo, saved with the project (S; persistence +)

@@ -262,6 +262,7 @@ void main() {
       'Sounds',
       'YouTube video',
       'YouTube sound',
+      'Web photos',
     ];
     for (final way in ways) {
       expect(find.text(way).hitTestable(), findsOneWidget);

@@ -56,6 +56,7 @@
 | Sound from YouTube, by the computer | `lib/audio/youtube.dart`, `packages/scene_bridge/lib/src/youtube.dart` | `YouTube`, `YouTubeOnComputer` |
 | Sound from YouTube | `lib/audio/audio_source.dart`, `lib/audio/find_sound_page.dart`, `android/app/src/main/kotlin/app/singlescene/mobile/YouTubeAudio.kt`, `android/app/src/main/kotlin/app/singlescene/mobile/YouTubeChannel.kt` | `AudioSourceProvider`, `YouTubeOnPhone`, `FindSoundPage`, `PartSheet`, `YouTubeAudio` |
 | Videos from YouTube, sizes, filters | `lib/audio/search_filter.dart`, `android/app/src/main/kotlin/app/singlescene/mobile/Joiner.kt` | `SearchFilter`, `VideoQuality`, `join()` |
+| Photos from the web | `lib/photos/web_photos.dart`, `lib/photos/find_photo_page.dart`, `lib/editor/editor_controller.dart` | `WebPhotos`, `PhotoSearch`, `FindPhotoPage`, `PhotoPage`, `EditorController.addFoundPhoto()` |
 | Trying a sound or video with the timeline | `lib/audio/review_page.dart`, `lib/audio/try_out.dart`, `lib/editor/editor_controller.dart` | `ReviewPage`, `TryOut`, `EditorController.tryOut()` |
 | Playlists of sounds | `lib/audio/playlists.dart`, `lib/audio/playlist_pages.dart`, `lib/data/project_store.dart` | `Playlists`, `KeepButton`, `ProjectStore.playlists`; AI tools `list_playlists`, `save_to_playlist` |
 | Volume as a line with nodes | `lib/editor/volume_graph.dart` | `VolumeGraph` |

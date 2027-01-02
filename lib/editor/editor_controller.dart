@@ -2320,7 +2320,8 @@ class EditorController extends ChangeNotifier {
   /// Sound goes to [at], pictures to the end of the main track, or to [at] if
   /// another layer is chosen.
   /// [part] is the wanted start and length, in ticks. A picture that is to lie
-  /// [onTop] gets a layer of its own at [at].
+  /// [onTop] gets a layer of its own at [at]. [atEnd] is the end of the main
+  /// track, whatever is chosen.
   bool _addMedia(
     MediaFacts facts,
     String path,
@@ -2331,6 +2332,7 @@ class EditorController extends ChangeNotifier {
     String? author,
     double volume = 1,
     bool onTop = false,
+    bool atEnd = false,
   }) {
     final group = randomId();
     final added = run([
@@ -2353,7 +2355,7 @@ class EditorController extends ChangeNotifier {
     // The file can be a little shorter than its web page says.
     final from = min(part?.$1 ?? 0, facts.duration - rate.toTicks(1));
     final length = min(part?.$2 ?? facts.duration, facts.duration - from);
-    final layer = onTop ? null : _chosenLayer;
+    final layer = onTop || atEnd ? null : _chosenLayer;
     final track = sound
         ? _audioTrackFor(at, length, group: group)
         : layer ?? mainTrack;
@@ -2493,6 +2495,43 @@ class EditorController extends ChangeNotifier {
           );
     } on PlatformException catch (e) {
       _fail('Could not add the sound: ${e.message}');
+    } on FileSystemException catch (e) {
+      _fail('Could not save: ${e.osError?.message ?? e.message}');
+    }
+    return false;
+  }
+
+  /// Adds a photo from the internet: [onTop] on a layer of its own at the
+  /// playhead, otherwise at the end of the main track.
+  Future<bool> addFoundPhoto(
+    String file, {
+    required String title,
+    required String address,
+    required bool onTop,
+    String? author,
+  }) async {
+    final at = position.value;
+    try {
+      final facts = await _engine.probe(file);
+      if (facts == null || _disposed) return false;
+      final path = await _store.importFile(
+        project.id,
+        File(file),
+        file.split('/').last,
+      );
+      return !_disposed &&
+          _addMedia(
+            facts,
+            path,
+            title,
+            at,
+            address: address,
+            author: author,
+            onTop: onTop,
+            atEnd: !onTop,
+          );
+    } on PlatformException catch (e) {
+      _fail('Could not add the photo: ${e.message}');
     } on FileSystemException catch (e) {
       _fail('Could not save: ${e.osError?.message ?? e.message}');
     }

@@ -205,7 +205,20 @@ Built on 2027-01-01 and 2027-01-02, asked for by the owner. Checked on the emula
 - Playlists are in `projects/playlists.json`, with titles and addresses only. A sound that YouTube removes cannot be used any more.
 - Not tried: a real AI using the YouTube and playlist tools, and videos through the computer with the phone. The Mac app in /Applications must be updated for the latter.
 
+## Photos from the web
+
+Built on 2027-01-02, asked for by the owner, who pointed to their own image search app for the logic. Checked on the emulator only.
+
+- The phone asks Bing's `images/async` page itself: no key, no server, no hidden browser. Adult pictures are always left out (`adlt=strict`). If nothing is found any more, look at `WebPhotos.readBing` first.
+- "Free to reuse" is Bing's licence filter `license-L2_L3` (may be changed and used for business). Most of those are on Wikimedia Commons, which is then asked for makers and licences.
+- Commons' own search was "too busy" in many tries, so it is not used. Its original files are refused after a few requests (429, for 10 minutes); its copies in fixed widths are not, so one of those is taken then.
+- Some sites do not give out their photos. In 36 tries 3 failed; the page says so.
+- The maker and the licence are saved with the media item (`sourceAuthor`), and a button copies the credit.
+- The AI has no tool for it yet.
+
 ## Still open on the Find X9
+
+- Photos from the web.
 
 - Everything of the section above.
 
