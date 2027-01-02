@@ -4,6 +4,32 @@ enum ClipProp {
   y(0, -4, 4, 'Vertical position. 0 is centred, 1 is one frame height down'),
   scale(1, 0.01, 20, 'Size. 1 fits the frame'),
   rotation(0, -3600, 3600, 'Clockwise turn in degrees'),
+  tiltX(
+    0,
+    -80,
+    80,
+    'Leans the picture in space, in degrees: its top goes back',
+  ),
+  tiltY(
+    0,
+    -80,
+    80,
+    'Turns the picture in space, in degrees: its right side goes back',
+  ),
+  skewX(
+    0,
+    -45,
+    45,
+    'Slants it sideways, in degrees: its lower edge goes right',
+  ),
+  skewY(0, -45, 45, 'Slants it upright, in degrees: its right edge goes down'),
+  perspective(
+    0.5,
+    0,
+    1,
+    'How near the viewer of a tilted picture is: 0 is far away, without '
+    'perspective',
+  ),
   opacity(1, 0, 1, '0 is invisible, 1 is solid'),
   volume(1, 0, 4, '0 is silent, 1 is original'),
   maskX(0, -2, 2, "Mask's middle. 0 is the clip's middle, 0.5 its right edge"),
@@ -58,6 +84,10 @@ enum ClipProp {
 
   /// Places a mask on the clip.
   bool get isMask => name.startsWith('mask');
+
+  /// Leans or slants the picture.
+  bool get isTilt =>
+      const {tiltX, tiltY, skewX, skewY, perspective}.contains(this);
 
   /// Changes what is heard, not what is seen.
   bool get isSound => this == volume || name.startsWith('snd');
@@ -139,7 +169,30 @@ class Animated {
         ]);
 }
 
-enum Blend { normal, add, screen, multiply }
+/// How a picture mixes with what is below it.
+enum Blend {
+  normal('Normal'),
+  add('Add'),
+  screen('Screen'),
+  multiply('Multiply'),
+  overlay('Overlay'),
+  softLight('Soft light'),
+  hardLight('Hard light'),
+  lighten('Lighten'),
+  darken('Darken'),
+  dodge('Dodge'),
+  burn('Burn'),
+  difference('Difference'),
+
+  /// The colour of the upper picture with the brightness of the lower one.
+  color('Colour'),
+
+  /// The other way round.
+  luminosity('Brightness');
+
+  const Blend(this.label);
+  final String label;
+}
 
 /// Parts cut off a picture, each from 0 to 1 of its size.
 class Crop {
@@ -194,6 +247,20 @@ enum TransitionKind {
 
   const TransitionKind(this.label);
   final String label;
+
+  /// Those that also work with only one clip, which appears from nothing or
+  /// leaves. There, [black] would be the same as [dissolve].
+  static final edges = [
+    for (final k in values)
+      if (k != black) k,
+  ];
+
+  /// What it is called where there is only one clip.
+  String get edgeLabel => switch (this) {
+    dissolve => 'Fade',
+    white => 'White',
+    _ => label,
+  };
 }
 
 /// How a clip takes over from the one before it on its track. Centred on the

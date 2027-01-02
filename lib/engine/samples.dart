@@ -127,6 +127,26 @@ class Samples extends ChangeNotifier {
         );
       });
 
+  /// The photo as it appears alone, or as it leaves if it is [leaving].
+  Film? edge(TransitionKind? kind, {required bool leaving}) =>
+      _film(('edge', kind, leaving), leaving ? 15 : 9, () {
+        const tenth = ticksPerSecond ~/ 10;
+        final move = kind == null ? null : Transition(kind, 8 * tenth);
+        return (
+          24,
+          [
+            Clip(
+              id: 'edge',
+              mediaId: 'photo',
+              start: leaving ? 0 : 2 * tenth,
+              duration: 14 * tenth,
+              intro: leaving ? null : move,
+              outro: leaving ? move : null,
+            ),
+          ],
+        );
+      });
+
   /// Words that come in, or go out if they are [leaving].
   Film? words(TextMotion motion, {required bool leaving}) =>
       _film((motion, leaving), leaving ? 19 : 7, () {

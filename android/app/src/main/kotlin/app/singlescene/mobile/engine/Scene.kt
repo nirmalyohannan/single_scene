@@ -52,6 +52,12 @@ data class SceneClip(
     val y: Animated = Animated(0.0),
     val scale: Animated = Animated(1.0),
     val rotation: Animated = Animated(0.0),
+    /** Leaning in space and slanting, in degrees. */
+    val tiltX: Animated = Animated(0.0),
+    val tiltY: Animated = Animated(0.0),
+    val skewX: Animated = Animated(0.0),
+    val skewY: Animated = Animated(0.0),
+    val perspective: Animated = Animated(0.5),
     val opacity: Animated = Animated(1.0),
     val volume: Animated = Animated(1.0),
     val crop: Crop = Crop(),
@@ -64,6 +70,11 @@ data class SceneClip(
     val transition: String? = null,
     /** The transition lasts this long on each side of the cut. */
     val transitionHalfUs: Long = 0,
+    /** How it appears and leaves, within its own time, or null. See [Transitions.edge]. */
+    val intro: String? = null,
+    val introUs: Long = 0,
+    val outro: String? = null,
+    val outroUs: Long = 0,
     /** Replaces [speed] if set. */
     val retime: Retime? = null,
     /** The footage clock then counts from the end of the media. */
@@ -167,6 +178,11 @@ data class SceneClip(
             y = Animated.from(props["y"], 0.0),
             scale = Animated.from(props["scale"], 1.0),
             rotation = Animated.from(props["rotation"], 0.0),
+            tiltX = Animated.from(props["tiltX"], 0.0),
+            tiltY = Animated.from(props["tiltY"], 0.0),
+            skewX = Animated.from(props["skewX"], 0.0),
+            skewY = Animated.from(props["skewY"], 0.0),
+            perspective = Animated.from(props["perspective"], 0.5),
             opacity = Animated.from(props["opacity"], 1.0),
             volume = Animated.from(props["volume"], 1.0),
             crop = Crop.from(map["crop"] as List<*>),
@@ -177,6 +193,10 @@ data class SceneClip(
             fadeOutUs = map.long("fadeOutUs"),
             transition = map["transition"] as String?,
             transitionHalfUs = (map["transitionHalfUs"] as Number?)?.toLong() ?: 0,
+            intro = map["intro"] as String?,
+            introUs = (map["introUs"] as Number?)?.toLong() ?: 0,
+            outro = map["outro"] as String?,
+            outroUs = (map["outroUs"] as Number?)?.toLong() ?: 0,
             retime = Retime.from(map["speedCurve"] as List<*>),
             reversed = map["reversed"] as Boolean,
             mediaDurationUs = map.long("mediaDurationUs"),

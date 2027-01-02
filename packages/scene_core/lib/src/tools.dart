@@ -833,6 +833,14 @@ class ToolHost {
                       'kind': x.kind.name,
                       'durationFrames': frames(x.duration),
                     },
+                  for (final (key, edge) in [
+                    ('intro', c.intro),
+                    ('outro', c.outro),
+                  ])
+                    if (edge != null) ...{
+                      key: edge.kind.name,
+                      '${key}Frames': frames(edge.duration),
+                    },
                   if (c.fadeIn != 0) 'fadeInFrames': frames(c.fadeIn),
                   if (c.fadeOut != 0) 'fadeOutFrames': frames(c.fadeOut),
                 },

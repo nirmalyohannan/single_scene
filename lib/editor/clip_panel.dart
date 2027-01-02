@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart' hide Easing;
 import 'package:scene_core/scene_core.dart';
@@ -24,6 +25,7 @@ class ClipPanel extends StatefulWidget {
   /// What to show first.
   final String tab;
   static const maskTab = 'Mask';
+  static const edgesTab = 'In and out';
 
   @override
   State<ClipPanel> createState() => _ClipPanelState();
@@ -48,12 +50,16 @@ class _ClipPanelState extends State<ClipPanel> {
   EditorController get _c => widget.controller;
 
   static const _maskTab = ClipPanel.maskTab;
+  static const _edgesTab = ClipPanel.edgesTab;
+  static const _tiltTab = 'Perspective';
   static const _blurTab = 'Background blur';
   static const _keyTab = 'Green screen';
 
   static const _icons = {
     'Drawing': SceneIcons.draw,
     'Picture': SceneIcons.picture,
+    _tiltTab: SceneIcons.perspective,
+    _edgesTab: SceneIcons.transition,
     'Speed': SceneIcons.speed,
     'Sound': SceneIcons.sound,
     'Crop': SceneIcons.crop,
@@ -163,12 +169,7 @@ class _ClipPanelState extends State<ClipPanel> {
                     SampleCards(label: 'Mix with what is below', [
                       for (final blend in Blend.values)
                         SampleCard(
-                          switch (blend) {
-                            Blend.normal => 'Normal',
-                            Blend.add => 'Add',
-                            Blend.screen => 'Screen',
-                            Blend.multiply => 'Multiply',
-                          },
+                          blend.label,
                           picture: _c.samples.blend(blend),
                           selected: clip.blend == blend,
                           onTap: () => _set(clip, {'blend': blend.name}),
@@ -177,6 +178,10 @@ class _ClipPanelState extends State<ClipPanel> {
                 ],
               ),
           ],
+        if (picture && !layer) ...{
+          _tiltTab: _tilt(clip),
+          _edgesTab: _edges(track, clip),
+        },
         if (!clip.isStill(media))
           'Speed': [
             _slider(
@@ -369,6 +374,86 @@ class _ClipPanelState extends State<ClipPanel> {
       );
     },
   );
+
+  List<Widget> _tilt(Clip clip) {
+    Widget degrees(ClipProp prop, String label, double most) =>
+        _prop(clip, prop, label, (v) => '${v.round()}°', min: -most, max: most);
+    return [
+      degrees(ClipProp.tiltX, 'Lean back', 80),
+      degrees(ClipProp.tiltY, 'Turn away', 80),
+      degrees(ClipProp.skewX, 'Slant', 45),
+      degrees(ClipProp.skewY, 'Slope', 45),
+      _prop(clip, ClipProp.perspective, 'Depth', _percent),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: ActionChip(
+          avatar: const Icon(SceneIcons.undo, size: 18),
+          label: const Text('Make it flat'),
+          onPressed: clip.props.keys.any((p) => p.isTilt)
+              ? () => _set(clip, {
+                  for (final p in ClipProp.values)
+                    if (p.isTilt) p.name: p.initial,
+                })
+              : null,
+        ),
+      ),
+    ];
+  }
+
+  /// How the clip appears and leaves on its own.
+  List<Widget> _edges(Track track, Clip clip) {
+    final i = track.clips.indexWhere((c) => c.id == clip.id);
+    final real = track.edgesOf(i);
+    void set(Map<String, Object?> values, {String? group}) =>
+        _c.edit('clip_set_edges', {'clipId': clip.id, ...values}, group: group);
+    return [
+      if (clip.text != null)
+        const Padding(
+          padding: EdgeInsets.only(top: 4),
+          child: Text('"Edit text" has more ways for words to come and go.'),
+        ),
+      for (final (key, label, edge, shown, leaving) in [
+        ('intro', 'Appears', clip.intro, real.intro, false),
+        ('outro', 'Leaves', clip.outro, real.outro, true),
+      ]) ...[
+        SampleCards(label: label, [
+          for (final kind in [null, ...TransitionKind.edges])
+            SampleCard(
+              kind?.edgeLabel ?? 'None',
+              film: () => _c.samples.edge(kind, leaving: leaving),
+              selected: edge?.kind == kind,
+              onTap: () {
+                set({key: kind?.name ?? 'none'});
+                if (kind != null) _c.playEdge(clip.id, leaving: leaving);
+              },
+            ),
+        ]),
+        if (edge != null)
+          _slider(
+            leaving ? 'Leaving takes' : 'Appearing takes',
+            edge.duration / ticksPerSecond,
+            0.1,
+            3,
+            (v) => '${v.toStringAsFixed(1)} s',
+            (v) => set({
+              '${key}Frames': max(
+                1,
+                _c.timeline.frameRate.nearestFrame(
+                  (v * ticksPerSecond).round(),
+                ),
+              ),
+            }, group: _group),
+            normal: 0.5,
+          ),
+        if (edge != null && shown == 0)
+          Text(
+            leaving
+                ? 'The transition to the next clip replaces this.'
+                : 'The transition from the clip before replaces this.',
+          ),
+      ],
+    ];
+  }
 
   List<Widget> _effects(Clip clip) {
     final all = ClipProp.values.where((p) => p.isEffect);

@@ -14,6 +14,7 @@ data class LayerLook(
     val height: Float = 1f,
     /** Clockwise around the middle, in degrees. */
     val rotation: Float = 0f,
+    val tilt: Tilt? = null,
     val crop: Crop = Crop(),
     val flipX: Boolean = false,
     val flipY: Boolean = false,
@@ -37,6 +38,14 @@ data class LayerLook(
     val focus: Focus? = null,
     /** Where each place of the picture is read instead, as from [Steadier.at]. Before cropping and mirroring. */
     val steady: FloatArray? = null,
+)
+
+/**
+ * A picture that leans in space, before it is turned: its top and its right side go back by [x] and [y] degrees.
+ * Then its lower edge is pushed right and its right edge down. [near] is 0 for a viewer far away and 1 for a close one.
+ */
+data class Tilt(
+    val x: Float, val y: Float, val skewX: Float = 0f, val skewY: Float = 0f, val near: Float = 0.5f,
 )
 
 /** What a lens leaves sharp. [near] tells how near everything is, and 1 [at] the nearest. */
@@ -226,7 +235,10 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         picture: Picture, look: LayerLook, over: Pair<Surface, Surface>? = null, isDepth: Boolean = false,
     ) {
         // The colours are already multiplied by opacity. The frame stays solid.
-        val (from, to) = when (look.blend) {
+        val mixing = 1 + MIXES.indexOf(look.blend)
+        // These need to know what is there, which only a copy can tell.
+        val there = if (mixing > 0) copyInto() else over?.first
+        val (from, to) = if (mixing > 0) GLES30.GL_ONE to GLES30.GL_ONE_MINUS_SRC_ALPHA else when (look.blend) {
             "normal" -> GLES30.GL_ONE to GLES30.GL_ONE_MINUS_SRC_ALPHA
             "add" -> GLES30.GL_ONE to GLES30.GL_ONE
             "screen" -> GLES30.GL_ONE to GLES30.GL_ONE_MINUS_SRC_COLOR
@@ -256,6 +268,14 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         val angle = Math.toRadians(look.rotation.toDouble())
         GLES30.glUniform2f(at("uTurn"), cos(angle).toFloat(), sin(angle).toFloat())
         GLES30.glUniform1f(at("uAspect"), width.toFloat() / height)
+        fun turn(name: String, degrees: Float) = Math.toRadians(degrees.toDouble()).let {
+            GLES30.glUniform2f(at(name), cos(it).toFloat(), sin(it).toFloat())
+        }
+        turn("uTiltX", look.tilt?.x ?: 0f)
+        turn("uTiltY", look.tilt?.y ?: 0f)
+        fun slant(degrees: Float?) = kotlin.math.tan(Math.toRadians((degrees ?: 0f).toDouble())).toFloat()
+        GLES30.glUniform3f(at("uSlant"), slant(look.tilt?.skewX), slant(look.tilt?.skewY), NEAREST * (look.tilt?.near ?: 0f))
+        GLES30.glUniform1i(at("uMix"), mixing)
         // Start and direction of each axis, after cropping and mirroring.
         val across = 1 - look.crop.left - look.crop.right
         val down = 1 - look.crop.top - look.crop.bottom
@@ -289,7 +309,7 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         GLES30.glUniform1i(at("uSoftPeople"), if (look.people?.isSoft == true) 1 else 0)
         GLES30.glUniform1i(at("uIsArea"), if (over == null) 0 else 1)
         GLES30.glUniform2f(at("uFrame"), 1f / width, 1f / height)
-        for ((unit, name, surface) in listOf(Triple(9, "uBefore", over?.first), Triple(10, "uAfter", over?.second))) {
+        for ((unit, name, surface) in listOf(Triple(9, "uBefore", there), Triple(10, "uAfter", over?.second))) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, surface?.textures?.get(0) ?: 0)
             GLES30.glUniform1i(at(name), unit)
@@ -556,6 +576,14 @@ class Compositor(val width: Int, val height: Int) : AutoCloseable {
         private val CUTS =
             listOf("wipe", "wipeRight", "wipeUp", "wipeDown", "diagonal", "doors", "circle", "clock", "blinds")
 
+        /** Ways of blending that the shader does itself, in the order of its numbers, from 1. */
+        private val MIXES = listOf(
+            "overlay", "softLight", "hardLight", "lighten", "darken", "dodge", "burn", "difference", "color", "luminosity",
+        )
+
+        /** So near that no corner of a tilted picture comes behind the viewer. The same as in placement.dart. */
+        private const val NEAREST = 1.2f
+
         private const val LAYER_VERTEX = """#version 300 es
 layout(location = 0) in vec2 aCorner;
 uniform vec4 uRect;
@@ -564,16 +592,26 @@ uniform int uTurns;
 uniform vec4 uPart;
 uniform mat3 uSteady;
 uniform vec2 uTurn;
+uniform vec2 uTiltX;
+uniform vec2 uTiltY;
+uniform vec3 uSlant;
 uniform float uAspect;
 out vec2 vTexture;
 out vec2 vCorner;
 out vec2 vUpright;
 void main() {
   // Turn in pixels, or the picture would be skewed in a frame that is not square.
-  vec2 d = (aCorner - 0.5) * uRect.zw * vec2(uAspect, 1.0);
+  vec2 size = uRect.zw * vec2(uAspect, 1.0);
+  vec2 d = (aCorner - 0.5) * size;
+  // Away from the viewer is below 0.
+  float z = d.y * uTiltX.y * uTiltY.x - d.x * uTiltY.y;
+  d = vec2(d.x * uTiltY.x + d.y * uTiltX.y * uTiltY.y, d.y * uTiltX.x);
+  d += vec2(uSlant.x * d.y, uSlant.y * d.x);
+  float w = 1.0 - z * uSlant.z / max(max(size.x, size.y), 0.00001);
   d = vec2(d.x * uTurn.x - d.y * uTurn.y, d.x * uTurn.y + d.y * uTurn.x);
-  vec2 p = uRect.xy + uRect.zw * 0.5 + d / vec2(uAspect, 1.0);
-  gl_Position = vec4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
+  // Divided by w later, which also keeps the picture straight on its way.
+  vec2 p = (uRect.xy + uRect.zw * 0.5) * w + d / vec2(uAspect, 1.0);
+  gl_Position = vec4(p.x * 2.0 - w, w - p.y * 2.0, 0.0, w);
   vCorner = aCorner;
   vec2 u = (uSteady * vec3(uPart.xy + aCorner * uPart.zw, 1.0)).xy;
   vUpright = u;
@@ -639,6 +677,7 @@ uniform bool uSoftPeople;
 uniform bool uShowNear;
 uniform bool uIsArea;
 uniform sampler2D uBefore;
+uniform int uMix;
 uniform sampler2D uAfter;
 uniform vec2 uFrame;
 uniform int uCut;
@@ -937,6 +976,43 @@ vec3 withoutSpill(vec3 c) {
   return vec3(r, (y - 0.2126 * r - 0.0722 * b) / 0.7152, b);
 }
 
+vec3 dodged(vec3 below, vec3 top) {
+  return mix(min(below / max(1.0 - top, 0.0001), 1.0), vec3(0.0), lessThanEqual(below, vec3(0.0)));
+}
+
+vec3 hardLit(vec3 below, vec3 top) {
+  return mix(2.0 * below * top, 1.0 - 2.0 * (1.0 - below) * (1.0 - top), step(0.5, top));
+}
+
+// The colour of one with the brightness of the other.
+vec3 relit(vec3 c, float y) {
+  c += y - lumaOf(c);
+  float low = min(c.r, min(c.g, c.b));
+  float high = max(c.r, max(c.g, c.b));
+  if (low < 0.0) c = y + (c - y) * y / max(y - low, 0.0001);
+  if (high > 1.0) c = y + (c - y) * (1.0 - y) / max(high - y, 0.0001);
+  return c;
+}
+
+// The usual formulas of photo editors.
+vec3 mixed(vec3 below, vec3 top) {
+  below = clamp(below, 0.0, 1.0);
+  top = clamp(top, 0.0, 1.0);
+  if (uMix == 1) return hardLit(top, below);
+  if (uMix == 2) {
+    vec3 d = mix(((16.0 * below - 12.0) * below + 4.0) * below, sqrt(below), step(0.25, below));
+    return mix(below - (1.0 - 2.0 * top) * below * (1.0 - below), below + (2.0 * top - 1.0) * (d - below), step(0.5, top));
+  }
+  if (uMix == 3) return hardLit(below, top);
+  if (uMix == 4) return max(below, top);
+  if (uMix == 5) return min(below, top);
+  if (uMix == 6) return dodged(below, top);
+  if (uMix == 7) return 1.0 - dodged(1.0 - below, 1.0 - top);
+  if (uMix == 8) return abs(below - top);
+  if (uMix == 9) return relit(top, lumaOf(below));
+  return relit(below, lumaOf(top));
+}
+
 void main() {
   // One sample reads 2 by 2 pixels. When shrinking further, average more
   // samples, or fine detail would flicker.
@@ -1007,6 +1083,9 @@ void main() {
   }
   c = mix(c, vec3(uWhite.y * sum.a), uWhite.x);
   color = vec4(c, sum.a) * cover;
+  if (uMix > 0 && color.a > 0.0) {
+    color.rgb = mixed(texture(uBefore, gl_FragCoord.xy * uFrame).rgb, color.rgb / color.a) * color.a;
+  }
   if (uIsArea) color = mix(texture(uBefore, gl_FragCoord.xy * uFrame), vec4(c, sum.a), cover);
 }"""
         internal const val OUTPUT_VERTEX = """#version 300 es

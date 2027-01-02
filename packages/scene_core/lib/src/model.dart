@@ -161,6 +161,8 @@ class Clip {
     this.fadeIn = 0,
     this.fadeOut = 0,
     this.transition,
+    this.intro,
+    this.outro,
     this.grade = Grade.none,
     this.text,
     this.drawing,
@@ -209,6 +211,11 @@ class Clip {
 
   /// From the clip before. Has no effect if that clip does not touch this one.
   final Transition? transition;
+
+  /// How the picture appears and leaves, within the clip's own time. A
+  /// [transition] at the same place replaces it.
+  final Transition? intro;
+  final Transition? outro;
   final Grade grade;
 
   /// Text, a drawing or a colour layer, which need no file.
@@ -349,6 +356,8 @@ class Clip {
     int? fadeIn,
     int? fadeOut,
     Transition? Function()? transition,
+    Transition? Function()? intro,
+    Transition? Function()? outro,
     Grade? grade,
     TextContent? text,
     Drawing? drawing,
@@ -380,6 +389,8 @@ class Clip {
     fadeIn: fadeIn ?? this.fadeIn,
     fadeOut: fadeOut ?? this.fadeOut,
     transition: transition == null ? this.transition : transition(),
+    intro: intro == null ? this.intro : intro(),
+    outro: outro == null ? this.outro : outro(),
     grade: grade ?? this.grade,
     text: text ?? this.text,
     drawing: drawing ?? this.drawing,
@@ -420,6 +431,8 @@ class Clip {
     if (fadeIn != 0) 'fadeIn': fadeIn,
     if (fadeOut != 0) 'fadeOut': fadeOut,
     if (transition != null) 'transition': transition!.toJson(),
+    if (intro != null) 'intro': intro!.toJson(),
+    if (outro != null) 'outro': outro!.toJson(),
     if (!grade.isNone || grade.range != null || grade.strength != 1)
       'grade': grade.toJson(),
     if (text != null) 'text': text!.toJson(),
@@ -467,6 +480,12 @@ class Clip {
       transition: j['transition'] == null
           ? null
           : Transition.fromJson(j['transition'] as List),
+      intro: j['intro'] == null
+          ? null
+          : Transition.fromJson(j['intro'] as List),
+      outro: j['outro'] == null
+          ? null
+          : Transition.fromJson(j['outro'] as List),
       grade: j['grade'] == null
           ? Grade.none
           : Grade.fromJson((j['grade'] as Map).cast<String, Object?>()),
@@ -532,6 +551,22 @@ class Track {
           clips[index].duration,
         ].reduce((a, b) => a < b ? a : b) ~/
         2;
+  }
+
+  /// How long the intro and the outro of clip [index] really are. They fit
+  /// into the clip together, and a transition to a neighbour replaces them.
+  ({int intro, int outro}) edgesOf(int index) {
+    final clip = clips[index];
+    final intro = transitionHalf(index) > 0 ? 0 : clip.intro?.duration ?? 0;
+    final outro = index + 1 < clips.length && transitionHalf(index + 1) > 0
+        ? 0
+        : clip.outro?.duration ?? 0;
+    final both = intro + outro;
+    if (both <= clip.duration) return (intro: intro, outro: outro);
+    return (
+      intro: intro * clip.duration ~/ both,
+      outro: outro * clip.duration ~/ both,
+    );
   }
 
   Track copyWith({
@@ -1134,7 +1169,13 @@ class Project {
       }
       if (key.problem case final problem?) fail(problem);
     }
-    if ((clip.transition?.duration ?? 1) <= 0) fail('has an empty transition');
+    for (final t in [clip.transition, clip.intro, clip.outro]) {
+      if (t != null && t.duration <= 0) fail('has an empty transition');
+    }
+    if ((clip.intro != null || clip.outro != null) &&
+        (track.kind != TrackKind.video || media.kind == MediaKind.adjustment)) {
+      fail('has no picture that could appear or leave');
+    }
     if (clip.fadeIn < 0 || clip.fadeOut < 0) fail('has a negative fade');
     for (final (i, p) in clip.speedCurve.indexed) {
       if (!(p.speed >= 0.1 && p.speed <= 100)) {

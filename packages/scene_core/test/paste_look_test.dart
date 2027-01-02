@@ -27,6 +27,7 @@ void main() {
     grade: Grade.none.withProp(GradeProp.exposure, 1),
     flipX: true,
     blend: Blend.screen,
+    outro: const Transition(TransitionKind.circle, s),
     fadeIn: 3 * s,
     onlyPeople: true,
     peopleId: 'p',

@@ -201,7 +201,18 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
             val t = (timeUs - next.startUs + half).toDouble() / (2 * half)
             return Transitions.at(next.transition!!, t, isLowest).map { Layer(if (it.isNext) next else before, it, t) }
         }
-        return listOfNotNull(track.firstOrNull { it.contains(timeUs) }?.let { Layer(it) })
+        val clip = track.firstOrNull { it.contains(timeUs) } ?: return emptyList()
+        val sinceUs = timeUs - clip.startUs
+        val leftUs = clip.startUs + clip.durationUs - timeUs
+        return listOf(
+            when {
+                sinceUs < clip.introUs ->
+                    Layer(clip, Transitions.edge(clip.intro!!, sinceUs.toDouble() / clip.introUs, isIntro = true))
+                leftUs < clip.outroUs ->
+                    Layer(clip, Transitions.edge(clip.outro!!, leftUs.toDouble() / clip.outroUs, isIntro = false))
+                else -> Layer(clip)
+            },
+        )
     }
 
     /** A clip that was only split goes on with the decoder of its first part. */
@@ -299,6 +310,7 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
             width = width,
             height = height,
             rotation = clip.rotation.at(sourceUs).toFloat(),
+            tilt = tilt(clip, sourceUs),
             crop = crop,
             flipX = clip.flipX,
             flipY = clip.flipY,
@@ -309,6 +321,12 @@ class SceneRenderer(private var scene: Scene, compositor: Compositor) : AutoClos
             key = clip.key,
             footage = clip.footage,
         )
+    }
+
+    private fun tilt(clip: SceneClip, sourceUs: Long): Tilt? {
+        val (x, y, across, down) = listOf(clip.tiltX, clip.tiltY, clip.skewX, clip.skewY).map { it.at(sourceUs).toFloat() }
+        if (x == 0f && y == 0f && across == 0f && down == 0f) return null
+        return Tilt(x, y, across, down, clip.perspective.at(sourceUs).toFloat())
     }
 
     private fun mask(clip: SceneClip, sourceUs: Long): Mask? = clip.mask?.let { shape ->

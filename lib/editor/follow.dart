@@ -62,11 +62,7 @@ class Follower {
   Offset _inFrame(Placement placed, Offset part) {
     final x = (part.dx - 0.5) * placed.size.width * _view.width;
     final y = (part.dy - 0.5) * placed.size.height * _view.height;
-    final angle = placed.degrees * pi / 180;
-    return Offset(
-      placed.centre.dx * _view.width + x * cos(angle) - y * sin(angle),
-      placed.centre.dy * _view.height + x * sin(angle) + y * cos(angle),
-    );
+    return MatrixUtils.transformPoint(placed.matrix(_view), Offset(x, y));
   }
 
   Future<List<ObjectPlace?>> _places(

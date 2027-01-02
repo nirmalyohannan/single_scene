@@ -5,10 +5,23 @@ import 'package:scene_core/scene_core.dart';
 
 /// Where a clip is drawn, in parts of the frame. Turned around its middle.
 class Placement {
-  const Placement(this.centre, this.size, this.degrees);
+  const Placement(
+    this.centre,
+    this.size,
+    this.degrees, {
+    this.tilt = Offset.zero,
+    this.skew = Offset.zero,
+    this.near = 0.5,
+  });
   final Offset centre;
   final Size size;
   final double degrees;
+
+  /// How a picture leans in space and is slanted, in degrees. See Tilt in
+  /// Compositor.kt.
+  final Offset tilt;
+  final Offset skew;
+  final double near;
 
   /// The same calculation as SceneRenderer.look in Kotlin.
   /// Text and drawings have a size of their own, [ownSize], in parts of the
@@ -41,6 +54,60 @@ class Placement {
               scale * ownSize.height * clip.crop.height,
             ),
       clip.valueAt(ClipProp.rotation, ticks),
+      tilt: Offset(
+        clip.valueAt(ClipProp.tiltX, ticks),
+        clip.valueAt(ClipProp.tiltY, ticks),
+      ),
+      skew: Offset(
+        clip.valueAt(ClipProp.skewX, ticks),
+        clip.valueAt(ClipProp.skewY, ticks),
+      ),
+      near: clip.valueAt(ClipProp.perspective, ticks),
+    );
+  }
+
+  /// Takes distances from the middle of the flat picture to places on a canvas
+  /// of [view] size. The same calculation as the vertex shader in
+  /// Compositor.kt.
+  Matrix4 matrix(Size view) {
+    double rad(double degrees) => degrees * pi / 180;
+    final (sx, cx) = (sin(rad(tilt.dx)), cos(rad(tilt.dx)));
+    final (sy, cy) = (sin(rad(tilt.dy)), cos(rad(tilt.dy)));
+    final (kx, ky) = (tan(rad(skew.dx)), tan(rad(skew.dy)));
+    final (s, c) = (sin(rad(degrees)), cos(rad(degrees)));
+    final reach = max(size.width * view.width, size.height * view.height);
+    final q = 1.2 * near / max(reach, 1e-9);
+
+    /// Where a step of one goes: along, down, and its part of the depth.
+    (double, double, double) step(double x, double y) {
+      final leaning = (x * cy + y * sx * sy, y * cx);
+      final (a, b) = (
+        leaning.$1 + kx * leaning.$2,
+        leaning.$2 + ky * leaning.$1,
+      );
+      return (a * c - b * s, a * s + b * c, (x * sy - y * sx * cy) * q);
+    }
+
+    final middle = Offset(centre.dx * view.width, centre.dy * view.height);
+    final (ax, ay, aw) = step(1, 0);
+    final (bx, by, bw) = step(0, 1);
+    return Matrix4(
+      ax + middle.dx * aw,
+      ay + middle.dy * aw,
+      0,
+      aw, //
+      bx + middle.dx * bw,
+      by + middle.dy * bw,
+      0,
+      bw, //
+      0,
+      0,
+      1,
+      0, //
+      middle.dx,
+      middle.dy,
+      0,
+      1,
     );
   }
 
@@ -53,8 +120,9 @@ class Placement {
 
   /// Like [inside], but also for points outside the picture.
   Offset part(Offset point, Size view) {
-    final from = turnBack(
-      point - Offset(centre.dx * view.width, centre.dy * view.height),
+    final from = MatrixUtils.transformPoint(
+      Matrix4.inverted(matrix(view)),
+      point,
     );
     return Offset(
       from.dx / (size.width * view.width) + 0.5,
@@ -114,9 +182,7 @@ class Placement {
             Offset(x / w * box.width, y / h * box.height),
         ], true);
     }
-    final place = Matrix4.identity()
-      ..translateByDouble(centre.dx * view.width, centre.dy * view.height, 0, 1)
-      ..rotateZ(degrees * pi / 180)
+    final place = matrix(view)
       ..translateByDouble(
         now(ClipProp.maskX) * across,
         now(ClipProp.maskY) * down,
@@ -129,19 +195,16 @@ class Placement {
 
   /// The corners on a canvas of [view] size.
   List<Offset> corners(Size view) {
-    final angle = degrees * pi / 180;
-    final middle = Offset(centre.dx * view.width, centre.dy * view.height);
+    final to = matrix(view);
     return [
       for (final (x, y) in const [(-1, -1), (1, -1), (1, 1), (-1, 1)])
-        () {
-          final dx = x * size.width * view.width / 2;
-          final dy = y * size.height * view.height / 2;
-          return middle +
-              Offset(
-                dx * cos(angle) - dy * sin(angle),
-                dx * sin(angle) + dy * cos(angle),
-              );
-        }(),
+        MatrixUtils.transformPoint(
+          to,
+          Offset(
+            x * size.width * view.width / 2,
+            y * size.height * view.height / 2,
+          ),
+        ),
     ];
   }
 }

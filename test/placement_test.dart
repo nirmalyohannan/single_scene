@@ -46,6 +46,27 @@ void main() {
     expect(turned.first.dy, closeTo(0, 1e-6));
   });
 
+  // The same case as tiltsInSpace in SceneTest.kt.
+  test('a tilted picture is found by touch', () {
+    final tilted = clip.withProp(ClipProp.tiltY, const Animated(60));
+    final [_, right, low, _] = corners(tilted);
+    expect(right.dx, closeTo(207.6, 0.1));
+    expect(right.dy, closeTo(120 - 95.3, 0.1));
+    expect(low.dy, closeTo(120 + 95.3, 0.1));
+    final place = Placement.of(
+      tilted
+          .withProp(ClipProp.tiltX, const Animated(-20))
+          .withProp(ClipProp.skewX, const Animated(15))
+          .withProp(ClipProp.rotation, const Animated(70)),
+      square,
+      timeline,
+      0,
+    );
+    final at = place.part(place.corners(view)[1], view);
+    expect(at.dx, closeTo(1, 1e-6));
+    expect(at.dy, closeTo(0, 1e-6));
+  });
+
   test('values stick to a target only when close', () {
     expect(stick(0.01, 0, 0.015), 0);
     expect(stick(0.02, 0, 0.015), 0.02);

@@ -19,6 +19,7 @@ import 'package:single_scene/editor/timeline_view.dart';
 import 'package:single_scene/engine/media_engine.dart';
 import 'package:single_scene/smart/smart_models.dart';
 import 'package:single_scene/theme.dart';
+import 'package:single_scene/widgets/panel_tabs.dart';
 import 'package:single_scene/widgets/scene_icons.dart';
 
 void main() {
@@ -679,11 +680,14 @@ void main() {
     void hasIcons(String first) {
       final chips = t.widgetList<ChoiceChip>(
         find.descendant(
-          of: find.ancestor(
-            of: find.widgetWithText(ChoiceChip, first),
-            matching: find.byType(ListView),
-          ),
-          matching: find.byType(ChoiceChip),
+          of: find
+              .ancestor(
+                of: find.widgetWithText(ChoiceChip, first),
+                matching: find.byType(ListView),
+              )
+              .first,
+          matching: find.byType(ChoiceChip, skipOffstage: false),
+          skipOffstage: false,
         ),
       );
       expect(chips.length, greaterThan(2));
@@ -693,6 +697,16 @@ void main() {
     await t.tap(find.text('Adjust'));
     await t.pumpAndSettle();
     hasIcons('Picture');
+    final tabs = find.byType(PanelTabs);
+    await t.tap(find.descendant(of: tabs, matching: find.text('Perspective')));
+    await t.pumpAndSettle();
+    c.setProps({ClipProp.tiltY: 30});
+    await t.pumpAndSettle();
+    await t.tap(find.text('Make it flat'));
+    await t.pumpAndSettle();
+    expect(c.selected!.$2.props, isEmpty);
+    await t.tap(find.descendant(of: tabs, matching: find.text('Picture')));
+    await t.pumpAndSettle();
     c.setProps({ClipProp.rotation: 40});
     await t.pumpAndSettle();
     await doubleTap('Turn');
@@ -718,6 +732,35 @@ void main() {
     c.undo();
     expect(c.selected!.$2.grade.props, {GradeProp.exposure: 1});
     await t.pumpAndSettle();
+  });
+
+  testWidgets('a clip gets an intro and an outro', (t) async {
+    await open(t);
+    final c = t.widget<TimelineView>(find.byType(TimelineView)).controller;
+    c.select(c.mainTrack.clips.first.id);
+    await t.pumpAndSettle();
+    final tool = find.text('In and out');
+    await t.scrollUntilVisible(
+      tool,
+      80,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('tools')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await t.ensureVisible(tool);
+    await t.pumpAndSettle();
+    await t.tap(tool);
+    await t.pumpAndSettle();
+    expect(find.text('Appearing takes'), findsNothing);
+    await t.tap(find.text('Fade').first);
+    await t.pumpAndSettle();
+    expect(c.selected!.$2.intro!.kind, TransitionKind.dissolve);
+    expect(c.selected!.$2.outro, isNull);
+    expect(find.text('Appearing takes'), findsOneWidget);
+    await t.tap(find.text('None').first);
+    await t.pumpAndSettle();
+    expect(c.selected!.$2.intro, isNull);
   });
 
   testWidgets('adjustments are pasted in the parts that are chosen', (t) async {

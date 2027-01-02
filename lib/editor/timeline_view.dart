@@ -893,6 +893,11 @@ class _ClipBoxState extends State<_ClipBox> {
       _clip.start +
       (_c.marked?.contains(_clip.id) ?? false ? _c.markedShift : 0);
 
+  ({int intro, int outro}) get _edges {
+    final i = widget.track.clips.indexWhere((c) => c.id == _clip.id);
+    return i < 0 ? (intro: 0, outro: 0) : widget.track.edgesOf(i);
+  }
+
   void _finishTrim() {
     final start = _toFrame(_newStart);
     final end = _toFrame(_newEnd);
@@ -997,6 +1002,16 @@ class _ClipBoxState extends State<_ClipBox> {
                           if (b >= _newStart && b < _newEnd)
                             (b - _newStart) / widget.ticksPerPixel,
                       ]),
+                    ),
+                  ),
+                if (_edges case final edges
+                    when edges.intro > 0 || edges.outro > 0)
+                  IgnorePointer(
+                    child: CustomPaint(
+                      painter: _EdgeMarks(
+                        edges.intro / widget.ticksPerPixel,
+                        edges.outro / widget.ticksPerPixel,
+                      ),
                     ),
                   ),
                 if (selected)
@@ -1187,6 +1202,39 @@ class _ClipPicture extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Dark corners where a clip appears and leaves, as long as that takes.
+class _EdgeMarks extends CustomPainter {
+  const _EdgeMarks(this.intro, this.outro);
+  final double intro;
+  final double outro;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final dark = Paint()..color = Colors.black54;
+    final line = Paint()
+      ..color = Colors.white
+      ..strokeWidth = 1.5;
+    final Size(width: w, height: h) = size;
+    for (final (from, to) in [(0.0, intro), (w, w - outro)]) {
+      if (from == to) continue;
+      canvas
+        ..drawPath(
+          Path()..addPolygon([
+            Offset(from, 0),
+            Offset(to, 0),
+            Offset(from, h),
+          ], true),
+          dark,
+        )
+        ..drawLine(Offset(from, h), Offset(to, 0), line);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_EdgeMarks old) =>
+      old.intro != intro || old.outro != outro;
 }
 
 class _Beats extends CustomPainter {

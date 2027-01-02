@@ -343,8 +343,7 @@ class ObjectPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas
       ..clipRect(Offset.zero & size)
-      ..translate(placed.centre.dx * size.width, placed.centre.dy * size.height)
-      ..rotate(placed.degrees * pi / 180)
+      ..transform(placed.matrix(size).storage)
       ..scale(clip.flipX ? -1 : 1, clip.flipY ? -1 : 1);
     final box = Rect.fromCenter(
       center: Offset.zero,

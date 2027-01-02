@@ -1253,6 +1253,34 @@ final _specs = <CommandSpec>[
   ),
 
   CommandSpec._(
+    'clip_set_edges',
+    'Set how a clip appears from nothing and how it leaves, within its own '
+        'time. For the first and last clip, for clips with a gap beside them '
+        'and for clips on upper tracks. Between two clips that touch, use '
+        'transition_set, which replaces this there. Words have their own '
+        'motionIn and motionOut',
+    {
+      'timelineId': _timelineId,
+      'clipId': _clipId,
+      for (final (key, what) in [
+        ('intro', 'How it appears'),
+        ('outro', 'How it leaves'),
+      ]) ...{
+        key: _optional(
+          ParamType.string,
+          '$what. none removes it. dissolve fades',
+          oneOf: ['none', for (final k in TransitionKind.edges) k.name],
+        ),
+        '${key}Frames': _optional(
+          ParamType.integer,
+          'How long that takes. Default as before, or half a second',
+        ),
+      },
+    },
+    _clipSetEdges,
+  ),
+
+  CommandSpec._(
     'keyframe_set',
     'Give a property a value at one moment. It moves between keyframes',
     {
@@ -1468,6 +1496,8 @@ Clip _piece(Clip clip, int from, int to, {String? id}) {
       motionOut: last ? null : TextMotion.none,
     ),
     transition: first ? null : () => null,
+    intro: first ? null : () => null,
+    outro: last ? null : () => null,
   );
 }
 
@@ -1823,6 +1853,7 @@ Project _clipFreeze(Project p, _Args a, String Function() newId) => _onTimeline(
       ],
       // Frozen on its first frame, the clip starts with the still.
       transition: at == clip.start ? clip.transition : null,
+      intro: at == clip.start ? clip.intro : null,
     );
     return _replaceTrack(
       t,
@@ -1831,7 +1862,11 @@ Project _clipFreeze(Project p, _Args a, String Function() newId) => _onTimeline(
           for (final c in track.clips)
             if (c.id == clip.id) ...[
               if (at > clip.start)
-                clip.copyWith(duration: at - clip.start, fadeOut: 0),
+                clip.copyWith(
+                  duration: at - clip.start,
+                  fadeOut: 0,
+                  outro: () => null,
+                ),
               still,
               clip.copyWith(
                 id: at > clip.start ? newId() : null,
@@ -1840,6 +1875,7 @@ Project _clipFreeze(Project p, _Args a, String Function() newId) => _onTimeline(
                 sourceIn: clip.sourceAt(at),
                 fadeIn: at > clip.start ? 0 : null,
                 transition: () => null,
+                intro: () => null,
               ),
             ] else if (c.start >= clip.end)
               c.copyWith(start: c.start + length)
@@ -1990,6 +2026,8 @@ Clip _soundOf(Clip clip, String id) => clip.copyWith(
   areas: const [],
   markers: const [],
   transition: () => null,
+  intro: () => null,
+  outro: () => null,
 );
 
 Timeline _silenced(Timeline t, Track track, Clip clip) => _replaceTrack(
@@ -2543,13 +2581,18 @@ Project _clipPasteLook(Project p, _Args a, String Function() newId) {
     if (parts.contains(LookPart.effects)) useProps((prop) => prop.isEffect);
     if (parts.contains(LookPart.position)) {
       useProps(
-        (prop) => const {
-          ClipProp.x,
-          ClipProp.y,
-          ClipProp.scale,
-          ClipProp.rotation,
-        }.contains(prop),
+        (prop) =>
+            prop.isTilt ||
+            const {
+              ClipProp.x,
+              ClipProp.y,
+              ClipProp.scale,
+              ClipProp.rotation,
+            }.contains(prop),
       );
+    }
+    if (parts.contains(LookPart.edges) && media.kind != MediaKind.adjustment) {
+      next = next.copyWith(intro: () => from.intro, outro: () => from.outro);
     }
     if (parts.contains(LookPart.crop)) {
       next = next.copyWith(
@@ -2827,6 +2870,33 @@ Project _transitionSet(Project p, _Args a, String Function() _) =>
           ),
         ),
       ];
+    });
+
+Project _clipSetEdges(Project p, _Args a, String Function() _) =>
+    _onClip(p, a, (t, track, clip) {
+      Transition? edge(String key, Transition? old) {
+        final kind = a.opt<String>(key);
+        final frames = a.opt<int>('${key}Frames');
+        if (kind == 'none' || kind == null && old == null) {
+          if (kind == null && frames != null) {
+            throw EditException('There is no $key yet. Choose its kind too');
+          }
+          return null;
+        }
+        return Transition(
+          kind == null ? old!.kind : TransitionKind.values.byName(kind),
+          frames == null
+              ? old?.duration ??
+                    t.frameRate.toTicks(
+                      t.frameRate.nearestFrame(ticksPerSecond ~/ 2),
+                    )
+              : t.frameRate.toTicks(frames),
+        );
+      }
+
+      final intro = edge('intro', clip.intro);
+      final outro = edge('outro', clip.outro);
+      return [clip.copyWith(intro: () => intro, outro: () => outro)];
     });
 
 /// The keyframe of [clip] on the frame at [at], if there is one.

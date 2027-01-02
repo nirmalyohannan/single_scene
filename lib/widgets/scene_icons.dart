@@ -147,6 +147,9 @@ abstract final class SceneIcons {
   /// speaker-high
   static const sound = IconData(0xe44a, fontFamily: _lines);
 
+  /// perspective
+  static const perspective = IconData(0xebe6, fontFamily: _lines);
+
   /// crop
   static const crop = IconData(0xe1d4, fontFamily: _lines);
 

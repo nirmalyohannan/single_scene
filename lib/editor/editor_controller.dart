@@ -538,6 +538,25 @@ class EditorController extends ChangeNotifier {
     unawaited(_engine.seek(position.value));
   }
 
+  /// Plays from just before the clip [id] leaves, or from its start, so that
+  /// a chosen intro or outro is seen at once.
+  void playEdge(String id, {required bool leaving}) {
+    for (final track in timeline.tracks) {
+      final i = track.clips.indexWhere((c) => c.id == id);
+      if (i < 0) continue;
+      final clip = track.clips[i];
+      seek(
+        leaving
+            ? max(
+                clip.start,
+                clip.end - track.edgesOf(i).outro - ticksPerSecond ~/ 3,
+              )
+            : clip.start,
+      );
+      unawaited(_engine.play());
+    }
+  }
+
   void togglePlay() => unawaited(_playing ? _engine.pause() : _engine.play());
 
   // Editing

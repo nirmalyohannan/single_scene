@@ -947,6 +947,16 @@ Map<String, Object?> sceneOf(
                       'transition': c.transition!.kind.name,
                       'transitionHalfUs': ticksToMicros(half),
                     },
+                  if (track.edgesOf(i) case final edges) ...{
+                    if (edges.intro > 0) ...{
+                      'intro': c.intro!.kind.name,
+                      'introUs': ticksToMicros(edges.intro),
+                    },
+                    if (edges.outro > 0) ...{
+                      'outro': c.outro!.kind.name,
+                      'outroUs': ticksToMicros(edges.outro),
+                    },
+                  },
                 },
           ],
     ],

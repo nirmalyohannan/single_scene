@@ -311,12 +311,83 @@ class SceneTest {
             "add" to Color.rgb(148, 200, 90),
             "screen" to Color.rgb(138, 200, 90),
             "multiply" to Color.rgb(20, 100, 45),
+            "overlay" to Color.rgb(30, 172, 45),
+            "softLight" to Color.rgb(41, 178, 61),
+            "hardLight" to Color.rgb(137, 100, 45),
+            "lighten" to Color.rgb(137, 200, 90),
+            "darken" to Color.rgb(20, 100, 45),
+            "dodge" to Color.rgb(137, 200, 90),
+            "burn" to Color.rgb(20, 100, 45),
+            "difference" to Color.rgb(127, 200, 90),
+            "color" to Color.rgb(137, 163, 108),
+            "luminosity" to Color.rgb(10, 136, 59),
         )) {
             val layers = Scene(
                 240, 240, 30, 1, listOf(listOf(base), listOf(top.copy(blend = blend))), emptyList(),
             )
             rendered(layers) { assertColor(expected, it(20, 20), blend) }
         }
+    }
+
+    /** The same case as in placement_test.dart. */
+    @Test
+    fun tiltsInSpace() {
+        val image = SceneClip(quarters(), 0, 1_000_000, isImage = true)
+        rendered(scene(listOf(image.copy(tiltY = Animated(60.0))))) { pixel ->
+            assertColor(Color.BLACK, pixel(70, 120), "left of it")
+            assertColor(Color.RED, pixel(90, 5), "the near side is larger than the frame")
+            assertColor(Color.GREEN, pixel(200, 40), "the far side")
+            assertColor(Color.BLACK, pixel(200, 15), "above the far side")
+            assertColor(Color.BLACK, pixel(215, 120), "right of it")
+            // The middle of the picture stays where it is, so the near half is wider.
+            assertColor(Color.RED, pixel(152, 60), "left of the middle")
+            assertColor(Color.GREEN, pixel(168, 60), "right of the middle")
+        }
+        rendered(scene(listOf(image.copy(scale = Animated(0.5), skewX = Animated(45.0))))) { pixel ->
+            // A square from 100 to 220 whose upper edge is pushed 60 to the left.
+            assertColor(Color.RED, pixel(60, 65), "upper left")
+            assertColor(Color.BLACK, pixel(200, 65), "upper right")
+            assertColor(Color.WHITE, pixel(260, 175), "lower right")
+        }
+    }
+
+    @Test
+    fun clipsAppearAndLeaveAlone() {
+        val green = Color.rgb(20, 200, 90)
+        val below = SceneClip(image(), 0, 3_000_000, isImage = true)
+        val white = File(files, "white.png").also { file ->
+            val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.WHITE)
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        fun at(kind: String, timeUs: Long, x: Int): Int {
+            val clip = SceneClip(
+                white.path, 1_000_000, 2_000_000, isImage = true,
+                intro = kind, introUs = 800_000, outro = kind, outroUs = 800_000,
+            )
+            return rendered(Scene(240, 240, 30, 1, listOf(listOf(below), listOf(clip)), emptyList()), timeUs) { it(x, 120) }
+        }
+        val kinds = listOf(
+            "dissolve", "blur", "slide", "slideRight", "slideUp", "slideDown", "cover", "whip", "whipUp", "zoomIn", "zoomOut",
+            "spin", "wipe", "wipeRight", "wipeUp", "wipeDown", "diagonal", "doors", "circle", "clock", "blinds", "glitch",
+            "pixels", "ripple",
+        )
+        for (kind in kinds) {
+            assertColor(green, at(kind, 1_000_000, 120), "$kind before")
+            assertColor(Color.WHITE, at(kind, 2_000_000, 120), "$kind between")
+            val last = at(kind, 2_999_000, 120)
+            assertTrue("$kind after: ${Integer.toHexString(last)}", Color.red(last) < 60)
+        }
+        for (kind in listOf("white", "flash")) assertColor(Color.WHITE, at(kind, 2_000_000, 120), kind)
+        assertColor(Color.rgb(137, 227, 172), at("dissolve", 1_400_000, 120), "half there")
+        assertColor(Color.rgb(137, 227, 172), at("dissolve", 2_600_000, 120), "half gone")
+        // In from the right and on to the left, slower where it stops.
+        assertColor(green, at("slide", 1_400_000, 50), "slide in")
+        assertColor(Color.WHITE, at("slide", 1_400_000, 70), "slide in")
+        assertColor(Color.WHITE, at("slide", 2_600_000, 170), "slide out")
+        assertColor(green, at("slide", 2_600_000, 190), "slide out")
+        for ((time, x) in listOf(1_600_000L to 50, 2_400_000L to 190)) assertColor(green, at("wipe", time, x), "wipe $time")
+        for ((time, x) in listOf(1_600_000L to 70, 2_400_000L to 170)) assertColor(Color.WHITE, at("wipe", time, x), "wipe $time")
     }
 
     @Test

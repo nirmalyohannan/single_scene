@@ -1228,6 +1228,47 @@ void main() {
     expect(clips().first.transition, isNull);
   });
 
+  test('a clip appears and leaves on its own', () {
+    final first = add(length: 40);
+    void set(String clip, Map<String, Object?> args) => run('clip_set_edges', {
+      'timelineId': timeline,
+      'clipId': clip,
+      ...args,
+    });
+    Track track() => editor.project.timelineById(timeline).tracks.first;
+    expect(() => set(first, {'introFrames': 5}), fails('no intro yet'));
+    expect(() => set(first, {'intro': 'black'}), fails('intro'));
+    set(first, {'intro': 'slide', 'outro': 'dissolve', 'outroFrames': 60});
+    expect(clips().first.intro!.duration, fps.toTicks(15));
+    // Both share the clip if it is too short for them.
+    final edges = track().edgesOf(0);
+    expect(edges.intro + edges.outro, closeTo(fps.toTicks(40), 2));
+    expect(edges.outro, closeTo(edges.intro * 4, 4));
+    set(first, {'outroFrames': 10});
+    expect(track().edgesOf(0).outro, fps.toTicks(10));
+    final json = clips().first.toJson();
+    expect(Clip.fromJson(json).toJson(), json);
+
+    // The parts of a split do not appear and leave in the middle.
+    run('clip_split', {'timelineId': timeline, 'clipId': first, 'atFrame': 20});
+    expect(clips().map((c) => (c.intro != null, c.outro != null)), [
+      (true, false),
+      (false, true),
+    ]);
+    // A transition replaces them.
+    set(first, {'outro': 'wipe', 'outroFrames': 5});
+    expect(track().edgesOf(0).outro, fps.toTicks(5));
+    run('transition_set', {
+      'timelineId': timeline,
+      'clipId': clips().last.id,
+      'kind': 'dissolve',
+    });
+    expect(track().edgesOf(0).outro, 0);
+    expect(track().edgesOf(0).intro, fps.toTicks(15));
+    set(first, {'intro': 'none', 'outro': 'none'});
+    expect(clips().first.intro ?? clips().first.outro, isNull);
+  });
+
   group('retiming', () {
     late String id;
     void edit(String name, [Map<String, Object?> args = const {}]) =>

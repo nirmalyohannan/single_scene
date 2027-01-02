@@ -83,6 +83,48 @@ object Transitions {
         }
     }
 
+    /** What is drawn of a clip that appears from nothing, or leaves, while [t] of it is there, from 0 to 1. */
+    fun edge(kind: String, t: Double, isIntro: Boolean): Passing {
+        val part = t.toFloat()
+        val rest = 1 - part
+        // It slows down where it arrives, and gets faster when it leaves.
+        val far = rest * rest
+        val eased = part * part * (3 - 2 * part)
+        fun push(x: Float, y: Float) =
+            (if (isIntro) far else -far).let { Passing(isIntro, shiftX = x * it, shiftY = y * it) }
+        fun cut(part: Float) = Passing(isIntro, cut = Cut(if (isIntro) kind else OPPOSITE[kind] ?: kind, part))
+        fun swing(place: (Float) -> Place): Passing {
+            fun at(t: Double) = (1 - t.coerceIn(0.0, 1.0)).toFloat().let { 0.5f * it * it * it }
+                .let { place(if (isIntro) -it else it) }
+            return Passing(isIntro, minOf(1.0, 3 * t), swing = Swing(at(t - SHUTTER), at(t + SHUTTER), false))
+        }
+        return when (kind) {
+            "dissolve", "black" -> Passing(isIntro, t)
+            "white" -> Passing(isIntro, white = rest)
+            "flash" -> Passing(isIntro, white = far)
+            "blur" -> Passing(isIntro, eased.toDouble(), effects = mapOf("fxBlur" to rest))
+            "ripple" -> Passing(isIntro, eased.toDouble(), effects = mapOf("fxWave" to 4 * rest))
+            "pixels" -> Passing(isIntro, minOf(1.0, 3 * t), effects = mapOf("fxPixels" to rest))
+            "glitch" -> Passing(isIntro, minOf(1.0, 4 * t), effects = mapOf("fxGlitch" to rest, "fxSplit" to 1.5f * rest))
+            "slide", "cover" -> push(1f, 0f)
+            "slideRight" -> push(-1f, 0f)
+            "slideUp" -> push(0f, 1f)
+            "slideDown" -> push(0f, -1f)
+            "wipe", "wipeRight", "wipeUp", "wipeDown" -> cut(part)
+            "diagonal", "doors", "circle", "clock", "blinds" -> cut(eased)
+            "whip" -> swing { Place(x = -2 * it) }
+            "whipUp" -> swing { Place(y = -2 * it) }
+            "zoomIn" -> swing { Place(size = exp(it * ZOOM)) }
+            "zoomOut" -> swing { Place(size = exp(-it * ZOOM)) }
+            "spin" -> swing { Place(turn = 180 * it) }
+            else -> error("Unknown transition $kind")
+        }
+    }
+
+    /** What is left while another clip would be wiped in. */
+    private val OPPOSITE =
+        mapOf("wipe" to "wipeRight", "wipeRight" to "wipe", "wipeUp" to "wipeDown", "wipeDown" to "wipeUp")
+
     /** Starts and ends slowly, and is quick in the middle. */
     private fun smooth(t: Double): Float =
         (if (t < 0.5) 4 * t * t * t else 1 - 4 * (1 - t) * (1 - t) * (1 - t)).toFloat()

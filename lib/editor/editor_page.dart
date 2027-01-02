@@ -356,6 +356,11 @@ class _EditorPageState extends State<EditorPage>
                         controller: _c,
                         tab: ClipPanel.maskTab,
                       ),
+                      _Panel.edges => ClipPanel(
+                        key: const ValueKey(_Panel.edges),
+                        controller: _c,
+                        tab: ClipPanel.edgesTab,
+                      ),
                       _Panel.area => AreaPanel(controller: _c),
                       _Panel.grade => GradePanel(controller: _c),
                       _Panel.text => TextPanel(controller: _c),
@@ -744,7 +749,7 @@ class _Transport extends StatelessWidget {
 }
 
 /// What is shown in place of the timeline.
-enum _Panel { media, layers, ai, adjust, mask, area, grade, text }
+enum _Panel { media, layers, ai, adjust, mask, edges, area, grade, text }
 
 class _Tools extends StatelessWidget {
   const _Tools({
@@ -836,6 +841,8 @@ class _Tools extends StatelessWidget {
           if (!clip.isBuiltIn)
             opens(_Panel.area, SceneIcons.selection, 'Selection'),
           opens(_Panel.mask, SceneIcons.mask, 'Mask'),
+          if (clip.mediaId != 'adjustment')
+            opens(_Panel.edges, SceneIcons.transition, 'In and out'),
         ],
         ToolItem(
           SceneIcons.auto,
