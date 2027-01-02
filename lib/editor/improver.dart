@@ -442,23 +442,24 @@ String timeInWords(Duration d) => d.inSeconds < 60
     : 'about ${d.inMinutes} minutes';
 
 /// Offers to make a clip's footage better in one way.
-class ImproveSheet extends StatelessWidget {
-  const ImproveSheet({
+class ImproveTools extends StatelessWidget {
+  const ImproveTools({
     super.key,
     required this.controller,
-    required this.page,
+    this.page,
     required this.tool,
   });
   final EditorController controller;
   final ImproveTool tool;
 
-  /// The page below, which stays when this closes.
-  final BuildContext page;
+  /// The page below, if this is a sheet, which closes when something starts.
+  final BuildContext? page;
 
   Future<void> _start(BuildContext context, MediaItem media, _Way way) async {
     final c = controller;
     if (way.quick case final quick?) return quick();
-    Navigator.pop(context);
+    final page = this.page ?? context;
+    if (this.page != null) Navigator.pop(context);
     final model = way.model(media);
     if (model != null && !await needModel(page, c.models, model)) return;
     if (!page.mounted) return;
@@ -500,25 +501,30 @@ class ImproveSheet extends StatelessWidget {
       final (track, clip) = c.selected ?? (null, null);
       if (track == null || clip == null) return const SizedBox.shrink();
       final part = footageOf(c.project, track, clip);
-      return SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
+      return ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.only(bottom: 16),
+        children: [
+          if (page != null)
             ListTile(
               title: Text(tool.title),
               subtitle: const Text('The original stays as it is.'),
+            )
+          else
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Text('The original stays as it is.'),
             ),
-            for (final way in tool._ways(c, clip, part, c.timeline))
-              ChoiceTile(
-                label: way.label,
-                about: way.about,
-                model: way.model(part.media),
-                models: c.models,
-                isOn: way.quick == null ? null : way.isOn,
-                onTap: () => _start(context, part.media, way),
-              ),
-          ],
-        ),
+          for (final way in tool._ways(c, clip, part, c.timeline))
+            ChoiceTile(
+              label: way.label,
+              about: way.about,
+              model: way.model(part.media),
+              models: c.models,
+              isOn: way.quick == null ? null : way.isOn,
+              onTap: () => _start(context, part.media, way),
+            ),
+        ],
       );
     },
   );

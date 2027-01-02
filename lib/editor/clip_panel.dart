@@ -24,7 +24,6 @@ class ClipPanel extends StatefulWidget {
   /// What to show first.
   final String tab;
   static const maskTab = 'Mask';
-  static const blurTab = 'Background blur';
 
   @override
   State<ClipPanel> createState() => _ClipPanelState();
@@ -49,6 +48,7 @@ class _ClipPanelState extends State<ClipPanel> {
   EditorController get _c => widget.controller;
 
   static const _maskTab = ClipPanel.maskTab;
+  static const _blurTab = 'Background blur';
   static const _keyTab = 'Green screen';
 
   static const _icons = {
@@ -59,7 +59,7 @@ class _ClipPanelState extends State<ClipPanel> {
     'Crop': SceneIcons.crop,
     'Effects': SceneIcons.effects,
     _maskTab: SceneIcons.mask,
-    ClipPanel.blurTab: SceneIcons.focus,
+    _blurTab: SceneIcons.focus,
     _keyTab: SceneIcons.greenScreen,
   };
 
@@ -68,7 +68,7 @@ class _ClipPanelState extends State<ClipPanel> {
     _c.useTouch(this, switch (tab) {
       _maskTab => PreviewTouch.mask,
       _keyTab => PreviewTouch.keyColor,
-      ClipPanel.blurTab => PreviewTouch.focus,
+      _blurTab => PreviewTouch.focus,
       _ => PreviewTouch.clip,
     });
   }
@@ -262,10 +262,12 @@ class _ClipPanelState extends State<ClipPanel> {
                       showModalBottomSheet<void>(
                         context: context,
                         isScrollControlled: true,
-                        builder: (_) => ImproveSheet(
-                          controller: _c,
-                          page: context,
-                          tool: ImproveTool.slow,
+                        builder: (_) => SafeArea(
+                          child: ImproveTools(
+                            controller: _c,
+                            page: context,
+                            tool: ImproveTool.slow,
+                          ),
                         ),
                       );
                     },
@@ -345,8 +347,7 @@ class _ClipPanelState extends State<ClipPanel> {
           ],
         if (picture) 'Effects': _effects(clip),
         if (picture) _maskTab: _mask(clip),
-        if (picture && !clip.isBuiltIn)
-          ClipPanel.blurTab: [DepthTools(controller: _c)],
+        if (picture && !clip.isBuiltIn) _blurTab: [DepthTools(controller: _c)],
         if (picture && media.kind.isFile) _keyTab: _key(clip),
       };
       final tab = tabs.containsKey(_tab) ? _tab : tabs.keys.first;

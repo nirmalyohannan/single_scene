@@ -15,7 +15,7 @@ class ToolItem {
     this.selected = false,
   }) : id = id ?? label;
 
-  /// The tools that this one opens.
+  /// The tools in the panel that this one opens.
   final List<ToolItem> inside;
   final IconData icon;
   final String label;

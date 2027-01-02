@@ -9,6 +9,7 @@ import '../smart/smart_models.dart';
 import '../widgets/scene_icons.dart';
 import 'editor_controller.dart';
 import 'improver.dart';
+import 'touch_panel.dart';
 import 'work_on.dart';
 import '../widgets/notice.dart';
 
@@ -55,53 +56,24 @@ void _use(EditorController c, String objectId, {String? group}) {
   c.touch.value = PreviewTouch.mask;
 }
 
-/// Makes sure that both models for removing objects are there.
-Future<bool> canStartErasing(BuildContext context, EditorController c) async =>
-    await needModel(context, c.models, SmartModel.tracker) &&
-    context.mounted &&
-    await needModel(context, c.models, SmartModel.eraser);
-
 /// Takes an object out of the chosen clip.
-class ErasePanel extends StatefulWidget {
+class ErasePanel extends StatelessWidget {
   const ErasePanel({super.key, required this.controller});
   final EditorController controller;
 
   @override
-  State<ErasePanel> createState() => _ErasePanelState();
-}
-
-class _ErasePanelState extends State<ErasePanel> {
-  @override
-  void initState() {
-    super.initState();
-    // The preview cannot rebuild while this is being built.
-    scheduleMicrotask(() {
-      if (mounted) widget.controller.useTouch(this, PreviewTouch.object);
-    });
-  }
-
-  @override
-  void dispose() {
-    final c = widget.controller;
-    scheduleMicrotask(() => c.releaseTouch(this));
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.controller,
-    builder: (_, _) => ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-      children: [
-        ObjectTools(controller: widget.controller, erases: true),
-        const SizedBox(height: 12),
-        const Text(
-          'What is behind it comes from other moments of the clip, and is '
-          'made up where it is never seen. It works best when the camera '
-          'stays or turns. A shadow has to be tapped too.',
-        ),
-      ],
-    ),
+  Widget build(BuildContext context) => TouchPanel(
+    controller: controller,
+    touch: PreviewTouch.object,
+    children: () => [
+      ObjectTools(controller: controller, erases: true),
+      const SizedBox(height: 12),
+      const Text(
+        'What is behind it comes from other moments of the clip, and is '
+        'made up where it is never seen. It works best when the camera '
+        'stays or turns. A shadow has to be tapped too.',
+      ),
+    ],
   );
 }
 

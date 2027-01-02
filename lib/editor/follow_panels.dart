@@ -163,10 +163,6 @@ enum FollowUse {
   hide,
 }
 
-/// Makes sure that the model that follows objects is there.
-Future<bool> canStartFollowing(BuildContext context, EditorController c) =>
-    needModel(context, c.models, SmartModel.tracker);
-
 /// Follows something in the video, for one of the [FollowUse]s.
 class FollowPanel extends StatefulWidget {
   const FollowPanel({super.key, required this.controller, required this.use});
@@ -213,7 +209,9 @@ class _FollowPanelState extends State<FollowPanel> {
     if (_c.models.problem case final problem?) {
       return _c.report(problem, NoticeKind.warning);
     }
-    if (!await canStartFollowing(context, _c) || !mounted) return;
+    if (!await needModel(context, _c.models, SmartModel.tracker) || !mounted) {
+      return;
+    }
     _c.useTouch(this, PreviewTouch.object);
     setState(() => _picks = true);
   }

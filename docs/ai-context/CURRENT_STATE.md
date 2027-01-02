@@ -109,7 +109,7 @@ Built on 2026-12-28, asked for by the owner. Tried by hand on the emulator with 
 
 - Messages are at the top (`lib/widgets/notice.dart`), under the bar with Back and Export so that these stay in reach. Each has an icon for its kind, a close button and a ring that shows how long it stays: 4 to 10 s by its length, and until closed with a screen reader. In widget tests `pumpAndSettle` runs that time out, so look for a message after a fixed `pump`.
 - "Copy" on a clip, then "Paste adjustments" on another or on several marked ones. Speed is left out, because it changes the length. Findings such as objects only go along within the same footage. Keyframes keep their time from the start of the clip.
-- A tool whose panel is open stays in the toolbar and is white, like a chosen tab (`ToolItem.selected`); a second tap closes the panel. "AI tools" is marked too while a panel of one of its tools is open.
+- A tool whose panel is open stays in the toolbar and is white, like a chosen tab (`ToolItem.selected`); a second tap closes the panel. No tool opens into other tools in the toolbar any more: Media is a panel with a grid (`MediaPanel`), Layers and AI tools are panels with tabs (`LayerPanel`, `AiPanel`). Media and Layers need no selected clip. A tab that cannot be used is grey and says why when tapped. "Find tool" finds what is inside them too.
 - Tools are 61 instead of 76 wide; long names take what they need.
 - The parts of the Adjust, Colour and Selection panels have icons (`lib/widgets/panel_tabs.dart`).
 - Sliders are boxes with their name and value inside (`SettingSlider`), side by side where there is room (`packed`). A drag moves the value from where it is and a touch alone changes nothing, because the boxes cover the panel and scrolling would change values otherwise. A double tap goes back to the usual value; one undo brings the old one back. A value with keyframes is reset at the playhead only. Sliders without a usual value, such as Slip and Slide, have no reset.
@@ -155,11 +155,11 @@ Built on 2026-12-27, asked for by the owner. Measured on the Find X9 with made-u
 - By hand on the phone: erasing a ball by touch, enlarging with a real download while another window was in front, scopes without a clip, the toolbar's movement and pinned buttons, the list of models. The new AI tools were only tested without a real AI, and the Mac app in `/Applications` is still the build before them.
 - After an object is removed, the depth of the clip is found again. Otherwise the background blur keeps the object's outline.
 
-## More small models, grouped tools
+## More small models
 
 Built on 2026-12-27, asked for by the owner. Measured on the Find X9 with made-up files; no Snapdragon phone was available.
 
-- The toolbar has groups: Media (first), Layers (text, drawing, stickers, colour layer) and AI tools (only while a clip is selected). Tools that cannot be used now are grey and say why when tapped.
+- The toolbar has Media (first), Layers (text, stickers, drawing, colour layer) and AI tools (only while a clip is selected).
 - With a clip selected, Marker marks the clip instead of the timeline. Clip markers are kept on the footage clock like keyframes, so they survive trimming, splitting, speed and reversing. The parts of a split clip share marker ids, which are unique per clip only.
 - While a clip is edited alone (its panel is open), only that clip plays, and the picture says so.
 - Fine cut out: about 37 ms a picture for the model, clearly cleaner ears and hair than the quick way in a photo. Hair, skin and clothes are findings of the kind `body`, which nothing may erase.

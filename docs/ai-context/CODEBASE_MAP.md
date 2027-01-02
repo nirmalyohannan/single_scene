@@ -55,7 +55,7 @@
 | Sound effects library | `lib/editor/sounds_sheet.dart`, `tool/make_sounds.py`, `android/app/src/main/kotlin/app/singlescene/mobile/SoundPlayer.kt` | `SoundsSheet`, `SoundPlayer` |
 | Sound from YouTube, by the computer | `lib/audio/youtube.dart`, `packages/scene_bridge/lib/src/youtube.dart` | `YouTube`, `YouTubeOnComputer` |
 | Sound from YouTube | `lib/audio/audio_source.dart`, `lib/audio/find_sound_page.dart`, `android/app/src/main/kotlin/app/singlescene/mobile/YouTubeAudio.kt`, `android/app/src/main/kotlin/app/singlescene/mobile/YouTubeChannel.kt` | `AudioSourceProvider`, `YouTubeOnPhone`, `FindSoundPage`, `PartSheet`, `YouTubeAudio` |
-| Drawings, shapes, stickers | `packages/scene_core/lib/src/drawing.dart`, `android/app/src/main/kotlin/app/singlescene/mobile/engine/DrawingPicture.kt`, `lib/editor/draw_panel.dart`, `lib/editor/sticker_sheet.dart` | `Stroke`, `Drawing`, `DrawingPicture`, commands `drawing_add`, `drawing_set` |
+| Drawings, shapes, stickers | `packages/scene_core/lib/src/drawing.dart`, `android/app/src/main/kotlin/app/singlescene/mobile/engine/DrawingPicture.kt`, `lib/editor/draw_panel.dart`, `lib/editor/sticker_grid.dart` | `Stroke`, `Drawing`, `DrawingPicture`, commands `drawing_add`, `drawing_set` |
 | Pictures drawn by Android (text, drawings) | `android/app/src/main/kotlin/app/singlescene/mobile/engine/CanvasPicture.kt` | `CanvasPicture` |
 | Own fonts | `android/app/src/main/kotlin/app/singlescene/mobile/engine/TextPicture.kt`, `lib/editor/editor_controller.dart` | `TextLayout.fontOf()`, `importFont()`, command `font_add` |
 | Snapping, trim limits, drop position | `lib/editor/timeline_math.dart` | `snapTo()`, `trimLimits()`, `dropIndex()` |
@@ -131,7 +131,8 @@
 | Brightening, haze, best slow motion | `android/app/src/main/kotlin/app/singlescene/mobile/engine/Light.kt` | `Brightener`, `HazeRemover`, `InBetween` |
 | Fine cut out, hair, skin and clothes | `android/app/src/main/kotlin/app/singlescene/mobile/engine/People.kt`, `lib/editor/object_picker.dart` | `EdgeFinder`, `BodyFinder` |
 | Clean speech, splitting sounds | `android/app/src/main/kotlin/app/singlescene/mobile/engine/SoundModels.kt`, `android/app/src/main/kotlin/app/singlescene/mobile/engine/SoundWriter.kt` | `SpeechCleaner`, `SoundSplitter`, `NewSound` |
-| AI tools in the toolbar, and why one cannot be used | `lib/editor/ai_tools.dart` | `aiTools`, `whyNot` |
+| AI tools panel, and why one cannot be used | `lib/editor/ai_tools.dart` | `AiPanel`, `AiTool.problem()` |
+| Media and Layers panels | `lib/editor/media_panel.dart`, `lib/editor/layer_panel.dart` | `MediaPanel`, `mediaWays`, `LayerPanel` |
 | Downloading models | `lib/smart/smart_models.dart` | `SmartModels` |
 | Media facts | `android/app/src/main/kotlin/app/singlescene/mobile/engine/MediaProbe.kt` | `probeMedia()` |
 | Dependencies | `pubspec.yaml` | |

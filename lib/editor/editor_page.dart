@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:scene_bridge/client.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../ai/ai_session.dart';
@@ -19,23 +18,18 @@ import 'ai_tools.dart';
 import 'area_panel.dart';
 import 'clip_panel.dart';
 import 'draw_panel.dart';
-import '../audio/audio_source.dart';
-import '../audio/find_sound_page.dart';
-import '../audio/youtube.dart';
 import '../theme.dart';
 import 'editor_controller.dart';
-import 'follow_panels.dart';
 import 'editor_layout.dart';
 import 'export_sheet.dart';
 import 'format_sheet.dart';
-import 'object_tools.dart';
+import 'layer_panel.dart';
+import 'media_panel.dart';
 import 'paste_look_sheet.dart';
 import 'preview_view.dart';
 import 'scopes_sheet.dart';
 import 'silence_sheet.dart';
-import 'sounds_sheet.dart';
 import 'speech_sheet.dart';
-import 'sticker_sheet.dart';
 import 'text_panel.dart';
 import 'timeline_view.dart';
 import 'tool_search.dart';
@@ -88,27 +82,58 @@ class _EditorPageState extends State<EditorPage>
       });
   _Panel? _panel;
 
-  /// The group of tools that the toolbar shows, if any.
-  String? _group;
+  /// What the panels with tabs show. It stays for the next time.
+  var _layer = LayerTool.text;
+  AiTool? _ai;
 
-  /// The AI tools go away with the selected clip that they work on.
-  void _closeGroup() {
-    if (_group == 'AI tools' && _c.selected == null) _group = null;
-  }
+  /// The panel that is shown now. Most need a selected clip.
+  _Panel? get _open => switch (_panel) {
+    _ when _c.marked != null => null,
+    _Panel.media => _Panel.media,
+    _Panel.layers => _c.timeline.duration > 0 ? _Panel.layers : null,
+    final panel => _c.selected == null ? null : panel,
+  };
 
   void _showPanel(_Panel? panel) {
     setState(() => _panel = panel);
     // While one clip is worked on, nothing else gets in the way.
     _c.stayInClip(
-      panel != null,
-      alone: const {
-        _Panel.erase,
-        _Panel.blur,
-        _Panel.steady,
-        _Panel.hide,
-      }.contains(panel),
+      panel != null && panel != _Panel.media && panel != _Panel.layers,
+      alone: panel == _Panel.ai && (_ai?.alone ?? false),
     );
   }
+
+  /// Opens the AI tools at the one of the last time, or at the first that can
+  /// be used.
+  void _showAi() {
+    if (_ai == null || !_ai!.isReady(_c)) {
+      _ai = AiTool.values.where((t) => t.isReady(_c)).firstOrNull;
+    }
+    _showPanel(_Panel.ai);
+  }
+
+  Future<void> _useAi(AiTool tool) async {
+    if (tool.problem(_c) case final problem?) {
+      return _c.report(problem, NoticeKind.warning);
+    }
+    if (!await tool.prepare(context, _c) || !mounted) return;
+    _ai = tool;
+    _showPanel(_Panel.ai);
+  }
+
+  void _showLayers([LayerTool? tool]) {
+    _layer = tool ?? _layer;
+    _showPanel(_Panel.layers);
+  }
+
+  Future<void> _addText() async {
+    final words = await showNameDialog(context, title: 'Text', lines: 4);
+    if (words == null || !mounted) return;
+    _c.addText(words);
+    _showPanel(_Panel.text);
+  }
+
+  List<ToolItem> get _ways => mediaWays(context, _c, () => widget.ai.pairing);
 
   late final StreamSubscription<Notice> _messages;
 
@@ -119,7 +144,6 @@ class _EditorPageState extends State<EditorPage>
     final open = widget.ai.controllerFor(widget.project.id);
     _c = open ?? EditorController(widget.project, widget.store, widget.engine);
     if (open == null) unawaited(_c.restoreHistory());
-    _c.addListener(_closeGroup);
     _lifecycle = AppLifecycleListener(
       onHide: () => unawaited(_c.suspend()),
       onShow: () {
@@ -185,7 +209,6 @@ class _EditorPageState extends State<EditorPage>
   void dispose() {
     _work.removeListener(_onWork);
     _closing?.cancel();
-    _c.removeListener(_closeGroup);
     _large.dispose();
     _lifecycle.dispose();
     unawaited(_messages.cancel());
@@ -247,13 +270,12 @@ class _EditorPageState extends State<EditorPage>
           !_working &&
           _large.value == 0 &&
           _c.selected == null &&
-          _group == null,
+          _open == null,
       onPopInvokedWithResult: (popped, _) {
         if (popped) return;
         if (_working) return widget.others == null ? null : _leave();
         if (_large.value > 0) return _setLarge(false);
-        if (_group != null) return setState(() => _group = null);
-        if (_panel == null) return _c.select(null);
+        if (_open == null) return _c.select(null);
         _showPanel(null);
       },
       child: Stack(
@@ -301,7 +323,30 @@ class _EditorPageState extends State<EditorPage>
               ),
               panel: _c.sketch.value != null
                   ? DrawPanel(controller: _c)
-                  : switch (_c.selected == null ? null : _panel) {
+                  : switch (_open) {
+                      _Panel.media => MediaPanel(
+                        ways: _ways,
+                        onUsed: () => _showPanel(null),
+                      ),
+                      _Panel.layers => LayerPanel(
+                        controller: _c,
+                        tool: _layer,
+                        onTool: _showLayers,
+                        onText: _addText,
+                        onDraw: () {
+                          _showPanel(null);
+                          _c.startDrawing();
+                        },
+                        onColour: () {
+                          _c.addColorLayer();
+                          _showPanel(_Panel.grade);
+                        },
+                      ),
+                      _Panel.ai => AiPanel(
+                        controller: _c,
+                        tool: _ai,
+                        onTool: _useAi,
+                      ),
                       _Panel.adjust => ClipPanel(
                         key: const ValueKey(_Panel.adjust),
                         controller: _c,
@@ -310,28 +355,6 @@ class _EditorPageState extends State<EditorPage>
                         key: const ValueKey(_Panel.mask),
                         controller: _c,
                         tab: ClipPanel.maskTab,
-                      ),
-                      _Panel.blur => ClipPanel(
-                        key: const ValueKey(_Panel.blur),
-                        controller: _c,
-                        tab: ClipPanel.blurTab,
-                      ),
-                      _Panel.erase => ErasePanel(controller: _c),
-                      _Panel.steady => SteadyPanel(controller: _c),
-                      _Panel.attach => FollowPanel(
-                        key: const ValueKey(_Panel.attach),
-                        controller: _c,
-                        use: FollowUse.attach,
-                      ),
-                      _Panel.middle => FollowPanel(
-                        key: const ValueKey(_Panel.middle),
-                        controller: _c,
-                        use: FollowUse.middle,
-                      ),
-                      _Panel.hide => FollowPanel(
-                        key: const ValueKey(_Panel.hide),
-                        controller: _c,
-                        use: FollowUse.hide,
                       ),
                       _Panel.area => AreaPanel(controller: _c),
                       _Panel.grade => GradePanel(controller: _c),
@@ -344,11 +367,12 @@ class _EditorPageState extends State<EditorPage>
                       top: false,
                       child: _Tools(
                         controller: _c,
-                        panel: _panel,
+                        panel: _open,
                         onPanel: _showPanel,
-                        group: _group,
-                        onGroup: (group) => setState(() => _group = group),
-                        pairing: () => widget.ai.pairing,
+                        ways: _ways,
+                        onLayers: _showLayers,
+                        onAi: _showAi,
+                        onAiTool: _useAi,
                       ),
                     ),
               strip: TimelineView(controller: _c, strip: true),
@@ -720,49 +744,27 @@ class _Transport extends StatelessWidget {
 }
 
 /// What is shown in place of the timeline.
-enum _Panel {
-  adjust,
-  mask,
-  blur,
-  erase,
-  steady,
-  attach,
-  middle,
-  hide,
-  area,
-  grade,
-  text,
-}
+enum _Panel { media, layers, ai, adjust, mask, area, grade, text }
 
 class _Tools extends StatelessWidget {
   const _Tools({
     required this.controller,
     required this.panel,
     required this.onPanel,
-    required this.group,
-    required this.onGroup,
-    required this.pairing,
+    required this.ways,
+    required this.onLayers,
+    required this.onAi,
+    required this.onAiTool,
   });
 
-  /// The id of the tool whose inner tools are shown instead of the others.
-  final String? group;
-  final ValueChanged<String?> onGroup;
-
-  /// The computer that is paired now, if any.
-  final Pairing? Function() pairing;
+  /// What the Media panel has, to find it by its name too.
+  final List<ToolItem> ways;
+  final void Function([LayerTool?]) onLayers;
+  final VoidCallback onAi;
+  final ValueChanged<AiTool> onAiTool;
   final EditorController controller;
   final _Panel? panel;
   final ValueChanged<_Panel?> onPanel;
-
-  /// The AI tools that open a panel, by their names.
-  static const _smart = {
-    _Panel.blur: 'Blur behind',
-    _Panel.erase: 'Erase object',
-    _Panel.steady: 'Stabilise',
-    _Panel.attach: 'Attach',
-    _Panel.middle: 'Keep in middle',
-    _Panel.hide: 'Hide face',
-  };
 
   void _pasteLook(BuildContext context, Clip from) {
     if (!LookPart.values.any((part) => part.isIn(from))) {
@@ -773,13 +775,6 @@ class _Tools extends StatelessWidget {
       isScrollControlled: true,
       builder: (_) => PasteLookSheet(controller: controller, from: from),
     );
-  }
-
-  Future<void> _addText(BuildContext context) async {
-    final words = await showNameDialog(context, title: 'Text', lines: 4);
-    if (words == null) return;
-    controller.addText(words);
-    onPanel(_Panel.text);
   }
 
   @override
@@ -820,153 +815,15 @@ class _Tools extends StatelessWidget {
       );
     }
     final hasClips = c.timeline.duration > 0;
-    final ways = [
-      ToolItem(
-        SceneIcons.gallery,
-        c.importing ? 'Adding…' : 'Gallery',
-        c.importing ? null : c.importMedia,
-        id: 'Gallery',
-      ),
-      ToolItem(
-        SceneIcons.camera,
-        'Camera',
-        c.importing
-            ? null
-            : () => showModalBottomSheet<void>(
-                context: context,
-                builder: (sheet) => SafeArea(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final (icon, label, video) in const [
-                        (SceneIcons.video, 'Record a video', true),
-                        (SceneIcons.camera, 'Take a photo', false),
-                      ])
-                        ListTile(
-                          leading: Icon(icon),
-                          title: Text(label),
-                          onTap: () {
-                            Navigator.pop(sheet);
-                            c.openCamera(video: video);
-                          },
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-      ),
-      ToolItem(SceneIcons.files, 'Files', c.importing ? null : c.importFiles),
-      c.recording
-          ? ToolItem(SceneIcons.stopRecording, 'Stop', c.stopVoice, id: 'Voice')
-          : ToolItem(SceneIcons.microphone, 'Voice', c.startVoice),
-      ToolItem(
-        SceneIcons.sounds,
-        'Sounds',
-        () => showModalBottomSheet<void>(
-          context: context,
-          builder: (_) => SoundsSheet(controller: c),
-        ),
-      ),
-      ToolItem(
-        SceneIcons.youtube,
-        'YouTube',
-        () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(
-            builder: (_) => FindSoundPage(
-              controller: c,
-              source: YouTube(YouTubeOnPhone(), switch (pairing()) {
-                null => null,
-                final p => YouTubeOnComputer(p),
-              }),
-            ),
-          ),
-        ),
-      ),
-      if (c.nestable.isNotEmpty)
-        ToolItem(
-          SceneIcons.nested,
-          'Timeline',
-          () => showModalBottomSheet<void>(
-            context: context,
-            builder: (sheet) => SafeArea(
-              child: ListView(
-                shrinkWrap: true,
-                children: [
-                  const ListTile(
-                    title: Text('Show another timeline in this one'),
-                    subtitle: Text('Later changes to it appear here too'),
-                  ),
-                  for (final t in c.nestable)
-                    ListTile(
-                      leading: const Icon(SceneIcons.timeline),
-                      title: Text(t.name),
-                      onTap: () {
-                        Navigator.pop(sheet);
-                        c.nest(t);
-                      },
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-    ];
-    final layers = [
-      ToolItem(
-        SceneIcons.text,
-        'Text',
-        hasClips ? () => _addText(context) : null,
-      ),
-      ToolItem(SceneIcons.draw, 'Draw', hasClips ? c.startDrawing : null),
-      ToolItem(
-        SceneIcons.stickers,
-        'Stickers',
-        hasClips
-            ? () => showModalBottomSheet<void>(
-                context: context,
-                builder: (_) => StickerSheet(controller: c),
-              )
-            : null,
-      ),
-      ToolItem(
-        SceneIcons.adjustmentLayer,
-        'Colour layer',
-        hasClips
-            ? () {
-                c.addColorLayer();
-                onPanel(_Panel.grade);
-              }
-            : null,
-      ),
-    ];
-    final open = selected == null ? null : panel;
     ToolItem opens(_Panel to, IconData icon, String label) =>
-        ToolItem(icon, label, () => onPanel(to), selected: open == to);
-    final smart = ToolItem(
-      SceneIcons.auto,
-      'AI tools',
-      () => onGroup('AI tools'),
-      selected: _smart.containsKey(open),
-      inside: aiTools(
-        context,
-        c,
-        onBlur: () => onPanel(_Panel.blur),
-        onErase: () => onPanel(_Panel.erase),
-        onSteady: () => onPanel(_Panel.steady),
-        onFollow: (use) => onPanel(switch (use) {
-          FollowUse.attach => _Panel.attach,
-          FollowUse.middle => _Panel.middle,
-          FollowUse.hide => _Panel.hide,
-        }),
-      ),
-    );
+        ToolItem(icon, label, () => onPanel(to), selected: panel == to);
     final usual = [
       ToolItem(
         SceneIcons.media,
         c.importing ? 'Adding…' : 'Media',
-        () => onGroup('Media'),
+        () => onPanel(_Panel.media),
         id: 'Media',
+        selected: panel == _Panel.media,
         inside: ways,
       ),
       ToolItem(SceneIcons.split, 'Split', hasClips ? c.split : null),
@@ -980,7 +837,19 @@ class _Tools extends StatelessWidget {
             opens(_Panel.area, SceneIcons.selection, 'Selection'),
           opens(_Panel.mask, SceneIcons.mask, 'Mask'),
         ],
-        smart,
+        ToolItem(
+          SceneIcons.auto,
+          'AI tools',
+          onAi,
+          selected: panel == _Panel.ai,
+          inside: [
+            for (final tool in AiTool.values)
+              switch (tool.problem(c)) {
+                null => ToolItem(tool.icon, tool.label, () => onAiTool(tool)),
+                final why => ToolItem(tool.icon, tool.label, null, why: why),
+              },
+          ],
+        ),
         if (c.ripples(track))
           ToolItem(SceneIcons.overlay, 'Overlay', c.moveToOverlay),
         if (c.selectedSounds) ...[
@@ -1028,8 +897,17 @@ class _Tools extends StatelessWidget {
       ToolItem(
         SceneIcons.layers,
         'Layers',
-        () => onGroup('Layers'),
-        inside: layers,
+        hasClips ? onLayers : null,
+        why: 'Add a video or photo first',
+        selected: panel == _Panel.layers,
+        inside: [
+          for (final tool in LayerTool.values)
+            ToolItem(
+              tool.icon,
+              tool.label,
+              hasClips ? () => onLayers(tool) : null,
+            ),
+        ],
       ),
       if (c.canPaste) ToolItem(SceneIcons.paste, 'Paste', c.paste),
       if (hasClips) ...[
@@ -1048,37 +926,9 @@ class _Tools extends StatelessWidget {
         ToolItem(SceneIcons.scopes, 'Scopes', () => showScopes(context, c)),
       ],
     ];
-    if (usual.where((t) => t.inside.isNotEmpty && t.id == group).firstOrNull
-        case final outer?) {
-      return _ToolRow(
-        name: outer.id,
-        pinned: _Tool(SceneIcons.back, 'Back', () => onGroup(null)),
-        tools: [
-          for (final tool in outer.inside)
-            _Tool(
-              tool.icon,
-              tool.label,
-              switch (tool.onTap) {
-                null => null,
-                // Recording goes on here, with its button to stop.
-                final use when tool.id == 'Voice' => use,
-                final use => () {
-                  onGroup(null);
-                  use();
-                },
-              },
-              selected: outer == smart && tool.label == _smart[open],
-              onRefused: tool.why == null
-                  ? null
-                  : () => c.report(tool.why!, NoticeKind.warning),
-            ),
-        ],
-      );
-    }
     final tools = arranged(usual, c.toolOrder, (t) => t.id);
     return _ToolRow(
-      name: 'tools',
-      pinned: selected != null && panel != null
+      pinned: panel != null
           ? _Tool(SceneIcons.timeline, 'Timeline', () => onPanel(null))
           : null,
       tools: [
@@ -1089,11 +939,11 @@ class _Tools extends StatelessWidget {
             tool.icon,
             tool.label,
             // A second tap closes what it opened.
-            tool.selected && tool.inside.isEmpty
-                ? () => onPanel(null)
-                : tool.onTap,
-            more: tool.inside.isNotEmpty,
+            tool.selected ? () => onPanel(null) : tool.onTap,
             selected: tool.selected,
+            onRefused: tool.why == null
+                ? null
+                : () => c.report(tool.why!, NoticeKind.warning),
           ),
         _Tool(
           SceneIcons.search,
@@ -1117,81 +967,43 @@ class _Tools extends StatelessWidget {
   }
 }
 
-/// One row of tools. Another row takes its place with a movement: [pinned]
-/// stays at the left while the rest scrolls.
+/// One row of tools: [pinned] stays at the left while the rest scrolls.
 class _ToolRow extends StatelessWidget {
-  const _ToolRow({required this.name, this.pinned, required this.tools});
-  final String name;
+  const _ToolRow({this.pinned, required this.tools});
   final Widget? pinned;
   final List<_Tool> tools;
 
   @override
-  Widget build(BuildContext context) {
-    final still = MediaQuery.disableAnimationsOf(context);
-    final time = still ? Duration.zero : const Duration(milliseconds: 260);
-    // Inner tools come out of the one that holds them, and go back into it.
-    final inner = name != 'tools';
-    return SizedBox(
-      height: 68,
-      child: Row(
-        children: [
-          AnimatedSize(
-            duration: time,
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.centerLeft,
-            child: pinned == null
-                ? const SizedBox(height: 68)
-                : DecoratedBox(
-                    decoration: const BoxDecoration(
-                      border: Border(
-                        right: BorderSide(color: SceneColors.track),
-                      ),
-                    ),
-                    child: SizedBox(height: 68, child: pinned),
+  Widget build(BuildContext context) => SizedBox(
+    height: 68,
+    child: Row(
+      children: [
+        AnimatedSize(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.centerLeft,
+          child: pinned == null
+              ? const SizedBox(height: 68)
+              : DecoratedBox(
+                  decoration: const BoxDecoration(
+                    border: Border(right: BorderSide(color: SceneColors.track)),
                   ),
-          ),
-          Expanded(
-            child: ClipRect(
-              child: AnimatedSwitcher(
-                duration: time,
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                transitionBuilder: (child, animation) {
-                  final ways = child.key != const ValueKey('tools');
-                  return FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween(
-                        begin: Offset(ways ? 0.35 : -0.35, 0),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: child,
-                    ),
-                  );
-                },
-                child: LayoutBuilder(
-                  key: ValueKey(name),
-                  builder: (_, box) {
-                    // All of the ways at once, if they nearly fit.
-                    final width = inner && box.maxWidth >= 40 * tools.length
-                        ? (box.maxWidth / tools.length).clamp(54.0, _Tool.width)
-                        : _Tool.width;
-                    return ListView(
-                      key: PageStorageKey('$name row'),
-                      scrollDirection: Axis.horizontal,
-                      children: [
-                        for (final tool in tools) _Tool.sized(tool, width),
-                      ],
-                    );
-                  },
+                  child: SizedBox(height: 68, child: pinned),
                 ),
-              ),
-            ),
+        ),
+        Expanded(
+          key: const ValueKey('tools'),
+          child: ListView(
+            key: const PageStorageKey('tools row'),
+            scrollDirection: Axis.horizontal,
+            children: tools,
           ),
-        ],
-      ),
-    );
-  }
+        ),
+      ],
+    ),
+  );
 }
 
 class _Tool extends StatelessWidget {
@@ -1199,28 +1011,15 @@ class _Tool extends StatelessWidget {
     this.icon,
     this.label,
     this.onTap, {
-    this.more = false,
     this.selected = false,
     this.onRefused,
-  }) : least = width;
-
-  _Tool.sized(_Tool t, this.least)
-    : icon = t.icon,
-      label = t.label,
-      onTap = t.onTap,
-      more = t.more,
-      selected = t.selected,
-      onRefused = t.onRefused;
+  });
 
   /// Long names take more, so that they can be read.
   static const width = 61.0;
-  final double least;
 
   /// Says why it cannot be used, where [onTap] is null.
   final VoidCallback? onRefused;
-
-  /// Whether it opens more tools.
-  final bool more;
 
   /// Whether what it opens is open now.
   final bool selected;
@@ -1249,7 +1048,7 @@ class _Tool extends StatelessWidget {
       });
     },
     builder: (context, t, _) => ConstrainedBox(
-      constraints: BoxConstraints(minWidth: least),
+      constraints: const BoxConstraints(minWidth: width),
       child: MergeSemantics(
         child: Semantics(
           selected: selected,
@@ -1279,17 +1078,7 @@ class _Tool extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          if (more)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const SizedBox(width: 12),
-                Icon(icon),
-                const Icon(SceneIcons.moreInside, size: 12),
-              ],
-            )
-          else
-            Icon(icon),
+          Icon(icon),
           const SizedBox(height: 4),
           Text(
             label,

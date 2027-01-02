@@ -11,6 +11,8 @@ import 'package:single_scene/ai/ai_session.dart';
 import 'package:single_scene/ai/background.dart';
 import 'package:single_scene/ai/chat.dart';
 import 'package:single_scene/data/project_store.dart';
+import 'package:single_scene/editor/ai_tools.dart';
+import 'package:single_scene/editor/layer_panel.dart';
 import 'package:single_scene/editor/editor_page.dart';
 import 'package:single_scene/editor/preview_view.dart';
 import 'package:single_scene/editor/timeline_view.dart';
@@ -107,6 +109,16 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  /// Chooses a tab of the open panel.
+  Future<void> tab(WidgetTester t, String name) async {
+    final tab = find.widgetWithText(ChoiceChip, name, skipOffstage: false);
+    await t.ensureVisible(tab);
+    await t.pumpAndSettle();
+    await t.tap(tab);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+  }
+
   testWidgets('a clip at a cut can be trimmed by its handle', (t) async {
     await open(t);
     // Move to 1 s and cut there.
@@ -199,24 +211,39 @@ void main() {
     expect(find.byTooltip('Audio track'), findsNothing);
   });
 
-  testWidgets('the ways to add media open from one tool', (t) async {
+  testWidgets('the ways to add media are in a grid', (t) async {
     await open(t);
     expect(find.text('YouTube'), findsNothing);
-    await t.tap(find.text('Media'));
-    await t.pumpAndSettle();
-    for (final way in ['Gallery', 'Camera', 'Files', 'Voice', 'Sounds']) {
-      expect(find.text(way), findsOneWidget);
+    Future<void> media() async {
+      await t.tap(find.text('Media'));
+      await t.pumpAndSettle();
     }
-    expect(find.text('Split'), findsNothing);
-    // Back stays where it is while the rest scrolls.
-    final back = t.getTopLeft(find.text('Back'));
-    await t.drag(find.text('Files'), const Offset(-200, 0));
-    await t.pumpAndSettle();
-    expect(t.getTopLeft(find.text('Back')), back);
-    // The phone's Back button leaves them, not the project.
+
+    await media();
+    const ways = ['Gallery', 'Camera', 'Files', 'Voice', 'Sounds', 'YouTube'];
+    for (final way in ways) {
+      expect(find.text(way).hitTestable(), findsOneWidget);
+    }
+    // More than one row, and the other tools stay.
+    expect({for (final w in ways) t.getCenter(find.text(w)).dy}, hasLength(2));
+    expect(find.text('Split'), findsOneWidget);
+    expect(find.byType(TimelineView).hitTestable(), findsNothing);
+    // It goes with a second tap, and with the phone's Back button, which does
+    // not leave the project.
+    await media();
+    expect(find.text('YouTube'), findsNothing);
+    await media();
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
-    expect(find.text('Split'), findsOneWidget);
+    expect(find.text('YouTube'), findsNothing);
+    expect(find.byType(TimelineView).hitTestable(), findsOneWidget);
+    // Using one shows the timeline that it adds to.
+    await media();
+    await t.tap(find.text('Sounds'));
+    await t.pumpAndSettle();
+    await t.tapAt(const Offset(20, 20));
+    await t.pumpAndSettle();
+    expect(find.text('YouTube'), findsNothing);
     await t.scrollUntilVisible(
       find.text('Find tool'),
       100,
@@ -464,25 +491,23 @@ void main() {
     expect(marked('Mask'), isFalse);
     expect(find.text('Timeline'), findsNothing);
     expect(find.bySemanticsLabel('Clip Photo'), findsOneWidget);
-    // A panel that an inner tool opened marks the outer one, in view.
+    // One with many parts opens at the first that can be used.
     await t.scrollUntilVisible(tool('AI tools'), 40, scrollable: scroll);
     await t.pumpAndSettle();
     await t.tap(tool('AI tools'));
     await t.pumpAndSettle();
-    final blur = find.text('Blur behind');
-    await t.scrollUntilVisible(
-      blur,
-      40,
-      scrollable: find.descendant(
-        of: find.byKey(const PageStorageKey('AI tools row')),
-        matching: find.byType(Scrollable),
-      ),
-    );
-    await t.pumpAndSettle();
-    await t.tap(blur);
-    await t.pumpAndSettle();
     expect(marked('AI tools'), isTrue);
     expect(t.getBottomRight(tool('AI tools')).dx, lessThanOrEqualTo(360));
+    expect(find.text('Cut out people'), findsOneWidget);
+    await tab(t, 'Blur behind');
+    expect(find.text('Blur the background'), findsOneWidget);
+    // It is there again the next time.
+    await t.tap(tool('AI tools'));
+    await t.pumpAndSettle();
+    expect(find.text('Blur the background'), findsNothing);
+    await t.tap(tool('AI tools'));
+    await t.pumpAndSettle();
+    expect(find.text('Blur the background'), findsOneWidget);
   });
 
   testWidgets('an object is selected by touching it', (t) async {
@@ -571,38 +596,14 @@ void main() {
       alignment: 0.5,
     );
     await t.pumpAndSettle();
-    Future<void> aiTool(String name) async {
-      await t.tap(find.text('AI tools'));
-      await t.pumpAndSettle();
-      // The row stays where it was scrolled to, and only builds what is near.
-      final tools = t.state<ScrollableState>(
-        find
-            .descendant(
-              of: find.byKey(const PageStorageKey('AI tools row')),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      tools.position.jumpTo(0);
-      await t.pumpAndSettle();
-      await t.scrollUntilVisible(
-        find.text(name),
-        80,
-        scrollable: find.byElementPredicate((e) => e == tools.context),
-      );
-      await Scrollable.ensureVisible(t.element(find.text(name)));
-      await t.pumpAndSettle();
-      await t.tap(find.text(name));
-      await t.pumpAndSettle();
-    }
-
-    await aiTool('Enlarge');
+    await t.tap(find.text('AI tools'));
+    await t.pumpAndSettle();
+    await tab(t, 'Enlarge');
     expect(find.text('2× the size'), findsOneWidget);
     expect(find.text('4× the size'), findsNothing);
-    await t.tapAt(const Offset(20, 20));
+    expect(scenes.last['range'], [0, 3000000]);
+    await tab(t, 'Erase object');
     await t.pumpAndSettle();
-    expect(find.text('Editing this clip'), findsNothing);
-    await aiTool('Erase object');
     expect(find.textContaining('Tap the object'), findsOneWidget);
     // Only this clip is played now.
     expect(find.text('Editing this clip'), findsOneWidget);
@@ -762,31 +763,33 @@ void main() {
     await tapClip();
     await group('AI tools');
     expect(find.text('Cut out'), findsOneWidget);
-    t.widget<TimelineView>(find.byType(TimelineView)).controller.select(null);
-    await t.pumpAndSettle();
-    expect(find.text('Cut out'), findsNothing);
-    await tapClip();
-    expect(find.text('Cut out'), findsNothing);
-    await group('AI tools');
-    // A photo does not shake, whatever the phone can do.
-    await t.tap(find.text('Stabilise'));
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 300));
-    expect(find.text('This is only for videos'), findsOneWidget);
-    await t.tap(find.text('Erase object'));
-    await t.pump();
-    await t.pump(const Duration(milliseconds: 300));
-    expect(find.textContaining('needs more memory'), findsOneWidget);
-    expect(find.textContaining('Tap the object'), findsNothing);
-    // This one works on every phone.
-    await t.tap(find.text('Cut out'));
-    await t.pumpAndSettle();
+    // It works on every phone. Its better way needs the model, so only that
+    // one is grey.
     expect(find.text('Cut out people'), findsOneWidget);
-    // Its better way needs the model, so only that one is grey.
-    expect(find.textContaining('needs more memory'), findsOneWidget);
+    expect(
+      find.textContaining('needs more memory', skipOffstage: false),
+      findsOneWidget,
+    );
     await t.tap(find.text('Quick'));
     await t.pumpAndSettle();
     expect(t.widget<Switch>(find.byType(Switch)).value, isTrue);
+    // A photo does not shake, whatever the phone can do.
+    await tab(t, 'Stabilise');
+    expect(find.text('This is only for videos'), findsOneWidget);
+    await tab(t, 'Erase object');
+    expect(
+      find.textContaining('needs more memory', skipOffstage: false),
+      findsNWidgets(2),
+    );
+    expect(find.textContaining('Tap the object'), findsNothing);
+    // What was open stays.
+    expect(find.text('Cut out people'), findsOneWidget);
+    // They go away with the clip.
+    final c = t.widget<AiPanel>(find.byType(AiPanel)).controller;
+    c.select(null);
+    await t.pumpAndSettle();
+    expect(find.text('Cut out'), findsNothing);
+    expect(find.text('AI tools', skipOffstage: false), findsNothing);
     expect(t.takeException(), isNull);
   });
 
@@ -851,14 +854,36 @@ void main() {
     );
     await t.tap(find.text('Layers'));
     await t.pumpAndSettle();
-    for (final layer in ['Text', 'Draw', 'Stickers', 'Colour layer']) {
-      expect(find.text(layer), findsOneWidget);
+    for (final layer in ['Text', 'Stickers', 'Draw', 'Colour layer']) {
+      expect(
+        find.widgetWithText(ChoiceChip, layer, skipOffstage: false),
+        findsOneWidget,
+      );
     }
-    await t.tap(find.text('Colour layer'));
+    final c = t.widget<LayerPanel>(find.byType(LayerPanel)).controller;
+    expect(find.text('Write text'), findsOneWidget);
+    await tab(t, 'Stickers');
     await t.pumpAndSettle();
-    // It is graded at once, and the row is the usual one again.
+    await t.tap(find.bySemanticsLabel('Arrow'));
+    await t.pumpAndSettle();
+    // It is on the picture, and there can be more.
+    expect(c.timeline.tracks.expand((track) => track.clips), hasLength(2));
+    expect(find.bySemanticsLabel('Arrow'), findsOneWidget);
+    // Drawing takes the panel's place, and ends at the timeline.
+    await tab(t, 'Draw');
+    await t.tap(find.text('Start drawing'));
+    await t.pumpAndSettle();
+    expect(find.byType(LayerPanel), findsNothing);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(find.byType(TimelineView).hitTestable(), findsOneWidget);
+    await t.tap(find.text('Layers'));
+    await t.pumpAndSettle();
+    await tab(t, 'Colour layer');
+    await t.tap(find.text('Add a colour layer'));
+    await t.pumpAndSettle();
+    // It is graded at once.
     expect(find.text('Timeline'), findsOneWidget);
-    expect(find.text('Back'), findsNothing);
     expect(find.text('Editing this clip'), findsOneWidget);
   });
 }
