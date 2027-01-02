@@ -60,6 +60,13 @@ struct Job: Decodable, Equatable {
         case "add_from_youtube": "Fetching from YouTube"
         case "list_playlists": "Looking through your playlists"
         case "save_to_playlist": "Saving to a playlist"
+        case "search_web_photos": "Searching photos on the web"
+        case "add_web_photo": "Fetching a photo"
+        case "find_beats", "find_silences", "match_loudness": "Listening to the sound"
+        case "captions_add": "Making captions"
+        case "measure_colours": "Measuring the colours"
+        case "export_video": "Exporting the video"
+        case "smart_models": "Getting a smart tool"
         case "undo_my_edits": "Undoing"
         default: "Editing"
         }

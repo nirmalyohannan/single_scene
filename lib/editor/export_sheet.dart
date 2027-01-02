@@ -8,6 +8,7 @@ import '../engine/media_engine.dart';
 import '../engine/work.dart';
 import '../widgets/notice.dart';
 import '../widgets/scene_icons.dart';
+import 'shared_edits.dart';
 
 /// Exports a timeline to the gallery, and others with the same choices.
 class ExportSheet extends StatefulWidget {
@@ -186,10 +187,7 @@ class _ExportSheetState extends State<ExportSheet> {
       : _settings;
 
   Future<String> _exportOne(Timeline t, {required bool more}) {
-    final name = '${widget.project.name} - ${t.name}'.replaceAll(
-      RegExp(r'[\\/:*?"<>|]'),
-      '_',
-    );
+    final name = exportName(widget.project, t);
     if (_copies && t == widget.timeline) {
       return widget.engine.copyOriginal(_original!, name, more: more);
     }

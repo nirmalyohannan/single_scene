@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:scene_bridge/client.dart';
 import 'package:scene_core/scene_core.dart';
 
@@ -20,7 +21,17 @@ import '../editor/improver.dart';
 import '../editor/object_picker.dart';
 import '../editor/placement.dart';
 import '../engine/media_engine.dart';
+import '../engine/work.dart';
+import '../grading/auto_grade.dart';
+import '../grading/looks.dart';
+import '../grading/scopes.dart';
+import '../grading/style_match.dart';
+import '../photos/web_photos.dart';
+import '../widgets/notice.dart';
+import '../editor/shared_edits.dart';
+import '../editor/silence.dart';
 import '../editor/sounds_sheet.dart' show soundEffects;
+import '../editor/text_styles.dart';
 import '../smart/smart_models.dart';
 import 'attachment.dart';
 import 'background.dart';
@@ -28,6 +39,8 @@ import 'chat.dart';
 import 'claude_api.dart';
 import 'edit_instructions.dart';
 import 'secrets.dart';
+
+part 'app_tools.dart';
 
 /// A model and an effort, or null for the AI tool's own choice.
 typedef AiChoice = ({String? model, String? effort});
@@ -122,6 +135,7 @@ class AiSession extends ChangeNotifier {
     this._secrets = const Secrets(),
     this._apiServer,
     this.youTube,
+    this.photos,
   }) {
     _background.onStop = stop;
   }
@@ -138,6 +152,14 @@ class AiSession extends ChangeNotifier {
 
   /// Replaced in tests.
   final AudioSourceProvider Function(Pairing?)? youTube;
+  final PhotoSource Function()? photos;
+
+  /// Finds photos for the running request.
+  PhotoSource? _photos;
+
+  /// Photos that were found lately, and their ids.
+  final _foundPhotos = <String, FoundPhoto>{};
+  final _photoIds = <Uri, String>{};
   ClaudeApi? _api;
   List<AiModel>? _apiModels;
   String? _apiProblem;
@@ -738,6 +760,8 @@ class AiSession extends ChangeNotifier {
         return _transcript(turn, args);
       case ToolHost.openAttachment:
         return _openAttachment(turn, args);
+      case ToolHost.searchWebPhotos:
+        return _searchWebPhotos(turn, args);
     }
     final c = turn.controller;
     final before = c.editor.revision;
@@ -758,7 +782,16 @@ class AiSession extends ChangeNotifier {
       ToolHost.improveClip => await _improveClip(turn, args),
       ToolHost.findPeople => await _findPeople(turn, args),
       ToolHost.splitSound => await _splitSound(turn, args),
-      _ => turn.host.call(name, args, turnId: turn.group, callId: callId),
+      _ =>
+        await (_appTool(turn, name, args) ??
+            Future.sync(
+              () => turn.host.call(
+                name,
+                args,
+                turnId: turn.group,
+                callId: callId,
+              ),
+            )),
     };
     if (c.editor.revision != before) {
       turn.reply.edits++;
@@ -794,11 +827,10 @@ class AiSession extends ChangeNotifier {
     'text': text,
   };
 
-  static Map<String, Object?> _picture(Uint8List jpeg) => {
-    'type': 'image',
-    'data': base64Encode(jpeg),
-    'mimeType': 'image/jpeg',
-  };
+  static Map<String, Object?> _picture(
+    Uint8List file, [
+    String kind = 'image/jpeg',
+  ]) => {'type': 'image', 'data': base64Encode(file), 'mimeType': kind};
 
   static Future<List<Map<String, Object?>>> _viewFrames(
     _Turn turn,
@@ -1437,11 +1469,16 @@ class AiSession extends ChangeNotifier {
         return _improve(turn, args, Improvement.denoise);
       case 'more_pixels':
         final part = footageOf(turn.controller.project, track, clip);
-        if (!scalesFor(part.media).contains(2)) {
+        final scale = args['times'] ?? 2;
+        final possible = scalesFor(part.media);
+        if (possible.isEmpty) {
           throw const EditException('Its footage is large enough already');
         }
+        if (!possible.contains(scale)) {
+          throw EditException('"times" can be ${possible.join(' or ')} here');
+        }
         _checkTime(enlargingTime(part, timeline));
-        return _improve(turn, args, Improvement.enlarge, scale: 2);
+        return _improve(turn, args, Improvement.enlarge, scale: scale as int);
     }
     throw const EditException('"what" is not one of the possible values');
   }
@@ -1563,9 +1600,10 @@ class AiSession extends ChangeNotifier {
     }
     if (model != null && !c.models.has(model)) {
       throw EditException(
-        'The model is not on the phone yet. Ask the user to download '
-        '"${model.title}" (${model.size}): list of projects, Settings, '
-        'Smart tools',
+        'The model is not on the phone yet. Ask the user whether to download '
+        '"${model.title}" (${model.size}). If they agree, do it with '
+        'smart_models, download ${model.name}. They can also do it in the list '
+        'of projects, Settings, Smart tools',
       );
     }
     // The user's own work first. Stopping the AI must not stop that.
@@ -1663,6 +1701,8 @@ class AiSession extends ChangeNotifier {
     for (final cancel in _fetching.toList()) {
       cancel();
     }
+    unawaited(_photos?.close());
+    _photos = null;
     final copied = turn.copied;
     if (copied != null && controller.editor.revision == copied.revision) {
       // Nothing was edited, so the copy is of no use.

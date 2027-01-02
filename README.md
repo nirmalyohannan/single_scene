@@ -47,6 +47,8 @@ The full list, with what is still open, is in [docs/FEATURE_TASKS.md](docs/FEATU
 
 Ask for an edit in the app's chat, "Auto Edit". The AI looks at pictures of your footage, reads the words said in it, and edits the timeline with the same commands as you. By default it works on a copy, and one undo takes back a whole request.
 
+It can use all the editing tools of the app: photos from the web, sounds and videos from YouTube, beats, loudness, pauses, captions, filters, matching the colours of a photo, scopes, green screens, and export to the gallery. It exports, saves files and downloads models only when you ask for it. The camera, the microphone, choosing from your gallery, sharing and the settings stay with you.
+
 There is no server of ours. You can choose between two ways:
 
 - **Your Mac:** the AI runs through tools you have installed and signed in to there: [Claude Code](https://claude.com/claude-code) or Antigravity. A small Mac app in the menu bar links them to your phone.
@@ -60,7 +62,7 @@ AI apps that support MCP can also edit the project that is open on the phone.
 </p>
 <p align="center"><sub>The Mac app, with example data</sub></p>
 
-**What leaves the phone:** your request, the layout of the project, small pictures of the footage, the words said in it, files that you attach and, if the AI looks them up, the titles in your playlists go to the AI service that you chose, through your Mac or, with an API key, directly. The video files themselves stay on the phone, unless you attach one. Without Auto Edit, the app only goes online for what you look for: on YouTube, to search, to fetch sound and video, to show their pictures and to update yt-dlp; and for web photos, where your words go to Bing, the names of free photos to Wikimedia Commons, and the photo you open comes from its own site. Models are downloaded when you ask for them. More in [docs/DESKTOP_AI.md](docs/DESKTOP_AI.md).
+**What leaves the phone:** your request, the layout of the project, small pictures of the footage, the words said in it, files that you attach and, if the AI looks them up, the titles in your playlists and small pictures of web photos go to the AI service that you chose, through your Mac or, with an API key, directly. The video files themselves stay on the phone, unless you attach one. Apart from that, the app only goes online for what you or the AI look for: on YouTube, to search, to fetch sound and video, to show their pictures and to update yt-dlp; and for web photos, where your words go to Bing, the names of free photos to Wikimedia Commons, and the photo you open comes from its own site. Models are downloaded when you ask for them. More in [docs/DESKTOP_AI.md](docs/DESKTOP_AI.md).
 
 ## Install
 

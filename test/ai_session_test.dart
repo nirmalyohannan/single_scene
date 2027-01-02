@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +20,8 @@ import 'package:single_scene/data/project_store.dart';
 import 'package:single_scene/editor/editor_controller.dart';
 import 'package:single_scene/editor/sounds_sheet.dart' show soundEffects;
 import 'package:single_scene/engine/media_engine.dart';
+import 'package:single_scene/grading/scopes.dart';
+import 'package:single_scene/photos/web_photos.dart';
 import 'package:single_scene/smart/smart_models.dart';
 
 typedef Tool = Future<Map<String, Object?>> Function(String name, Map args);
@@ -147,6 +150,59 @@ class _YouTube implements AudioSourceProvider {
   Future<void> clear() async {}
 }
 
+/// Two photos, of which the second is not given out.
+class _Photos implements PhotoSource {
+  _Photos(this.dir, this.picture);
+  final Directory dir;
+  final Uint8List picture;
+  PhotoFilter? filter;
+  var closed = 0;
+
+  static FoundPhoto _photo(String name) => FoundPhoto(
+    title: name,
+    file: Uri.parse('https://example.org/$name.png'),
+    small: Uri.parse('https://example.org/small/$name'),
+    page: Uri.parse('https://example.org/$name'),
+    width: 2000,
+    height: 1000,
+    author: 'Someone',
+    licence: 'CC BY 4.0',
+  );
+
+  @override
+  Future<PhotoBatch> search(String words, PhotoFilter filter, int from) async {
+    this.filter = filter;
+    return (photos: [_photo('sky'), _photo('sea')], next: null);
+  }
+
+  @override
+  Future<Uint8List> small(FoundPhoto photo) async => photo.title == 'sky'
+      ? picture
+      : throw const PhotoException('There is no small picture');
+  @override
+  Future<String> fetch(FoundPhoto photo, void Function(double) _) async =>
+      photo.title == 'sky'
+      ? (await File('${dir.path}/sky.png').writeAsBytes(picture)).path
+      : throw const PhotoException('The site does not give it out');
+  @override
+  Future<void> close() async => closed++;
+}
+
+/// A picture that gets lighter and bluer from left to right.
+Future<Uint8List> _shaded() async {
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder);
+  for (var x = 0; x < 64; x++) {
+    canvas.drawRect(
+      ui.Rect.fromLTWH(x.toDouble(), 0, 1, 36),
+      ui.Paint()..color = ui.Color.fromARGB(255, x * 3, x * 3, 20 + x * 3),
+    );
+  }
+  final image = await recorder.endRecording().toImage(64, 36);
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  return Uint8List.sublistView(data!);
+}
+
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null; // Use the real network, on this computer only.
@@ -158,6 +214,8 @@ void main() {
   late ProjectStore store;
   late AiSession ai;
   late _YouTube youTube;
+  late _Photos photos;
+  late Uint8List shaded;
   late EditorController c;
   final background = <String>[];
   var asked = const <Object?, Object?>{};
@@ -165,6 +223,7 @@ void main() {
   setUpAll(() async {
     dir = await Directory.systemTemp.createTemp('ai_test');
     identity = await Identity.load(Directory('${dir.path}/identity'));
+    shaded = await _shaded();
   });
   tearDownAll(() => dir.delete(recursive: true));
 
@@ -209,6 +268,7 @@ void main() {
       choicesFile: File('${dir.path}/choices'),
       memories: Directory('${dir.path}/memories'),
       youTube: (_) => youTube,
+      photos: () => photos,
     );
     await ai.pair(
       Pairing(
@@ -930,6 +990,435 @@ void main() {
     expect(kept.last.name, 'Green');
     expect(kept.last.sounds.single.title, 'Green screen');
     store.playlistsFile.deleteSync();
+  });
+
+  // The app's own tools
+
+  Map<String, Object?> read(Map<String, Object?> answer) {
+    final text = ((answer['content']! as List).first as Map)['text'] as String;
+    if (answer['isError'] == true) return {'refused': text};
+    return (jsonDecode(text) as Map).cast<String, Object?>();
+  }
+
+  /// Answers the engine's calls that [answers] names.
+  final calls = <String>[];
+  void engine(Map<String, Object? Function(Map args)> answers) {
+    calls.clear();
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('single_scene/engine'),
+      (call) async {
+        calls.add(call.method);
+        return answers[call.method]?.call(call.arguments as Map? ?? const {});
+      },
+    );
+  }
+
+  /// Lets the AI use tools on its copy, and returns what [use] returns.
+  Future<T> using<T>(
+    Future<T> Function(
+      Future<Map<String, Object?>> Function(String name, [Map args]) tool,
+      String timeline,
+      String clip,
+    )
+    use,
+  ) async {
+    late T result;
+    Object? problem;
+    fake.answer = (r, tool) async {
+      try {
+        final copy = RegExp(r'\(id (\w+)\)').firstMatch(r.prompt)![1]!;
+        final clip = c.project.timelineById(copy).tracks.first.clips.first.id;
+        result = await use(
+          (name, [args = const {}]) async => read(
+            await tool(name, {
+              if (ToolHost.tools.firstWhere((t) => t['name'] == name) case {
+                'inputSchema': {'properties': final Map properties},
+              }) ...{
+                if (properties.containsKey('timelineId')) 'timelineId': copy,
+                if (properties.containsKey('clipId')) 'clipId': clip,
+              },
+              ...args,
+            }),
+          ),
+          copy,
+          clip,
+        );
+      } on Object catch (e) {
+        problem = e;
+      }
+      return 'Done';
+    };
+    await ask('Do it');
+    if (problem != null) fail('$problem');
+    return result;
+  }
+
+  Clip clip() => c.timeline.tracks.first.clips.first;
+
+  test('no tool of the app is out of reach for the AI', () {
+    final tools = {for (final t in ToolHost.tools) t['name']! as String};
+    // What files and measurements need goes through these instead.
+    const instead = {
+      'media_add': ToolHost.addWebPhoto,
+      'lut_add': ToolHost.attachmentToProject,
+      'font_add': ToolHost.attachmentToProject,
+      'media_set_beats': ToolHost.findBeats,
+      'finding_add': ToolHost.findObject,
+      'clip_use_media': ToolHost.improveClip,
+      'clip_split_audio': ToolHost.splitSound,
+    };
+    expect(
+      commandSpecs.keys.where((n) => !tools.contains(n)).toSet(),
+      instead.keys.toSet(),
+    );
+    expect(tools, containsAll(instead.values.toSet()));
+    expect(tools, hasLength(ToolHost.tools.length));
+  });
+
+  test('every tool has something behind it', () async {
+    await using((tool, _, _) async {
+      for (final t in ToolHost.tools) {
+        final name = t['name']! as String;
+        final answer = await tool(name, {'timelineId': 'none'});
+        expect(
+          '${answer['refused']}',
+          isNot(contains('Unknown')),
+          reason: name,
+        );
+      }
+    });
+  });
+
+  test('the AI can look for photos on the web and add one', () async {
+    photos = _Photos(dir, shaded);
+    engine({
+      'probe': (_) => {
+        'kind': 'image',
+        'durationUs': 0,
+        'width': 64,
+        'height': 36,
+        'hasAudio': false,
+      },
+    });
+    late List<Object?> shown;
+    fake.answer = (r, tool) async {
+      final found = await tool('search_web_photos', {
+        'query': 'sky',
+        'reusable': true,
+        'shape': 'wide',
+      });
+      shown = found['content']! as List;
+      final ids = [
+        for (final part in shown)
+          if (part case {'text': final String text})
+            (jsonDecode(text) as Map)['id'],
+      ];
+      final first = read(await tool('add_web_photo', {'photoId': ids.first}));
+      final again = read(await tool('add_web_photo', {'photoId': ids.first}));
+      expect(first['mediaId'], again['mediaId']);
+      expect(first['credit'], contains('Someone'));
+      expect(
+        read(await tool('add_web_photo', {'photoId': ids.last}))['refused'],
+        contains('does not give it out'),
+      );
+      expect(
+        read(await tool('add_web_photo', {'photoId': '../x'}))['refused'],
+        isNotNull,
+      );
+      return 'Done';
+    };
+    await ask('Add a sky');
+    expect(ai.busy, isFalse);
+    expect(
+      [for (final p in shown) (p! as Map)['type']],
+      ['text', 'image', 'text'],
+    );
+    expect((shown[1]! as Map)['mimeType'], 'image/png');
+    expect(photos.filter!.reusable, isTrue);
+    expect(photos.filter!.shape, PhotoShape.wide);
+    expect(photos.closed, 1);
+    final added = c.project.media.where((m) => m.kind == MediaKind.image);
+    expect(added.single.sourceUrl, 'https://example.org/sky');
+    expect(added.single.duration, 0);
+  });
+
+  test('the AI can measure sound: beats, loudness and silences', () async {
+    final id = c.project.media.single.id;
+    c.editor.apply([
+      CommandCall('media_add', const {
+        'kind': 'video',
+        'path': '/b',
+        'name': 'b',
+        'durationTicks': 10 * ticksPerSecond,
+        'hasAudio': true,
+      }),
+    ]);
+    final heard = c.project.media.firstWhere((m) => m.id != id).id;
+    c.edit('clip_delete', {'clipId': clip().id});
+    c.edit('clip_add', {'trackId': c.mainTrack.id, 'mediaId': heard});
+    engine({
+      // A beat every half second.
+      'onsets': (_) => Float32List.fromList([
+        for (var i = 0; i < 1000; i++) i % 50 == 0 ? 1 : 0,
+      ]),
+      'loudness': (_) => -20.0,
+      // Loud, with silence from 4 to 6 seconds.
+      'waveform': (_) => Uint8List.fromList([
+        for (var i = 0; i < 1000; i++) i >= 400 && i < 600 ? 1 : 200,
+      ]),
+    });
+    final (beats, loud, quiet, cut) = await using((tool, _, _) async {
+      final beats = await tool('find_beats');
+      final loud = await tool('match_loudness');
+      final quiet = await tool('find_silences');
+      final cut = await tool('clip_cut_out', {
+        'parts': quiet['parts'],
+        'ripple': true,
+      });
+      return (beats, loud, quiet, cut);
+    });
+    expect(beats['beats'], greaterThan(10));
+    expect(c.project.mediaById(heard).beats, hasLength(beats['beats']! as int));
+    expect(loud['volume'], closeTo(1.995, 0.01));
+    expect(cut['refused'], isNull);
+    expect((quiet['parts']! as List), hasLength(1));
+    expect(c.timeline.duration / ticksPerSecond, closeTo(8.2, 0.3));
+  });
+
+  test('the AI can make captions from speech and from a file', () async {
+    final heard = c.editor
+        .apply([
+          const CommandCall('media_add', {
+            'kind': 'video',
+            'path': '/b',
+            'name': 'b',
+            'durationTicks': 10 * ticksPerSecond,
+            'hasAudio': true,
+          }),
+        ])
+        .createdIds
+        .single;
+    c.edit('clip_add', {'trackId': c.mainTrack.id, 'mediaId': heard});
+    var words = <Map<String, Object?>>[];
+    engine({
+      'speechLanguages': (_) => ['en-IN'],
+      'mayReadSpeech': (_) => true,
+      'startSpeech': (_) => words,
+    });
+    final chat = ai.chats.create();
+    final file = File('${dir.path}/words.srt')
+      ..writeAsStringSync('1\n00:00:01,000 --> 00:00:02,000\nFrom a file\n');
+    final attached = Attachment(
+      id: 's1',
+      kind: AttachmentKind.text,
+      path: file.path,
+      name: 'words.srt',
+      size: 1,
+    );
+    chat.attachments.add(attached);
+    List<Clip> texts(String id) => [
+      for (final t in c.project.timelineById(id).tracks)
+        for (final x in t.clips)
+          if (x.text != null) x,
+    ];
+    final tracks = c.timeline.tracks.length;
+    fake.answer = (r, tool) async {
+      final copy = RegExp(r'\(id (\w+)\)').firstMatch(r.prompt)![1]!;
+      final none = read(await tool('captions_add', {'timelineId': copy}));
+      expect(none['refused'], 'There are no captions');
+      expect(c.project.timelineById(copy).tracks, hasLength(tracks));
+      words = [
+        {'timeUs': 0, 'text': 'Hello'},
+        {'timeUs': 500000, 'text': 'there.'},
+      ];
+      final spoken = read(
+        await tool('captions_add', {
+          'timelineId': copy,
+          'highlightWords': true,
+        }),
+      );
+      expect(spoken['clipIds'], hasLength(1));
+      expect(texts(copy).single.text!.text, 'Hello there.');
+      expect(texts(copy).single.text!.highlight, '#FFCC00');
+      final fromFile = read(
+        await tool('captions_add', {
+          'timelineId': copy,
+          'attachmentId': attached.id,
+        }),
+      );
+      expect(fromFile['clipIds'], hasLength(1));
+      expect(texts(copy).map((x) => x.text!.text), contains('From a file'));
+      return 'Done';
+    };
+    await ask('Add captions', chat: chat);
+    expect(chat.messages.last.error, isNull);
+    expect(chat.messages.last.text, 'Done');
+  });
+
+  test('the AI can correct, match, measure and pick colours', () async {
+    final pixels = ScopePixels(
+      2,
+      1,
+      Uint8List.fromList([20, 200, 30, 255, 20, 200, 30, 255]),
+    );
+    engine({
+      'stills': (args) => [for (final _ in args['timesUs'] as List) shaded],
+      'framePixels': (_) => {
+        'width': pixels.width,
+        'height': pixels.height,
+        'bytes': pixels.bytes,
+      },
+    });
+    final file = File('${dir.path}/style.png')..writeAsBytesSync(shaded);
+    final photo = c.editor
+        .apply([
+          CommandCall('media_add', {
+            'kind': 'image',
+            'path': file.path,
+            'name': 'style',
+            'width': 64,
+            'height': 36,
+          }),
+        ])
+        .createdIds
+        .single;
+    final answers = await using(
+      (tool, _, _) async => [
+        await tool('colour_auto'),
+        await tool('measure_colours', {'frame': 0}),
+        await tool('colour_pick', {
+          'atFrame': 0,
+          'x': 0.5,
+          'y': 0.5,
+          'use': 'range',
+        }),
+        await tool('colour_match_photo', {'mediaId': photo}),
+        await tool('colour_match_photo', {'mediaId': 'none'}),
+        await tool('measure_colours', {'frame': 99999}),
+      ],
+    );
+    expect(answers[0]['refused'], contains('too little'));
+    final light = answers[1]['light']! as Map;
+    expect(light['darkest'] as num, lessThan(0.1));
+    expect(light['brightest'] as num, greaterThan(0.6));
+    expect(answers[2]['range'], isNotNull);
+    expect(answers[3]['grade'], isNotNull);
+    expect(clip().grade.range, isNotNull, reason: 'a match keeps the range');
+    expect(answers[4]['refused'], isNotNull);
+    expect(answers[5]['refused'], isNotNull);
+  });
+
+  test('the AI can use and save filters and text styles', () async {
+    engine(const {});
+    c.addText('One');
+    final text = c.timeline.tracks
+        .expand((t) => t.clips)
+        .firstWhere((x) => x.text != null)
+        .id;
+    expect(text, isNotEmpty);
+    await using((tool, timeline, _) async {
+      final all = await tool('list_styles');
+      expect(all['filters'], contains('Golden'));
+      expect(all['textStyles'], contains('Comic'));
+      expect((await tool('filter_use', {'name': 'golden'}))['refused'], isNull);
+      expect(
+        (await tool('filter_use', {'name': 'Nothing'}))['refused'],
+        contains('list_styles'),
+      );
+      final copied = c.project
+          .timelineById(timeline)
+          .tracks
+          .expand((t) => t.clips)
+          .firstWhere((x) => x.text != null)
+          .id;
+      final used = await tool('text_style_use', {
+        'clipId': copied,
+        'name': 'Comic',
+      });
+      expect(used['changed'], 1);
+      expect(
+        (await tool('style_save', {'kind': 'filter', 'name': 'Mine'}))['saved'],
+        'Mine',
+      );
+      for (final name in ['mine', 'Golden']) {
+        expect(
+          (await tool('style_save', {
+            'kind': 'filter',
+            'name': name,
+          }))['refused'],
+          contains('in use'),
+        );
+      }
+    });
+    expect(clip().grade.isNone, isFalse);
+    expect(c.savedLooks.map((l) => l.name), contains('Mine'));
+    expect(
+      c.timeline.tracks
+          .expand((t) => t.clips)
+          .firstWhere((x) => x.text != null)
+          .text!
+          .color,
+      '#FFCC00',
+    );
+  });
+
+  test('the AI exports only to the gallery, and reports problems', () async {
+    Map<Object?, Object?>? exported;
+    engine({
+      'encoderFor': (args) =>
+          (args['width'] as int) * (args['height'] as int) > 1920 * 1080
+          ? null
+          : {'mime': 'video/hevc', 'bitRate': 1},
+      'export': (args) {
+        exported = args;
+        return 'content://saved';
+      },
+    });
+    final (done, large) = await using(
+      (tool, _, _) async => (
+        await tool('export_video', {'quality': 'best'}),
+        await tool('export_video', {'lines': 2160}),
+      ),
+    );
+    expect(done['saved'], contains('gallery'));
+    expect((exported!['settings']! as Map)['quality'], 'best');
+    expect(large['refused'], contains('1080'));
+    expect(calls, isNot(contains('share')));
+    expect(c.engine.work.now, isNull);
+  });
+
+  test('an export of the AI ends with the request', () async {
+    final started = Completer<void>();
+    final end = Completer<Object?>();
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('single_scene/engine'),
+      (call) async {
+        switch (call.method) {
+          case 'encoderFor':
+            return {'mime': 'video/hevc', 'bitRate': 1};
+          case 'export':
+            started.complete();
+            return end.future;
+          case 'cancelExport':
+            if (!end.isCompleted) {
+              end.completeError(PlatformException(code: 'cancelled'));
+            }
+        }
+        return null;
+      },
+    );
+    fake.answer = (r, tool) async {
+      final copy = RegExp(r'\(id (\w+)\)').firstMatch(r.prompt)![1]!;
+      await tool('export_video', {'timelineId': copy});
+      return 'Done';
+    };
+    await until(() => ai.connected && ai.providers.isNotEmpty);
+    ai.send(c, ai.chats.create(), 'Export it', useCopy: true);
+    await started.future;
+    expect(c.engine.work.now?.title, 'Exporting');
+    ai.stop();
+    await until(() => c.engine.work.now == null);
+    expect(end.isCompleted, isTrue);
   });
 
   test('a download ends with the request', () async {

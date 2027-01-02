@@ -107,7 +107,7 @@ Built-in CLI tools (shell, file access) are disabled for `claude`, so a chat can
 
 About 25 typed tools, not hundreds: read project and timeline; clone timeline; add, split, trim, move and delete clips; set properties and keyframes; set grade; add text and captions; import audio; `render_frame`, `contact_sheet`, `get_transcript`, `get_beats`, `get_scopes`; undo. A batch tool applies several commands atomically.
 
-**Safety:** the AI works on a cloned timeline by default, one undo reverts a turn, and export, deleting media and deleting projects need your tap.
+**Safety:** the AI works on a cloned timeline by default, one undo reverts a turn, and deleting projects needs your tap. Exporting, saving files and styles and downloading models are for when you ask for them in the chat (changed on 2027-01-02, when the owner wanted the AI to have every tool). That is an instruction to the AI, not a lock.
 
 ### Chat history
 

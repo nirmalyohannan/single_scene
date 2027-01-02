@@ -115,6 +115,7 @@ Edits has only "Add version" in the project menu (S).
 - [x] A page of its own plays the sound together with the open timeline: one Play button, both can be moved together or alone, trimming, other tracks muted, volume (owner, 2027-01-01)
 - [x] Videos too, with filters for HD, 4K, free to reuse and length, and a choice of size before adding (owner, 2027-01-01)
 - [x] The AI can search YouTube and add from it (owner, 2027-01-01)
+- [x] The AI can use every editing tool of the app: web photos, beats, loudness, silences, captions, automatic colour, style of a photo, scopes, colour picking, filters, text styles, fitting, export, model downloads (owner, 2027-01-02). Tried with a scripted AI, not with a real one
 - [x] Playlists for sounds to use again, in every project and for the AI; only where a sound is gets saved (owner, 2027-01-02)
 - [x] P5 Delete fetched sounds that were not added
 - [x] P5 Store source URL, title and channel with the media item

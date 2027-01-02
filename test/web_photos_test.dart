@@ -55,6 +55,8 @@ class _Fake implements PhotoSource {
   }
 
   @override
+  Future<Uint8List> small(FoundPhoto photo) async => Uint8List(0);
+  @override
   Future<String> fetch(FoundPhoto photo, void Function(double) _) async =>
       problem != null ? throw problem! : '/tmp/0.jpg';
   @override

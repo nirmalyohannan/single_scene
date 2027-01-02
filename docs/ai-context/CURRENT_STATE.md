@@ -214,9 +214,21 @@ Built on 2027-01-02, asked for by the owner, who pointed to their own image sear
 - Commons' own search was "too busy" in many tries, so it is not used. Its original files are refused after a few requests (429, for 10 minutes); its copies in fixed widths are not, so one of those is taken then.
 - Some sites do not give out their photos. In 36 tries 3 failed; the page says so.
 - The maker and the licence are saved with the media item (`sourceAuthor`), and a button copies the credit.
-- The AI has no tool for it yet.
+- The AI uses it with `search_web_photos` and `add_web_photo`.
+
+## Every tool for the AI
+
+Built on 2027-01-02, asked for by the owner. The tools are in `lib/ai/app_tools.dart`; buttons and AI share `lib/editor/shared_edits.dart` and methods of `EditorController`.
+
+- A test in `test/ai_session_test.dart` fails if a new command is out of reach for the AI. A feature that is not a command needs a tool by hand.
+- Not for the AI: camera, voice recording, choosing from the gallery, sharing, settings, guides and proxies.
+- Exporting, saving and downloading only when asked is an instruction to the AI, not a lock. An export closes the preview meanwhile (`withoutPreview`) and goes on alone after 8 minutes, because the computer waits for 10.
+- Checked on the emulator with a scripted AI through the real bridge: all tools except speech and model downloads, which the emulator cannot do. Not tried: a real AI, and the Find X9.
+- The Mac app in /Applications must be updated for the new instructions and step names.
 
 ## Still open on the Find X9
+
+- The AI's new tools: captions from speech and model downloads above all.
 
 - Photos from the web.
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 /// Why photos could not be found or fetched, for the user to read.
 class PhotoException implements Exception {
@@ -137,6 +138,9 @@ abstract interface class PhotoSource {
   /// Returns a temporary file. [onProgress] is told how much has arrived,
   /// 0 to 1, if the site says how large the photo is.
   Future<String> fetch(FoundPhoto photo, void Function(double) onProgress);
+
+  /// The small copy, to show it to an AI.
+  Future<Uint8List> small(FoundPhoto photo);
 
   /// Stops everything and deletes the files that were not added.
   Future<void> close();
@@ -303,6 +307,23 @@ class WebPhotos implements PhotoSource {
         }
         return file.path;
       });
+
+  @override
+  Future<Uint8List> small(FoundPhoto photo) => _guard(() async {
+    final reply = await _open(photo.small);
+    if (reply.statusCode != HttpStatus.ok) {
+      unawaited(reply.listen(null).cancel());
+      throw const PhotoException('There is no small picture');
+    }
+    final bytes = BytesBuilder(copy: false);
+    await for (final part in reply.timeout(_wait)) {
+      bytes.add(part);
+      if (bytes.length > 1000000) {
+        throw const PhotoException('The small picture is too large');
+      }
+    }
+    return bytes.takeBytes();
+  });
 
   /// The phone looks at the contents, so the ending only has to be plausible.
   static String _ending(ContentType? type) => switch (type?.subType) {

@@ -261,12 +261,14 @@ class MediaEngine {
     Timeline timeline,
     List<int> frames, {
     required int longest,
+    String? ungradedId,
   }) async {
     final shrink = min(1, longest / max(timeline.width, timeline.height));
     final pictures = await _channel.invokeListMethod<Uint8List>('stills', {
       'scene': sceneOf(
         project,
         timeline,
+        ungradedId: ungradedId,
         width: max(1, (timeline.width * shrink).round()),
         height: max(1, (timeline.height * shrink).round()),
       ),

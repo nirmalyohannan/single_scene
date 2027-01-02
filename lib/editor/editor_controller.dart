@@ -25,6 +25,7 @@ import 'follow.dart';
 import 'object_picker.dart';
 import 'placement.dart';
 import 'proxies.dart';
+import 'shared_edits.dart';
 import 'timeline_math.dart';
 import 'text_styles.dart';
 import '../widgets/notice.dart';
@@ -87,8 +88,14 @@ class EditorController extends ChangeNotifier {
     List<int> frames, {
     required int longest,
     MediaItem? reference,
-  }) =>
-      _engine.stills(_shownWith(reference), timeline, frames, longest: longest);
+    String? ungradedId,
+  }) => _engine.stills(
+    _shownWith(reference),
+    timeline,
+    frames,
+    longest: longest,
+    ungradedId: ungradedId,
+  );
 
   Future<Uint8List> contactSheet(
     Timeline timeline,
@@ -415,13 +422,37 @@ class EditorController extends ChangeNotifier {
 
   /// Opens the preview. Call when the editor becomes visible.
   Future<void> resume() async {
+    if (_held) {
+      _resumes = true;
+      return;
+    }
     _active = true;
     proxies.open = true;
     await _updatePreview();
   }
 
+  /// Whether something needs the decoders of the preview for itself, and
+  /// whether the preview should come back afterwards.
+  var _held = false;
+  var _resumes = false;
+
+  /// Runs [work], such as an export, while the preview is closed.
+  Future<T> withoutPreview<T>(Future<T> Function() work) async {
+    final shown = _active;
+    if (shown) await suspend();
+    _held = true;
+    _resumes = shown;
+    try {
+      return await work();
+    } finally {
+      _held = false;
+      if (_resumes && !_disposed) await resume();
+    }
+  }
+
   /// Frees the decoders and the screen surface while in the background.
   Future<void> suspend() async {
+    _resumes = false;
     if (recording) await stopVoice();
     _active = false;
     proxies.open = false;
@@ -937,17 +968,7 @@ class EditorController extends ChangeNotifier {
       final words = await _engine.speech(scene, language);
       if (_disposed || _timelineId != spoken.id) return;
       if (words.isEmpty) return _say('No speech was found', NoticeKind.info);
-      final captions = captionsFromWords(
-        words,
-        spoken.duration,
-        spaced: !const {
-          'zh',
-          'cmn',
-          'yue',
-          'ja',
-          'th',
-        }.contains(language.split('-').first),
-      );
+      final captions = spokenCaptions(words, spoken, language);
       addCaptions([
         for (final c in captions) (start: c.start, end: c.end, text: c.text),
       ], words: highlightWords ? [for (final c in captions) c.words] : null);
@@ -961,56 +982,38 @@ class EditorController extends ChangeNotifier {
   /// Puts captions on a new layer, near the bottom, as one undo step. With
   /// [words], when each of them is said, they light up one after another.
   void addCaptions(List<Caption> captions, {List<List<int>>? words}) {
-    final rate = timeline.frameRate;
-    final spans = [
-      for (final (i, c) in captions.indexed)
-        if (rate.nearestFrame(c.end) - rate.nearestFrame(c.start) case final n
-            when n > 0)
-          (
-            rate.nearestFrame(c.start),
-            n,
-            c.text,
-            [
-              for (final at in words?[i] ?? const <int>[])
-                max(0, rate.nearestFrame(at) - rate.nearestFrame(c.start)),
-            ],
-          ),
-    ];
-    if (spans.isEmpty) {
+    final calls = captionCalls(timeline, captions, words: words);
+    if (calls.isEmpty) {
       return _say('There are no captions to add', NoticeKind.info);
     }
     final group = randomId();
     final layer = _newLayer(group);
     if (layer == null) return;
-    final added = run([
-      for (final (start, length, text, said) in spans)
-        CommandCall('text_add', {
-          'timelineId': _timelineId,
-          'trackId': layer,
-          'startFrame': start,
-          'durationFrames': length,
-          'text': text,
-          'size': 0.035,
-          if (words != null) 'highlight': '#FFCC00',
-          if (said.isNotEmpty) 'wordFrames': said,
-        }),
-    ], group: group);
+    final added = run([for (final c in calls) onTrack(c, layer)], group: group);
     if (added == null) {
       editor.undoGroup(group);
       return _changed();
     }
-    run([
-      for (final id in added.createdIds)
-        CommandCall('clip_set', {
-          'timelineId': _timelineId,
-          'clipId': id,
-          'y': 0.32,
-        }),
-    ], group: group);
+    run(captionPlaces(timeline, added.createdIds), group: group);
   }
 
   /// Saves all text on the timeline as an SRT file in Downloads.
   Future<void> exportSubtitles() async {
+    try {
+      await saveSubtitles(timeline);
+      _say(
+        'Saved in Downloads, in the folder Single Scene',
+        NoticeKind.success,
+      );
+    } on EditException catch (e) {
+      _say(e.message, NoticeKind.info);
+    } on PlatformException catch (e) {
+      _fail('Could not save: ${e.message}');
+    }
+  }
+
+  /// The same for any timeline.
+  Future<void> saveSubtitles(Timeline timeline) async {
     final captions = [
       for (final track in timeline.tracks)
         if (!track.hidden)
@@ -1019,18 +1022,10 @@ class EditorController extends ChangeNotifier {
               (start: c.start, end: c.end, text: text.text),
     ]..sort((a, b) => a.start.compareTo(b.start));
     if (captions.isEmpty) {
-      return _say('This timeline has no text', NoticeKind.info);
+      throw const EditException('This timeline has no text');
     }
     final name = timeline.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-    try {
-      await _engine.saveText(writeSrt(captions), '$name.srt');
-      _say(
-        'Saved in Downloads, in the folder Single Scene',
-        NoticeKind.success,
-      );
-    } on PlatformException catch (e) {
-      _fail('Could not save: ${e.message}');
-    }
+    await _engine.saveText(writeSrt(captions), '$name.srt');
   }
 
   /// The size of drawn text in parts of the frame, or null until it is known.
@@ -1300,30 +1295,50 @@ class EditorController extends ChangeNotifier {
     final media = project.mediaById(clip.mediaId);
     if (!media.kind.isFile) return;
     final timelineId = _timelineId;
-    final crop = clip.crop;
     try {
-      // The file itself, because the preview shows the grade too.
-      final pixels = await _engine.framePixels(
-        media,
-        clip.mediaAt(position.value.clamp(clip.start, clip.end), media),
-      );
-      if (_disposed || pixels == null) return;
-      final (r, g, b) = averageAt(
-        pixels,
-        crop.left + (clip.flipX ? 1 - point.dx : point.dx) * crop.width,
-        crop.top + (clip.flipY ? 1 - point.dy : point.dy) * crop.height,
-      );
-      final hex = (r << 16 | g << 8 | b).toRadixString(16).padLeft(6, '0');
+      final color = await filmedColor(clip, position.value, point);
+      if (_disposed || color == null) return;
       run([
         CommandCall('key_set', {
           'timelineId': timelineId,
           'clipId': clip.id,
-          'color': '#${hex.toUpperCase()}',
+          'color': color,
         }),
       ]);
     } on PlatformException catch (e) {
       _fail('Could not read the clip: ${e.message}');
     }
+  }
+
+  /// The colour at [point] of the drawn part of a clip, from the file itself,
+  /// because the preview shows the grade too.
+  Future<String?> filmedColor(Clip clip, int at, Offset point) async {
+    final media = project.mediaById(clip.mediaId);
+    final crop = clip.crop;
+    final pixels = await _engine.framePixels(
+      media,
+      clip.mediaAt(at.clamp(clip.start, clip.end), media),
+    );
+    if (pixels == null) return null;
+    final (r, g, b) = averageAt(
+      pixels,
+      crop.left + (clip.flipX ? 1 - point.dx : point.dx) * crop.width,
+      crop.top + (clip.flipY ? 1 - point.dy : point.dy) * crop.height,
+    );
+    final hex = (r << 16 | g << 8 | b).toRadixString(16).padLeft(6, '0');
+    return '#${hex.toUpperCase()}';
+  }
+
+  /// Light and white balance that suit a clip. Empty if it is too plain.
+  Future<Map<GradeProp, double>> correctionFor(Clip clip) async {
+    final media = project.mediaById(clip.mediaId);
+    return autoGrade([
+      for (final part in const [0.1, 0.5, 0.9])
+        ?await _engine.framePixels(
+          media,
+          clip.mediaAt(clip.start + (clip.duration * part).round(), media),
+        ),
+    ]);
   }
 
   /// Corrects light and white balance from three frames of the clip.
@@ -1334,15 +1349,8 @@ class EditorController extends ChangeNotifier {
     final media = project.mediaById(clip.mediaId);
     if (!media.kind.isFile) return;
     try {
-      final frames = [
-        for (final part in const [0.1, 0.5, 0.9])
-          ?await _engine.framePixels(
-            media,
-            clip.mediaAt(clip.start + (clip.duration * part).round(), media),
-          ),
-      ];
+      final props = await correctionFor(clip);
       if (_disposed) return;
-      final props = autoGrade(frames);
       if (props.isEmpty) {
         return _say('There is too little to go by here', NoticeKind.warning);
       }
@@ -1407,36 +1415,13 @@ class EditorController extends ChangeNotifier {
     _matching = true;
     notifyListeners();
     try {
-      final old = clip.grade;
-      final lut = old.lut?.first == true ? old.lut : null;
-      final frames = [
-        for (final picture in await _engine.stills(
-          project,
-          _pictureOf(clip.copyWith(grade: Grade(lut: lut)), media),
-          [
-            for (final part in const [0.1, 0.5, 0.9])
-              timeline.frameRate.nearestFrame((clip.duration * part).round()),
-          ],
-          longest: 160,
-        ))
-          await smallPixels(picture),
-      ];
-      final pixels = photo.pixels;
-      final found = await Isolate.run(() => matchStyle(pixels, frames));
+      final grade = await gradeLike(photo, clip, timeline.frameRate);
       if (_disposed) return;
-      if (found == null) {
+      if (grade == null) {
         return _say(
           'The photo or the clip is too plain to match',
           NoticeKind.warning,
         );
-      }
-      var grade = found.withLut(lut).withRange(old.range);
-      for (final p in const [
-        GradeProp.sharpen,
-        GradeProp.denoise,
-        GradeProp.vignette,
-      ]) {
-        grade = grade.withProp(p, old[p]);
       }
       if (run(gradeCalls(grade, timelineId, clip.id)) != null) {
         _stylePhoto = photo;
@@ -1449,13 +1434,48 @@ class EditorController extends ChangeNotifier {
     }
   }
 
+  /// The grade with which [clip] looks like [photo], or null if one of them is
+  /// too plain.
+  Future<Grade?> gradeLike(StylePhoto photo, Clip clip, FrameRate rate) async {
+    final old = clip.grade;
+    final lut = old.lut?.first == true ? old.lut : null;
+    final frames = [
+      for (final picture in await _engine.stills(
+        project,
+        _pictureOf(
+          clip.copyWith(grade: Grade(lut: lut)),
+          project.mediaById(clip.mediaId),
+          rate,
+        ),
+        [
+          for (final part in const [0.1, 0.5, 0.9])
+            rate.nearestFrame((clip.duration * part).round()),
+        ],
+        longest: 160,
+      ))
+        await smallPixels(picture),
+    ];
+    final pixels = photo.pixels;
+    final found = await Isolate.run(() => matchStyle(pixels, frames));
+    if (found == null) return null;
+    var grade = found.withLut(lut).withRange(old.range);
+    for (final p in const [
+      GradeProp.sharpen,
+      GradeProp.denoise,
+      GradeProp.vignette,
+    ]) {
+      grade = grade.withProp(p, old[p]);
+    }
+    return grade;
+  }
+
   /// A timeline with nothing but the picture of [clip], filling the frame.
-  Timeline _pictureOf(Clip clip, MediaItem media) => Timeline(
+  Timeline _pictureOf(Clip clip, MediaItem media, FrameRate rate) => Timeline(
     id: 'alone',
     name: '',
     width: max(16, (media.width * clip.crop.width).round()),
     height: max(16, (media.height * clip.crop.height).round()),
-    frameRate: timeline.frameRate,
+    frameRate: rate,
     tracks: [
       Track(
         id: 'alone',
@@ -1495,11 +1515,7 @@ class EditorController extends ChangeNotifier {
   void applyLook(Grade grade) {
     final clip = edited;
     if (clip == null) return;
-    // A look changes how the chosen colours appear, not which ones they are.
-    final whole = grade.range == null
-        ? grade.withRange(clip.grade.range)
-        : grade;
-    run(gradeCalls(whole, _timelineId, clip.id, areaId: area?.id));
+    run(lookCalls(grade, _timelineId, clip, areaId: area?.id));
   }
 
   /// Adds a .cube file and uses it on the selected clip.
@@ -1918,23 +1934,8 @@ class EditorController extends ChangeNotifier {
 
   /// Makes every picture on the main track cover the frame or fit inside it,
   /// as after changing the shape. Clips with keyframes for this stay.
-  void fitAll({required bool cover}) => run([
-    for (final clip in mainTrack.clips)
-      if (project.mediaById(clip.mediaId) case final media
-          when media.width > 0 &&
-              ![
-                ClipProp.scale,
-                ClipProp.x,
-                ClipProp.y,
-              ].any((p) => clip.prop(p).moves))
-        CommandCall('clip_set', {
-          'timelineId': _timelineId,
-          'clipId': clip.id,
-          'scale': cover ? coverScale(clip, media, timeline) : 1,
-          'x': 0,
-          'y': 0,
-        }),
-  ]);
+  void fitAll({required bool cover}) =>
+      run(fitCalls(project, timeline, mainTrack.clips, cover: cover));
 
   /// Sizes the selected clip so that it covers or fits inside the frame.
   void fit({required bool cover}) {
@@ -2410,7 +2411,8 @@ class EditorController extends ChangeNotifier {
               'kind': facts.kind.name,
               'path': path,
               'name': title,
-              'durationTicks': facts.duration,
+              if (facts.kind != MediaKind.image)
+                'durationTicks': facts.duration,
               'width': facts.width,
               'height': facts.height,
               'hasAudio': facts.hasAudio,
@@ -2688,8 +2690,7 @@ class EditorController extends ChangeNotifier {
     _listening = true;
     notifyListeners();
     try {
-      final onsets = await _engine.onsets(media.path);
-      final beats = await compute(findBeats, onsets);
+      final beats = await beatsIn(media);
       if (_disposed) return;
       if (beats.isEmpty) {
         return _say('No steady beat was found', NoticeKind.info);
@@ -2701,6 +2702,26 @@ class EditorController extends ChangeNotifier {
       _listening = false;
       if (!_disposed) notifyListeners();
     }
+  }
+
+  /// The beats of music, in seconds. Empty if there is no steady one.
+  Future<List<double>> beatsIn(MediaItem media) async =>
+      compute(findBeats, await _engine.onsets(media.path));
+
+  /// The volume at which a clip is as loud as others, or null if it is silent.
+  /// It can be more than the app allows.
+  Future<double?> usualVolume(Clip clip) async {
+    final media = project.mediaById(clip.mediaId);
+    final from = clip.mediaAt(clip.start, media);
+    final until = clip.mediaAt(clip.end, media);
+    final loudness = await _engine.loudness(
+      media.path,
+      max(0, min(from, until)),
+      max(from, until),
+    );
+    return loudness == null
+        ? null
+        : pow(10, (_targetLoudness - loudness) / 20).toDouble();
   }
 
   /// Loudness that phones and video sites play without turning it down.
@@ -2716,16 +2737,9 @@ class EditorController extends ChangeNotifier {
     _listening = true;
     notifyListeners();
     try {
-      final from = clip.mediaAt(clip.start, media);
-      final until = clip.mediaAt(clip.end, media);
-      final loudness = await _engine.loudness(
-        media.path,
-        max(0, min(from, until)),
-        max(from, until),
-      );
+      final volume = await usualVolume(clip);
       if (_disposed) return;
-      if (loudness == null) return _say('This part is silent', NoticeKind.info);
-      final volume = pow(10, (_targetLoudness - loudness) / 20).toDouble();
+      if (volume == null) return _say('This part is silent', NoticeKind.info);
       run([
         CommandCall('clip_set', {
           'timelineId': timelineId,

@@ -427,6 +427,11 @@ class ToolHost {
           'maximum': 1,
           'description': 'Only for brighter and no_haze. Default 1',
         },
+        'times': {
+          'type': 'integer',
+          'enum': [2, 4],
+          'description': 'Only for more_pixels; 4 only for photos. Default 2',
+        },
       },
       required: ['timelineId', 'clipId', 'what'],
     ),
@@ -459,6 +464,286 @@ class ToolHost {
       },
       required: ['timelineId', 'clipId'],
     ),
+    _tool(
+      searchWebPhotos,
+      'Search the web for photos, backgrounds and cut-out pictures. Shows a '
+      'small picture of each result, so choose by looking. Use reusable unless '
+      'the user wants something that only exists otherwise: the others belong '
+      'to somebody. Add one with add_web_photo.',
+      {
+        'query': {'type': 'string'},
+        'reusable': {
+          'type': 'boolean',
+          'description': 'Only with a free licence. Default false',
+        },
+        'noBackground': {
+          'type': 'boolean',
+          'description': 'Only with a transparent background. Default false',
+        },
+        'large': {
+          'type': 'boolean',
+          'description': 'At least 1920 pixels on the long side',
+        },
+        'shape': {
+          'type': 'string',
+          'enum': ['any', 'tall', 'wide', 'square'],
+        },
+        'skip': {
+          'type': 'integer',
+          'minimum': 0,
+          'maximum': 200,
+          'description': 'How many results to pass over, to see more',
+        },
+      },
+      required: ['query'],
+    ),
+    _tool(
+      addWebPhoto,
+      'Put a photo from search_web_photos in the project, so that edits can '
+      'use it. Place it with clip_add. Returns its mediaId. Some sites do not '
+      'give out their photos: then take another. Tell the user the source, '
+      'and the credit if there is one.',
+      {
+        'photoId': {'type': 'string', 'description': 'Id from the search'},
+      },
+      required: ['photoId'],
+    ),
+    _tool(
+      findBeats,
+      'Find the beats of the music in a clip. get_project then lists them as '
+      'beatFrames, for cuts on the beat.',
+      {
+        ..._clip,
+        'remove': {'type': 'boolean', 'description': 'Forget them instead'},
+      },
+      required: ['timelineId', 'clipId'],
+    ),
+    _tool(
+      matchLoudness,
+      'Set the volume of a clip so that it sounds as loud as other clips that '
+      'this was used on, at the level video sites play. Measured, not guessed. '
+      'Music under speech should be quieter afterwards.',
+      _clip,
+      required: ['timelineId', 'clipId'],
+    ),
+    _tool(
+      findSilences,
+      'Find the pauses in the sound of a clip. Returns parts for '
+      'clip_cut_out, which removes them.',
+      {
+        ..._clip,
+        'quieterThanDb': {
+          'type': 'number',
+          'minimum': -48,
+          'maximum': -6,
+          'description': 'Default: between the background and the voice',
+        },
+        'longerThanSeconds': {
+          'type': 'number',
+          'minimum': 0.2,
+          'maximum': 10,
+          'description': 'Default 0.5',
+        },
+        'keepSeconds': {
+          'type': 'number',
+          'minimum': 0,
+          'maximum': 0.5,
+          'description': 'Silence to leave at each side. Default 0.1',
+        },
+      },
+      required: ['timelineId', 'clipId'],
+    ),
+    _tool(
+      addCaptions,
+      'Put captions on a new layer: for everything that is said on the '
+      'timeline, or from an attached SRT or WebVTT file. Change their look '
+      'with text_style_use or text_set. Listening can take a while. Not every '
+      'phone has a speech model.',
+      {
+        'timelineId': {'type': 'string'},
+        'language': {
+          'type': 'string',
+          'description': 'Such as en-IN. Default: the first one the phone has',
+        },
+        'highlightWords': {
+          'type': 'boolean',
+          'description': 'Light up each word as it is said. Default false',
+        },
+        'attachmentId': {
+          'type': 'string',
+          'description': 'A file with captions, instead of listening',
+        },
+      },
+      required: ['timelineId'],
+    ),
+    _tool(
+      autoColour,
+      'Correct the light and white balance of a clip from three of its '
+      'frames. A good start before other grading.',
+      _clip,
+      required: ['timelineId', 'clipId'],
+    ),
+    _tool(
+      matchPhoto,
+      'Give a clip the light and colours of a photo: one that the user '
+      'attached, or one in the project. Replaces its grade. Look at the result '
+      'and adjust it with grade_set.',
+      {
+        ..._clip,
+        'attachmentId': {'type': 'string'},
+        'mediaId': {
+          'type': 'string',
+          'description': 'Or a photo in the project',
+        },
+      },
+      required: ['timelineId', 'clipId'],
+    ),
+    _tool(
+      measureColours,
+      'Measure a finished frame, as scopes do: how dark and bright it is, what '
+      'is lost in black or white, and the colour of shadows, middle tones and '
+      'highlights. Numbers are 0 to 1. Use it to match clips exactly.',
+      {
+        'timelineId': {'type': 'string'},
+        'frame': {'type': 'integer', 'minimum': 0},
+      },
+      required: ['timelineId', 'frame'],
+    ),
+    _tool(
+      pickColour,
+      'Take the colour at a point of a clip, as a finger on the picture does. '
+      'use: key makes that colour see-through, for a green screen; range '
+      'limits the grade of the clip, or of an area, to that colour. Look at '
+      'the frame with view_frames first.',
+      {
+        ..._clip,
+        'atFrame': {
+          'type': 'integer',
+          'minimum': 0,
+          'description': 'Timeline frame where the colour is seen',
+        },
+        'x': {
+          'type': 'number',
+          'minimum': 0,
+          'maximum': 1,
+          'description': 'From the left edge of that frame',
+        },
+        'y': {
+          'type': 'number',
+          'minimum': 0,
+          'maximum': 1,
+          'description': 'From the top edge of that frame',
+        },
+        'use': {
+          'type': 'string',
+          'enum': ['key', 'range'],
+        },
+        'areaId': {'type': 'string', 'description': 'Only for range'},
+      },
+      required: ['timelineId', 'clipId', 'atFrame', 'x', 'y', 'use'],
+    ),
+    _tool(
+      listStyles,
+      'Read the names of the colour filters and text styles: those of the app '
+      'and those that the user saved.',
+      const {},
+    ),
+    _tool(
+      useFilter,
+      'Put a colour filter from list_styles on a clip or on an area of it. '
+      'Replaces the grade. Make it weaker with the strength of grade_set.',
+      {
+        ..._clip,
+        'areaId': {'type': 'string'},
+        'name': {'type': 'string'},
+      },
+      required: ['timelineId', 'clipId', 'name'],
+    ),
+    _tool(
+      useTextStyle,
+      'Give a text, or all texts of a timeline, a style from list_styles.',
+      {
+        'timelineId': {'type': 'string'},
+        'clipId': {'type': 'string', 'description': 'Leave out for all texts'},
+        'name': {'type': 'string'},
+      },
+      required: ['timelineId', 'name'],
+    ),
+    _tool(
+      saveStyle,
+      'Keep the grade or the text style of a clip for later projects. Only '
+      'when the user asks for it: undo_my_edits does not take it back.',
+      {
+        ..._clip,
+        'kind': {
+          'type': 'string',
+          'enum': ['filter', 'text'],
+        },
+        'name': {'type': 'string', 'description': 'A name that is not in use'},
+      },
+      required: ['timelineId', 'clipId', 'kind', 'name'],
+    ),
+    _tool(
+      fitClips,
+      'Size a clip, or all clips of the main track, so that it covers the '
+      'whole frame or fits inside it, and put it in the middle. For footage of '
+      'another shape than the timeline.',
+      {
+        'timelineId': {'type': 'string'},
+        'clipId': {
+          'type': 'string',
+          'description': 'Leave out for the whole main track',
+        },
+        'how': {
+          'type': 'string',
+          'enum': ['cover', 'inside'],
+        },
+      },
+      required: ['timelineId', 'how'],
+    ),
+    _tool(
+      exportVideo,
+      'Save a finished timeline as a video in the gallery of the phone. Only '
+      'when the user asks for it, and as the last step. Long videos go on '
+      'after the answer. Nothing is posted or shared.',
+      {
+        'timelineId': {'type': 'string'},
+        'lines': {
+          'type': 'integer',
+          'enum': [1080, 1440, 2160],
+          'description': 'The short side. Default: what keeps all detail',
+        },
+        'quality': {
+          'type': 'string',
+          'enum': ['small', 'high', 'best'],
+          'description': 'Default high',
+        },
+        'h264': {
+          'type': 'boolean',
+          'description': 'For old devices. Default false, which is HEVC',
+        },
+      },
+      required: ['timelineId'],
+    ),
+    _tool(
+      saveCaptions,
+      'Save all text of a timeline as an SRT file in the Downloads of the '
+      'phone. Only when the user asks for it.',
+      {
+        'timelineId': {'type': 'string'},
+      },
+      required: ['timelineId'],
+    ),
+    _tool(
+      smartModels,
+      'Without an argument: which smart tools need a download, how large it '
+      'is, and which are on the phone. With download: fetch one. It uses the '
+      'internet connection of the user, so only after they agreed to the size '
+      'in this chat.',
+      {
+        'download': {'type': 'string', 'description': 'The id of a model'},
+      },
+    ),
     _tool('undo_my_edits', 'Undo the edits made since the last prompt', {}),
   ];
 
@@ -483,12 +768,35 @@ class ToolHost {
   static const improveClip = 'clip_improve';
   static const findPeople = 'people_find';
   static const splitSound = 'clip_split_sounds';
+  static const searchWebPhotos = 'search_web_photos';
+  static const addWebPhoto = 'add_web_photo';
+  static const findBeats = 'find_beats';
+  static const matchLoudness = 'match_loudness';
+  static const findSilences = 'find_silences';
+  static const addCaptions = 'captions_add';
+  static const autoColour = 'colour_auto';
+  static const matchPhoto = 'colour_match_photo';
+  static const measureColours = 'measure_colours';
+  static const pickColour = 'colour_pick';
+  static const listStyles = 'list_styles';
+  static const useFilter = 'filter_use';
+  static const useTextStyle = 'text_style_use';
+  static const saveStyle = 'style_save';
+  static const fitClips = 'clip_fit';
+  static const exportVideo = 'export_video';
+  static const saveCaptions = 'captions_save';
+  static const smartModels = 'smart_models';
   static const soundEffects = [
     'whoosh', 'swish', 'pop', 'click', 'ding', 'success', //
     'wrong', 'boom', 'riser', 'shutter', 'typing', 'heartbeat',
   ];
   static const maxFrames = 12;
   static const maxSheet = 30;
+
+  static const _clip = <String, Object?>{
+    'timelineId': {'type': 'string'},
+    'clipId': {'type': 'string'},
+  };
 
   static const _source = <String, Object?>{
     'mediaId': {'type': 'string', 'description': 'Original footage'},
@@ -584,6 +892,14 @@ class ToolHost {
           ),
       }.toList(),
     );
+  }
+
+  /// The timeline that [args] name. With [edit] it has to be one that may be
+  /// changed.
+  Timeline timelineIn(Map<String, Object?> args, {bool edit = true}) {
+    final timeline = _timeline(args['timelineId']);
+    if (edit) _checkEditable(timeline.id);
+    return timeline;
   }
 
   /// Reads the arguments of [addSoundEffect].
@@ -760,6 +1076,7 @@ class ToolHost {
             'width': m.width,
             'height': m.height,
             'hasAudio': m.hasAudio,
+            'author': ?m.sourceAuthor,
             if (m.isHdr) 'hdr': true,
             if (m.log != null) 'log': m.log!.name,
           },

@@ -61,6 +61,7 @@
 | Playlists of sounds | `lib/audio/playlists.dart`, `lib/audio/playlist_pages.dart`, `lib/data/project_store.dart` | `Playlists`, `KeepButton`, `ProjectStore.playlists`; AI tools `list_playlists`, `save_to_playlist` |
 | Volume as a line with nodes | `lib/editor/volume_graph.dart` | `VolumeGraph` |
 | Any colour, saved text styles | `lib/widgets/colour_row.dart`, `lib/editor/text_styles.dart`, `lib/settings/text_styles_page.dart` | `ColourRow`, `SavedTextStyle` |
+| The app's other tools for the AI (photos, sound, captions, colour, styles, export) | `lib/ai/app_tools.dart`, `lib/editor/shared_edits.dart`, `packages/scene_core/lib/src/tools.dart` | `_AppTools`, `measured()`, `captionCalls()`, `lookCalls()`, `fitCalls()` |
 | YouTube for the AI | `packages/scene_core/lib/src/tools.dart`, `lib/ai/ai_session.dart` | `ToolHost.searchYouTube`, `ToolHost.addFromYouTube` |
 | Drawings, shapes, stickers | `packages/scene_core/lib/src/drawing.dart`, `android/app/src/main/kotlin/app/singlescene/mobile/engine/DrawingPicture.kt`, `lib/editor/draw_panel.dart`, `lib/editor/sticker_grid.dart` | `Stroke`, `Drawing`, `DrawingPicture`, commands `drawing_add`, `drawing_set` |
 | Pictures drawn by Android (text, drawings) | `android/app/src/main/kotlin/app/singlescene/mobile/engine/CanvasPicture.kt` | `CanvasPicture` |
