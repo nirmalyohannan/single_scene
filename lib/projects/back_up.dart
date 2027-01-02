@@ -23,8 +23,13 @@ Future<void> backUp(
       backups.fileName(items, DateTime.now()),
       info: backups.info(items),
       folders: backups.folders(items),
-      // Saved looks belong to all projects.
-      extra: [if (items.length > 1) store.looksFile.path],
+      // These belong to all projects.
+      extra: [
+        if (items.length > 1) ...[
+          store.looksFile.path,
+          store.textStylesFile.path,
+        ],
+      ],
     ),
     say: (text, [kind = NoticeKind.info]) => sayIn(context, text, kind),
   );

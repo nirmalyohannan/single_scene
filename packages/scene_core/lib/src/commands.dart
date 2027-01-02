@@ -2260,9 +2260,32 @@ final _textStyle = {
   'outline': _optional(ParamType.number, 'Thickness, 0 to 1. Default 0'),
   'outlineColor': _optional(ParamType.string, 'Default black'),
   'shadow': _optional(ParamType.boolean, 'Default true'),
+  'shadowColor': _optional(
+    ParamType.string,
+    '#AARRGGBB, where AA is how dense it is. Default #B0000000',
+  ),
+  for (final (key, what) in [
+    ('shadowDistance', '0 to 1 line heights. Default 0.04'),
+    ('shadowAngle', 'Where it falls, in degrees: 0 right, 90 down (default)'),
+    ('shadowBlur', '0 sharp to 1. Default 0.12. For a glow 0.4, distance 0'),
+    ('shadowSpread', 'How much thicker than the letters, 0 to 1. Default 0'),
+    ('shadowSize', 'Compared to the words, 0.5 to 2. Default 1'),
+    ('letterSpacing', '-0.2 to 1 line heights between letters. Default 0'),
+    ('lineSpacing', 'Distance of lines, 0.5 to 3. Default 1'),
+  ])
+    key: _optional(ParamType.number, what),
   'background': _optional(
     ParamType.string,
     'Colour of a box behind the words, or none',
+  ),
+  'boxRoom': _optional(
+    ParamType.number,
+    'Space from the words to the edges of the box, 0 to 1 line heights. '
+    'Default 0.35',
+  ),
+  'boxRound': _optional(
+    ParamType.number,
+    'Radius of its corners, 0 to 1 line heights. Default 0.21',
   ),
   for (final (key, what) in [
     ('motionIn', 'How the words appear'),
@@ -2275,8 +2298,12 @@ final _textStyle = {
     ),
   'motionLength': _optional(
     ParamType.number,
-    'Seconds that appearing and leaving take, 0.1 to 5. Default 0.4. Give '
-    'lines, words and letters more, such as 1',
+    'Seconds that appearing takes, and leaving if it has no length of its '
+    'own. 0.1 to 5, default 0.4. Give lines, words and letters more, such as 1',
+  ),
+  'motionOutLength': _optional(
+    ParamType.number,
+    'Seconds that leaving takes, if not as long as appearing',
   ),
   'highlight': _optional(
     ParamType.string,

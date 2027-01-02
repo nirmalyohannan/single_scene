@@ -16,6 +16,7 @@ import 'package:single_scene/editor/layer_panel.dart';
 import 'package:single_scene/editor/editor_page.dart';
 import 'package:single_scene/editor/preview_view.dart';
 import 'package:single_scene/editor/timeline_view.dart';
+import 'package:single_scene/editor/volume_graph.dart';
 import 'package:single_scene/engine/media_engine.dart';
 import 'package:single_scene/smart/smart_models.dart';
 import 'package:single_scene/theme.dart';
@@ -732,6 +733,158 @@ void main() {
     c.undo();
     expect(c.selected!.$2.grade.props, {GradeProp.exposure: 1});
     await t.pumpAndSettle();
+  });
+
+  testWidgets('a text gets any colour, a shadow and a style', (t) async {
+    await open(t);
+    final c = t.widget<TimelineView>(find.byType(TimelineView)).controller;
+    c.addText('Hello');
+    await t.pumpAndSettle();
+    TextContent text() => c.selected!.$2.text!;
+    await t.tap(find.text('Edit text'));
+    await t.pumpAndSettle();
+    final tabs = find.byWidgetPredicate((w) => w is PanelTabs);
+    Future<void> tab(String name) async {
+      final chip = find.descendant(
+        of: tabs,
+        matching: find.text(name, skipOffstage: false),
+        skipOffstage: false,
+      );
+      await t.ensureVisible(chip);
+      await t.pumpAndSettle();
+      await t.tap(chip);
+      await t.pumpAndSettle();
+    }
+
+    await tab('Colour');
+    await t.tap(find.bySemanticsLabel('Letters, any colour'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '#3366CC');
+    await t.pumpAndSettle();
+    expect(text().color, '#3366CC');
+    await t.drag(find.bySemanticsLabel('Hue'), const Offset(60, 0));
+    await t.pumpAndSettle();
+    expect(text().color, isNot('#3366CC'));
+    await t.tap(find.byTooltip('Done'));
+    await t.pumpAndSettle();
+    // All of that was one step.
+    c.undo();
+    expect(text().color, '#FFFFFF');
+
+    await tab('Shadow');
+    await t.tap(find.bySemanticsLabel('Colour #FF3B30'));
+    await t.pumpAndSettle();
+    expect(text().shadowColor, '#B0FF3B30');
+    await t.tap(find.byType(Switch));
+    await t.pumpAndSettle();
+    expect(text().shadow, isFalse);
+    expect(find.text('Blur'), findsNothing);
+
+    await tab('Styles');
+    await t.tap(find.text('Save this'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'Mine');
+    // Files are only written outside of the test's own time.
+    await t.runAsync(() async {
+      await t.tap(find.widgetWithText(FilledButton, 'Done'));
+      await t.pump();
+      for (var i = 0; i < 50 && c.textStyles.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await t.pump();
+      }
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Mine'), findsOneWidget);
+    await t.ensureVisible(find.text('Label'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Label'));
+    await t.pumpAndSettle();
+    expect(text().background, '#FFCC00');
+    expect(text().text, 'Hello');
+    await t.ensureVisible(find.text('Mine'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Mine'));
+    await t.pumpAndSettle();
+    expect((text().background, text().shadow), (null, false));
+  });
+
+  testWidgets('the volume follows a line with nodes', (t) async {
+    await open(t);
+    final c = t.widget<TimelineView>(find.byType(TimelineView)).controller;
+    final media = c
+        .run([
+          const CommandCall('media_add', {
+            'kind': 'audio',
+            'path': '/none.m4a',
+            'name': 'Song',
+            'durationTicks': 10 * ticksPerSecond,
+          }),
+        ])!
+        .createdIds
+        .single;
+    final clip = c
+        .edit('clip_add', {
+          'trackId': c.edit('track_add', {'kind': 'audio'})!.createdIds.single,
+          'mediaId': media,
+          'startFrame': 0,
+        })!
+        .createdIds
+        .single;
+    c.select(clip);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Adjust'));
+    await t.pumpAndSettle();
+    await tab(t, 'Volume');
+    final corner = t.getTopLeft(find.byType(VolumeGraph));
+    final box = corner & Size(t.getSize(find.byType(VolumeGraph)).width, 150);
+    Animated volume() => c.selected!.$2.prop(ClipProp.volume);
+    Offset at(double x, double volume) => Offset(
+      box.left + box.width * x,
+      box.top + 10 + (box.height - 20) * (1 - volume / 2),
+    );
+
+    // The whole line, as long as it has no nodes.
+    await t.dragFrom(at(0.5, 1), at(0, 0.5) - at(0, 1));
+    await t.pumpAndSettle();
+    expect(volume().moves, isFalse);
+    expect(volume().fixed, closeTo(0.5, 0.02));
+    c.undo();
+    await t.pumpAndSettle();
+    expect(volume().fixed, 1);
+
+    await t.tapAt(at(0.25, 1));
+    await t.pumpAndSettle();
+    await t.tapAt(at(0.75, 1));
+    await t.pumpAndSettle();
+    expect([for (final k in volume().keys) k.value], [1, 1]);
+    expect(volume().keys.first.at / ticksPerSecond, closeTo(2.5, 0.05));
+    // A node goes where the finger goes, but not past its neighbour.
+    await t.dragFrom(at(0.75, 1), at(0.1, 0.4) - at(0.75, 1));
+    await t.pumpAndSettle();
+    final [a, b] = volume().keys;
+    expect(b.at - a.at, c.timeline.frameRate.toTicks(1));
+    expect(b.value, closeTo(0.4, 0.02));
+    // That was one step.
+    c.undo();
+    await t.pumpAndSettle();
+    expect([for (final k in volume().keys) k.value], [1, 1]);
+    // Between two nodes, both move.
+    await t.dragFrom(at(0.5, 1), at(0, 1.5) - at(0, 1));
+    await t.pumpAndSettle();
+    expect(
+      [for (final k in volume().keys) k.value],
+      [closeTo(1.5, 0.02), closeTo(1.5, 0.02)],
+    );
+    await t.tapAt(at(0.75, 1.5));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Remove node'));
+    await t.pumpAndSettle();
+    expect(volume().keys, hasLength(1));
+    await t.ensureVisible(find.text('Remove all nodes'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Remove all nodes'));
+    await t.pumpAndSettle();
+    expect((volume().moves, volume().fixed), (false, 1));
   });
 
   testWidgets('a clip gets an intro and an outro', (t) async {

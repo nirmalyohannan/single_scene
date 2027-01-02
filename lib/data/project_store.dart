@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:scene_core/scene_core.dart';
 
+import '../editor/text_styles.dart';
 import '../grading/looks.dart';
 
 class ProjectSummary {
@@ -159,22 +160,34 @@ class ProjectStore {
   File get looksFile => File('${root.path}/looks.json');
 
   /// The grades that the user saved, for use in every project.
-  Future<List<Look>> loadLooks() async {
-    if (!looksFile.existsSync()) return [];
-    final json = jsonDecode(await looksFile.readAsString()) as List;
-    return [
-      for (final j in json) Look.fromJson((j as Map).cast<String, Object?>()),
-    ];
+  Future<List<Look>> loadLooks() => _loadAll(looksFile, Look.fromJson);
+
+  Future<void> saveLooks(List<Look> looks) =>
+      _saveAll(looksFile, [for (final l in looks) l.toJson()]);
+
+  File get textStylesFile => File('${root.path}/textstyles.json');
+
+  /// The text styles that the user saved, for use in every project.
+  Future<List<SavedTextStyle>> loadTextStyles() =>
+      _loadAll(textStylesFile, SavedTextStyle.fromJson);
+
+  Future<void> saveTextStyles(List<SavedTextStyle> styles) =>
+      _saveAll(textStylesFile, [for (final s in styles) s.toJson()]);
+
+  Future<List<T>> _loadAll<T>(
+    File file,
+    T Function(Map<String, Object?>) read,
+  ) async {
+    if (!file.existsSync()) return [];
+    final json = jsonDecode(await file.readAsString()) as List;
+    return [for (final j in json) read((j as Map).cast<String, Object?>())];
   }
 
-  Future<void> saveLooks(List<Look> looks) async {
+  Future<void> _saveAll(File file, List<Object> items) async {
     await root.create(recursive: true);
-    final next = File('${looksFile.path}.new');
-    await next.writeAsString(
-      jsonEncode([for (final l in looks) l.toJson()]),
-      flush: true,
-    );
-    await next.rename(looksFile.path);
+    final next = File('${file.path}.new');
+    await next.writeAsString(jsonEncode(items), flush: true);
+    await next.rename(file.path);
   }
 
   File get _tools => File('${root.path}/tools.json');

@@ -4,12 +4,13 @@ import 'dart:math';
 import 'package:flutter/material.dart' hide Easing;
 import 'package:scene_core/scene_core.dart';
 
-import '../widgets/choice_row.dart';
+import '../widgets/colour_row.dart';
 import '../widgets/sample_card.dart';
 import '../widgets/scene_icons.dart';
 import '../widgets/panel_tabs.dart';
 import '../widgets/setting_slider.dart';
 import 'editor_controller.dart';
+import 'volume_graph.dart';
 import 'improver.dart';
 import 'depth_tools.dart';
 import 'mask_controls.dart';
@@ -61,6 +62,7 @@ class _ClipPanelState extends State<ClipPanel> {
     _tiltTab: SceneIcons.perspective,
     _edgesTab: SceneIcons.transition,
     'Speed': SceneIcons.speed,
+    'Volume': SceneIcons.volumeLine,
     'Sound': SceneIcons.sound,
     'Crop': SceneIcons.crop,
     'Effects': SceneIcons.effects,
@@ -129,13 +131,7 @@ class _ClipPanelState extends State<ClipPanel> {
                   const Text('From this keyframe'),
                   for (final e in Easing.values)
                     ChoiceChip(
-                      label: Text(switch (e) {
-                        Easing.linear => 'Even',
-                        Easing.hold => 'Hold',
-                        Easing.easeInOut => 'Smooth',
-                        Easing.easeIn => 'Speed up',
-                        Easing.easeOut => 'Slow down',
-                      }),
+                      label: Text(easingName(e)),
                       selected: easing == e,
                       onSelected: (_) => _c.setEasing(e),
                     ),
@@ -297,6 +293,15 @@ class _ClipPanelState extends State<ClipPanel> {
                         : null,
                   ),
               ],
+            ),
+          ],
+        if (media.hasAudio && clip.freezeAt == null)
+          'Volume': [
+            VolumeGraph(
+              key: ValueKey(clip.id),
+              controller: _c,
+              clip: clip,
+              media: media,
             ),
           ],
         if (media.hasAudio && clip.freezeAt == null)
@@ -498,16 +503,14 @@ class _ClipPanelState extends State<ClipPanel> {
   List<Widget> _drawing(Clip clip, Drawing drawing) {
     final first = drawing.strokes.first;
     return [
-      ChoiceRow(label: 'Colour', [
-        for (final color in swatchColors)
-          ColorDot(
-            label: 'Colour $color',
-            color: color,
-            selected: drawing.strokes.every((s) => s.color == color),
-            onTap: () =>
-                _c.edit('drawing_set', {'clipId': clip.id, 'color': color}),
-          ),
-      ]),
+      ColourRow(
+        label: 'Colour',
+        value: first.color,
+        onPick: (color, group) => _c.edit('drawing_set', {
+          'clipId': clip.id,
+          'color': color,
+        }, group: group),
+      ),
       _slider(
         'Thickness',
         first.width,

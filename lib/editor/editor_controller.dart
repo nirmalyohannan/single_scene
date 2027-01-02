@@ -25,6 +25,7 @@ import 'object_picker.dart';
 import 'placement.dart';
 import 'proxies.dart';
 import 'timeline_math.dart';
+import 'text_styles.dart';
 import '../widgets/notice.dart';
 
 /// What a touch on the preview changes.
@@ -318,6 +319,7 @@ class EditorController extends ChangeNotifier {
   var _playing = false;
   var _original = false;
   var _savedLooks = <Look>[];
+  var _textStyles = <SavedTextStyle>[];
   var _importing = false;
   var _listening = false;
   var _speechLanguages = <String>[];
@@ -841,12 +843,7 @@ class EditorController extends ChangeNotifier {
 
   /// Gives every text on the timeline the style of [text], as one undo step.
   void styleAllText(TextContent text) {
-    final style = text.toJson()
-      ..remove('text')
-      ..remove('wordStarts');
-    style['background'] ??= 'none';
-    style['highlight'] ??= 'none';
-    style['motionLength'] = text.motionLength;
+    final style = text.style;
     run([
       for (final track in timeline.tracks)
         if (!track.locked)
@@ -1453,6 +1450,7 @@ class EditorController extends ChangeNotifier {
   );
 
   List<Look> get savedLooks => _savedLooks;
+  List<SavedTextStyle> get textStyles => _textStyles;
 
   /// Runs a grade command on the selected clip, or on the area being edited.
   void editGrade(
@@ -1588,6 +1586,39 @@ class EditorController extends ChangeNotifier {
     try {
       await _store.saveLooks(looks);
       _savedLooks = looks;
+      if (!_disposed) notifyListeners();
+    } on FileSystemException catch (e) {
+      _fail('Could not save: ${e.osError?.message ?? e.message}');
+    }
+  }
+
+  Future<void> _loadTextStyles() async {
+    try {
+      _textStyles = await _store.loadTextStyles();
+      if (!_disposed) notifyListeners();
+    } on Object {
+      _fail('Your saved text styles could not be read');
+    }
+  }
+
+  /// Keeps the style of [text] for every project. One with the same name is
+  /// replaced.
+  Future<void> saveTextStyle(String name, TextContent text) =>
+      _changeTextStyles([
+        for (final s in _textStyles)
+          if (s.name != name) s,
+        SavedTextStyle.of(name, text),
+      ]);
+
+  Future<void> deleteTextStyle(SavedTextStyle style) => _changeTextStyles([
+    for (final s in _textStyles)
+      if (s != style) s,
+  ]);
+
+  Future<void> _changeTextStyles(List<SavedTextStyle> styles) async {
+    try {
+      await _store.saveTextStyles(styles);
+      _textStyles = styles;
       if (!_disposed) notifyListeners();
     } on FileSystemException catch (e) {
       _fail('Could not save: ${e.osError?.message ?? e.message}');
@@ -1789,6 +1820,64 @@ class EditorController extends ChangeNotifier {
     final clip = edited;
     if (clip != null) run([_fixed(clip, prop, value)]);
   }
+
+  /// Puts a node on the volume line of [clip], or changes the one there. If
+  /// [from] is given, the node there moves to [frame].
+  void setVolumeNode(
+    Clip clip, {
+    int? from,
+    required int frame,
+    required double value,
+    Easing? easing,
+    String? group,
+  }) {
+    final args = {
+      'timelineId': _timelineId,
+      'clipId': clip.id,
+      'property': ClipProp.volume.name,
+    };
+    final rate = timeline.frameRate;
+    final old = from == null || from == frame
+        ? null
+        : keyframeAt(clip, ClipProp.volume, rate.toTicks(from), rate);
+    final way = easing ?? old?.easing;
+    run([
+      if (old != null)
+        CommandCall('keyframe_delete', {...args, 'atFrame': from}),
+      CommandCall('keyframe_set', {
+        ...args,
+        'atFrame': frame,
+        'value': value,
+        if (way != null) 'easing': way.name,
+      }),
+    ], group: group);
+  }
+
+  /// Gives nodes of the volume line other values. Without a frame it is the
+  /// volume of a [clip] that has no nodes.
+  void setVolumeNodes(
+    Clip clip,
+    List<({int? frame, double value})> nodes, {
+    String? group,
+  }) => run([
+    for (final (:frame, :value) in nodes)
+      if (frame == null)
+        _fixed(clip, ClipProp.volume, value)
+      else
+        CommandCall('keyframe_set', {
+          'timelineId': _timelineId,
+          'clipId': clip.id,
+          'property': ClipProp.volume.name,
+          'atFrame': frame,
+          'value': value,
+        }),
+  ], group: group);
+
+  void removeVolumeNode(Clip clip, int frame) => edit('keyframe_delete', {
+    'clipId': clip.id,
+    'property': ClipProp.volume.name,
+    'atFrame': frame,
+  });
 
   /// Moves a clip so that it starts at [ticks], between its neighbours.
   void slide(Clip clip, int ticks, String group) {
@@ -2611,6 +2700,7 @@ class EditorController extends ChangeNotifier {
   /// Brings back the undo steps of the last session.
   Future<void> restoreHistory() async {
     unawaited(_loadLooks());
+    unawaited(_loadTextStyles());
     unawaited(_loadToolOrder());
     unawaited(proxies.load());
     unawaited(models.check());

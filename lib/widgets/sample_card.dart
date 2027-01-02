@@ -44,11 +44,11 @@ class SampleCard {
     this.selected = false,
     this.faded = false,
     required this.onTap,
+    this.onDelete,
   }) : note = null,
        picture = null,
        asset = null,
-       icon = null,
-       onDelete = null;
+       icon = null;
 
   final String name;
 

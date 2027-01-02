@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:scene_core/scene_core.dart';
 
 import '../ai/chat.dart';
+import '../editor/text_styles.dart';
 import '../grading/looks.dart';
 import 'project_store.dart';
 
@@ -66,7 +67,7 @@ class BackupStore {
       for (final (folder, project) in ready) {
         await folder.rename(_store.folder(project.id).path);
       }
-      await _takeLooks();
+      await _takeStyles();
       return [for (final (_, project) in ready) project.name];
     } on FormatException {
       rethrow;
@@ -181,19 +182,43 @@ class BackupStore {
     }
   }
 
-  Future<void> _takeLooks() async {
-    final file = File('${unpacked.path}/looks.json');
+  /// What belongs to all projects. Own ones stay if they have the same name.
+  Future<void> _takeStyles() async {
+    await _add(
+      'looks.json',
+      Look.fromJson,
+      (l) => l.name,
+      _store.loadLooks,
+      _store.saveLooks,
+    );
+    await _add(
+      'textstyles.json',
+      SavedTextStyle.fromJson,
+      (s) => s.name,
+      _store.loadTextStyles,
+      _store.saveTextStyles,
+    );
+  }
+
+  Future<void> _add<T>(
+    String name,
+    T Function(Map<String, Object?>) read,
+    String Function(T) nameOf,
+    Future<List<T>> Function() load,
+    Future<void> Function(List<T>) save,
+  ) async {
+    final file = File('${unpacked.path}/$name');
     if (!file.existsSync()) return;
     try {
-      final own = await _store.loadLooks();
-      final names = {for (final l in own) l.name};
+      final own = await load();
+      final names = own.map(nameOf).toSet();
       final added = [
         for (final j in jsonDecode(await file.readAsString()) as List)
-          if (Look.fromJson((j as Map).cast<String, Object?>()) case final look
-              when !names.contains(look.name))
-            look,
+          if (read((j as Map).cast<String, Object?>()) case final item
+              when !names.contains(nameOf(item)))
+            item,
       ];
-      if (added.isNotEmpty) await _store.saveLooks([...own, ...added]);
+      if (added.isNotEmpty) await save([...own, ...added]);
     } on Object {
       // The projects are what matters.
     }

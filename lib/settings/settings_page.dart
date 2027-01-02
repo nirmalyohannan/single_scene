@@ -15,6 +15,7 @@ import '../theme.dart';
 import '../widgets/scene_icons.dart';
 import 'space_bar.dart';
 import 'storage_page.dart';
+import 'text_styles_page.dart';
 import '../widgets/notice.dart';
 
 /// Everything that is about the whole app and not about one project.
@@ -187,6 +188,13 @@ class _SettingsPageState extends State<SettingsPage> {
               await showModels(context, widget.store, widget.engine);
               await _measure();
             },
+            opens: true,
+          ),
+          _entry(
+            SceneIcons.savedStyles,
+            'Text styles',
+            'Those you saved, for use in every project',
+            () => _go(TextStylesPage(store: widget.store)),
             opens: true,
           ),
           SwitchListTile(

@@ -1849,6 +1849,50 @@ void main() {
       );
     });
 
+    test('shadow, box, spacing and two speeds', () {
+      add(length: 100);
+      final id = run('text_add', {
+        'timelineId': timeline,
+        'startFrame': 0,
+        'text': 'x',
+      }).createdIds.first;
+      TextContent text() => layers().last.clips.single.text!;
+      void set(Map<String, Object?> args) =>
+          run('text_set', {'timelineId': timeline, 'clipId': id, ...args});
+      // What is as usual takes no room in the file.
+      expect(text().toJson().keys, isNot(contains('shadowBlur')));
+      set({'motionLength': 2});
+      expect(text().leaveLength, 2);
+      set({
+        'shadowColor': '#80FF0000',
+        'shadowDistance': 0.5,
+        'shadowAngle': 200,
+        'shadowBlur': 0,
+        'shadowSpread': 0.3,
+        'shadowSize': 1.2,
+        'background': '#101010',
+        'boxRoom': 0,
+        'boxRound': 1,
+        'letterSpacing': -0.1,
+        'lineSpacing': 2,
+        'motionOutLength': 0.5,
+      });
+      final full = text();
+      expect((full.motionLength, full.leaveLength), (2, 0.5));
+      expect((full.shadowBlur, full.boxRoom, full.lineSpacing), (0, 0, 2));
+      expect(TextContent.fromJson(full.toJson()).toJson(), full.toJson());
+      expect(() => set({'shadowBlur': 2}), fails("shadow's blur"));
+      expect(() => set({'shadowColor': 'red'}), fails('colour'));
+      expect(() => set({'motionOutLength': 0}), fails('seconds'));
+      // A style replaces all of another one, also by what is as usual.
+      final plain = const TextContent('y').style;
+      set(plain);
+      expect(text().style, plain);
+      expect(text().text, 'x');
+      set(full.style);
+      expect(text().toJson(), full.toJson());
+    });
+
     test('splitting text does not replay its motion', () {
       add(length: 100);
       final id = run('text_add', {

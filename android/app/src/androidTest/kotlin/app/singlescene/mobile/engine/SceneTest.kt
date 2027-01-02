@@ -352,6 +352,65 @@ class SceneTest {
     }
 
     @Test
+    fun shadowsAndBoxesFollowTheirSettings() {
+        // White words with a red shadow. Returns where the middle of the red is and how much there is.
+        val style = TextStyle("HHH", size = 0.2f, shadowColor = "#FF0000", shadowBlur = 0f, shadowDistance = 0f)
+        fun red(style: TextStyle, timeUs: Long = 1_000_000): Triple<Double, Double, Double> = rendered(
+            Scene(320, 240, 30, 1, listOf(listOf(SceneClip("", 0, 2_000_000, id = "t", text = style))), emptyList()), timeUs,
+        ) { pixel ->
+            var sum = 0.0
+            var across = 0.0
+            var down = 0.0
+            for (x in 0 until 320) for (y in 0 until 240) {
+                val much = pixel(x, y).let { (Color.red(it) - Color.green(it)) / 255.0 }
+                sum += much
+                across += much * x
+                down += much * y
+            }
+            Triple(across / maxOf(sum, 1e-6), down / maxOf(sum, 1e-6), sum)
+        }
+        val none = red(style).third
+        assertTrue("behind the letters: $none", none < 80)
+        val right = red(style.copy(shadowDistance = 0.9f, shadowAngle = 0f))
+        val below = red(style.copy(shadowDistance = 0.9f, shadowAngle = 90f))
+        val middle = red(style.copy(shadowSpread = 1f))
+        assertEquals("middle", 159.5, middle.first, 1.5)
+        assertTrue("spread ${middle.third}", middle.third > 500)
+        // All of the letters: 0.9 of 48 pixels away.
+        assertEquals("below", middle.second + 43, below.second, 2.0)
+        assertEquals("below", 159.5, below.first, 1.0)
+        assertTrue("right $right", right.first > 165 && abs(right.second - middle.second) < 2)
+        assertTrue("larger", red(style.copy(shadowSize = 1.5f)).third > 500)
+        // A blur moves it around, but it stays the same.
+        val soft = style.copy(shadowDistance = 1f, shadowBlur = 0.3f)
+        assertEquals("blur", red(soft.copy(shadowBlur = 0f)).third, red(soft).third, below.third * 0.12)
+        assertEquals("half", below.third / 2, red(style.copy(shadowColor = "#80FF0000", shadowDistance = 0.9f)).third, below.third * 0.05)
+        // It comes with the letters.
+        for (motion in listOf("letters", "words", "type", "lines", "wipe", "lettersFall")) {
+            val moved = style.copy(shadowDistance = 0.9f, motionIn = motion, motionUs = 800_000)
+            assertEquals(motion, 0.0, red(moved, 0).third, 1.0)
+            assertEquals("$motion over", below.third, red(moved, 1_000_000).third, 1.0)
+        }
+        // A box ends where its room says.
+        fun isBox(style: TextStyle, x: Int, y: Int) = rendered(
+            Scene(320, 240, 30, 1, listOf(listOf(SceneClip("", 0, 2_000_000, id = "t", text = style))), emptyList()), 1_000_000,
+        ) { Color.red(it(x, y)) > 200 }
+        val box = TextStyle("HHH", size = 0.2f, color = "#0000FF", shadow = false, background = "#FF0000", boxRound = 0f)
+        val words = TextLayout(box, 4f / 3).let { (it.width - 0.7f * 200) / 1000 * 240 / 2 }
+        for ((room, edge) in listOf(0.35f to 16.8f, 0f to 0f, 1f to 48f)) {
+            val x = 160 - words - edge
+            assertTrue("inside $room", isBox(box.copy(boxRoom = room), Math.round(x) + 2, 120))
+            assertFalse("outside $room", isBox(box.copy(boxRoom = room), Math.round(x) - 3, 120))
+        }
+        // Spacing makes it wider or higher.
+        fun size(style: TextStyle) = TextLayout(style, 4f / 3).let { it.width to it.height }
+        // Newer Androids add nothing at the ends.
+        assertTrue("spacing", size(box.copy(letterSpacing = 0.1f)).first - size(box).first in 38f..62f)
+        val two = box.copy(text = "H\nH")
+        assertTrue(size(two.copy(lineSpacing = 2f)).second > size(two).second + 150)
+    }
+
+    @Test
     fun clipsAppearAndLeaveAlone() {
         val green = Color.rgb(20, 200, 90)
         val below = SceneClip(image(), 0, 3_000_000, isImage = true)
@@ -1451,6 +1510,10 @@ class SceneTest {
             assertEquals("$motion outside", 0.0, lit(320, 240, style.copy(motionIn = motion), 0), small * 0.03)
         }
         assertTrue("sliding in", lit(320, 240, style.copy(motionIn = "slide"), 60_000) < small * 0.6)
+        // Each way takes its own time.
+        val slow = style.copy(motionIn = "fade", motionOut = "fade", motionUs = 200_000, motionOutUs = 800_000)
+        assertEquals("fast in", small, lit(320, 240, slow, 210_000), small * 0.001)
+        assertEquals("slow out", small / 2, lit(320, 240, slow, 1_600_000), small * 0.05)
         // Halfway, all of it is there, only higher up.
         assertTrue("bouncing in", lit(320, 240, style.copy(motionIn = "bounce"), 20_000) < small * 0.6)
         val motions = listOf(

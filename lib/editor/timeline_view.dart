@@ -1178,6 +1178,7 @@ class _ClipPicture extends StatelessWidget {
                   ticksPerPixel: ticksPerPixel,
                   from: max(0, -left),
                   to: viewWidth - left,
+                  line: true,
                 ),
                 child: Padding(
                   padding: const EdgeInsets.all(4),

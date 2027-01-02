@@ -37,11 +37,24 @@ data class TextStyle(
     val outline: Float = 0f,
     val outlineColor: String = "#000000",
     val shadow: Boolean = true,
+    val shadowColor: String = "#B0000000",
+    /** These are parts of the height of a line. */
+    val shadowDistance: Float = 0.04f,
+    val shadowBlur: Float = 0.12f,
+    val shadowSpread: Float = 0f,
+    /** In degrees: 0 is right, 90 is down. */
+    val shadowAngle: Float = 90f,
+    val shadowSize: Float = 1f,
     val background: String? = null,
+    val boxRoom: Float = 0.35f,
+    val boxRound: Float = 0.21f,
+    val letterSpacing: Float = 0f,
+    val lineSpacing: Float = 1f,
     val motionIn: String = "none",
     val motionOut: String = "none",
     /** How long appearing and leaving take. */
     val motionUs: Long = 400_000,
+    val motionOutUs: Long = motionUs,
     /** The colour of the word that is being said. */
     val highlight: String? = null,
     /** When each word is said, on the clip's footage clock. */
@@ -49,6 +62,10 @@ data class TextStyle(
 ) {
     companion object {
         fun from(map: Map<*, *>?): TextStyle? = map?.let {
+            /** What is as usual is not sent. */
+            fun number(key: String, usual: Float) = (it[key] as Number?)?.toFloat() ?: usual
+            fun micros(key: String) = (it[key] as Number?)?.let { s -> (s.toDouble() * 1_000_000).toLong() }
+            val motionUs = micros("motionLength") ?: 400_000
             TextStyle(
                 text = it["text"] as String,
                 family = it["family"] as String,
@@ -62,10 +79,21 @@ data class TextStyle(
                 outline = (it["outline"] as Number).toFloat(),
                 outlineColor = it["outlineColor"] as String,
                 shadow = it["shadow"] as Boolean,
+                shadowColor = it["shadowColor"] as String? ?: "#B0000000",
+                shadowDistance = number("shadowDistance", 0.04f),
+                shadowBlur = number("shadowBlur", 0.12f),
+                shadowSpread = number("shadowSpread", 0f),
+                shadowAngle = number("shadowAngle", 90f),
+                shadowSize = number("shadowSize", 1f),
                 background = it["background"] as String?,
+                boxRoom = number("boxRoom", 0.35f),
+                boxRound = number("boxRound", 0.21f),
+                letterSpacing = number("letterSpacing", 0f),
+                lineSpacing = number("lineSpacing", 1f),
                 motionIn = it["motionIn"] as String,
                 motionOut = it["motionOut"] as String,
-                motionUs = (((it["motionLength"] as Number?)?.toDouble() ?: 0.4) * 1_000_000).toLong(),
+                motionUs = motionUs,
+                motionOutUs = micros("motionOutLength") ?: motionUs,
                 highlight = it["highlight"] as String?,
                 wordStartsUs = (it["wordStartsUs"] as List<*>?)?.map { v -> (v as Number).toLong() } ?: emptyList(),
             )
@@ -98,8 +126,17 @@ data class TextLook(
 class TextLayout(private val style: TextStyle, frameAspect: Float) {
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG)
     private val layout: StaticLayout
-    private val padding: Float
+
+    /** Around the words, for what is drawn beside them. */
+    private val beside: Float
+    private val above: Float
     private val left: Float
+
+    /** What can be seen of a text that is being typed, or null for all. */
+    private var typed: Path? = null
+
+    /** How much the words are out of focus. */
+    private var blurred = 0f
 
     /** Including room for the outline, shadow and background. */
     val width: Float
@@ -122,42 +159,49 @@ class TextLayout(private val style: TextStyle, frameAspect: Float) {
             paint.textSkewX = if (style.italic) -0.25f else 0f
         }
         paint.textSize = style.size * UNITS
+        paint.letterSpacing = style.letterSpacing
         val room = (0.9f * frameAspect * UNITS).toInt().coerceAtLeast(1)
         fun lay(alignment: Layout.Alignment) =
             StaticLayout.Builder.obtain(style.text, 0, style.text.length, paint, room)
                 .setAlignment(alignment)
                 .setIncludePad(false)
+                .setLineSpacing(0f, style.lineSpacing)
                 .build()
         val first = lay(if (style.align == "center") Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL)
         // "Normal" is the right side for scripts that are written from there.
         val normal = if (first.getParagraphDirection(0) == Layout.DIR_RIGHT_TO_LEFT) "right" else "left"
         layout = if (style.align == "center" || style.align == normal) first else lay(Layout.Alignment.ALIGN_OPPOSITE)
         val lines = 0 until layout.lineCount
-        padding = paint.textSize * 0.35f
         left = lines.minOf { layout.getLineLeft(it) }
-        width = lines.maxOf { layout.getLineRight(it) } - left + 2 * padding
-        height = layout.height + 2 * padding
+        val across = lines.maxOf { layout.getLineRight(it) } - left
+        // A blur of some radius is hardly seen beyond one and a half of it.
+        val shadow = if (!style.shadow) 0f
+        else style.shadowDistance + style.shadowBlur * 1.5f + style.shadowSpread / 4 + style.outline / 8
+        val around = paint.textSize * maxOf(0.35f, if (style.background != null) style.boxRoom else 0f, shadow)
+        val larger = if (style.shadow) maxOf(0f, style.shadowSize - 1) / 2 else 0f
+        beside = around + across * larger
+        above = around + layout.height * larger
+        width = across + 2 * beside
+        height = layout.height + 2 * above
     }
 
     /** The background is always whole. */
     fun draw(canvas: Canvas, look: TextLook) {
         style.background?.let {
             paint.color = Color.parseColor(it)
-            val radius = padding * 0.6f
-            canvas.drawRoundRect(0f, 0f, width, height, radius, radius, paint)
+            val room = paint.textSize * style.boxRoom
+            val box = RectF(beside - room, above - room, width - beside + room, height - above + room)
+            val radius = minOf(paint.textSize * style.boxRound, box.height() / 2, box.width() / 2)
+            canvas.drawRoundRect(box, radius, radius, paint)
         }
         if (look.count <= 0) return
         canvas.save()
-        canvas.translate(padding - left, padding)
-        if (look.count < style.text.length) canvas.clipPath(upTo(look.count))
-        if (look.blur > 0) {
-            // More would not fit beside the words.
-            val radius = padding * 0.8f * look.blur / TextLook.STEPS
-            paint.maskFilter = BlurMaskFilter(maxOf(radius, 0.1f), BlurMaskFilter.Blur.NORMAL)
-        }
+        canvas.translate(beside - left, above)
+        typed = if (look.count < style.text.length) upTo(look.count) else null
+        // More would not fit beside the words.
+        blurred = paint.textSize * 0.28f * look.blur / TextLook.STEPS
         if (look.pieces == null || look.step >= TextLook.STEPS) drawAll(canvas, look.word)
         else drawPieces(canvas, look)
-        paint.maskFilter = null
         canvas.restore()
     }
 
@@ -165,10 +209,10 @@ class TextLayout(private val style: TextStyle, frameAspect: Float) {
         val now = look.step.toFloat() / TextLook.STEPS
         if (look.pieces == "wipe") {
             val rightToLeft = layout.getParagraphDirection(0) == Layout.DIR_RIGHT_TO_LEFT
-            val from = left - padding
+            val from = left - beside
             val until = if (rightToLeft) from + width * (1 - now) else from + width * now
-            if (rightToLeft) canvas.clipRect(until, -padding, from + width, height)
-            else canvas.clipRect(from, -padding, until, height)
+            if (rightToLeft) canvas.clipRect(until, -above, from + width, height)
+            else canvas.clipRect(from, -above, until, height)
             return drawAll(canvas, look.word)
         }
         if (look.pieces == "lines") return drawLines(canvas, look.word, now)
@@ -176,25 +220,31 @@ class TextLayout(private val style: TextStyle, frameAspect: Float) {
         val together = look.pieces == "spread"
         // Each takes as long as four of the steps between them, so they overlap.
         val length = pieces.size - 1 + OVERLAP
-        for ((i, piece) in pieces.withIndex()) {
+        // All shadows first, or they would fall on the letters before.
+        for (shadow in if (style.shadow) listOf(true, false) else listOf(false)) for ((i, piece) in pieces.withIndex()) {
             val turn = if (look.pieces == "lettersMixed") mixed[i] else i
             val t = if (together) now else ((now * length - turn) / OVERLAP).coerceIn(0f, 1f)
             if (t <= 0) continue
             val box = boxOf(piece)
             canvas.save()
+            var alpha = 1f
             if (t < 1) {
                 val rest = (1 - t) * (1 - t)
                 when (look.pieces) {
                     "letters" -> canvas.translate(0f, paint.textSize * 0.3f * rest)
                     "lettersFall" -> canvas.translate(0f, -paint.textSize * 0.35f * (1 - bounced(t)))
-                    "spread" -> canvas.translate((left + width / 2 - padding - box.centerX()) * rest, 0f)
+                    "spread" -> canvas.translate((left + width / 2 - beside - box.centerX()) * rest, 0f)
                     "wordsPop", "lettersPop" -> popped(t).let { canvas.scale(it, it, box.centerX(), box.centerY()) }
                 }
-                canvas.saveLayerAlpha(box, (255 * minOf(1f, t * if (look.pieces.endsWith("Pop") || look.pieces == "lettersFall") 2f else 1f)).toInt())
+                alpha = minOf(1f, t * if (look.pieces.endsWith("Pop") || look.pieces == "lettersFall") 2f else 1f)
             }
-            canvas.clipRect(box)
-            drawAll(canvas, look.word)
-            if (t < 1) canvas.restore()
+            if (shadow) {
+                drawShadow(canvas, box, alpha)
+            } else {
+                if (alpha < 1) canvas.saveLayerAlpha(box, (255 * alpha).toInt())
+                drawLetters(canvas, look.word, box)
+                if (alpha < 1) canvas.restore()
+            }
             canvas.restore()
         }
     }
@@ -206,19 +256,63 @@ class TextLayout(private val style: TextStyle, frameAspect: Float) {
         for (line in 0 until count) {
             val t = (now * length - line * 0.5f).coerceIn(0f, 1f)
             if (t <= 0) break
-            val top = layout.getLineTop(line) - if (line == 0) padding else 0f
-            val bottom = layout.getLineBottom(line) + if (line == count - 1) padding else 0f
+            val top = layout.getLineTop(line) - if (line == 0) above else 0f
+            val bottom = layout.getLineBottom(line) + if (line == count - 1) above else 0f
             canvas.save()
-            canvas.clipRect(left - padding, top, left - padding + width, bottom)
+            canvas.clipRect(left - beside, top, left - beside + width, bottom)
             canvas.translate(0f, (bottom - top) * (1 - t) * (1 - t) * (1 - t))
             // Without its neighbours.
-            canvas.clipRect(left - padding, top, left - padding + width, bottom)
+            canvas.clipRect(left - beside, top, left - beside + width, bottom)
             drawAll(canvas, word)
             canvas.restore()
         }
     }
 
     private fun drawAll(canvas: Canvas, word: Int) {
+        if (style.shadow) drawShadow(canvas, null)
+        drawLetters(canvas, word, null)
+    }
+
+    /** The shadow of the letters in [box], or of all. */
+    private fun drawShadow(canvas: Canvas, box: RectF?, alpha: Float = 1f) {
+        val angle = style.shadowAngle * PI.toFloat() / 180
+        val color = Color.parseColor(style.shadowColor)
+        canvas.save()
+        canvas.translate(
+            paint.textSize * style.shadowDistance * cos(angle), paint.textSize * style.shadowDistance * sin(angle),
+        )
+        canvas.scale(style.shadowSize, style.shadowSize, left + width / 2 - beside, layout.height / 2f)
+        // Letters that touch would make it darker there, so it only gets its transparency as a whole.
+        cut(canvas, box)
+        canvas.saveLayerAlpha(null, (Color.alpha(color) * alpha).toInt())
+        paint.color = color or 0xFF000000.toInt()
+        val thicker = paint.textSize * (style.outline / 4 + style.shadowSpread / 2)
+        if (thicker > 0) {
+            paint.style = Paint.Style.FILL_AND_STROKE
+            paint.strokeJoin = Paint.Join.ROUND
+            paint.strokeWidth = thicker
+        }
+        soften(paint.textSize * style.shadowBlur + blurred)
+        layout.draw(canvas)
+        paint.maskFilter = null
+        paint.style = Paint.Style.FILL
+        canvas.restore()
+        canvas.restore()
+    }
+
+    private fun cut(canvas: Canvas, box: RectF?) {
+        typed?.let(canvas::clipPath)
+        box?.let(canvas::clipRect)
+    }
+
+    private fun soften(radius: Float) {
+        paint.maskFilter = if (radius > 0) BlurMaskFilter(maxOf(radius, 0.1f), BlurMaskFilter.Blur.NORMAL) else null
+    }
+
+    private fun drawLetters(canvas: Canvas, word: Int, box: RectF?) {
+        canvas.save()
+        cut(canvas, box)
+        soften(blurred)
         if (style.outline > 0) {
             paint.style = Paint.Style.STROKE
             paint.strokeJoin = Paint.Join.ROUND
@@ -238,15 +332,13 @@ class TextLayout(private val style: TextStyle, frameAspect: Float) {
             drawFilled(canvas, style.highlight!!)
             canvas.restore()
         }
+        paint.maskFilter = null
+        canvas.restore()
     }
 
     private fun drawFilled(canvas: Canvas, color: String) {
-        if (style.shadow) {
-            paint.setShadowLayer(paint.textSize * 0.12f, 0f, paint.textSize * 0.04f, 0xB0000000.toInt())
-        }
         paint.color = Color.parseColor(color)
         layout.draw(canvas)
-        paint.clearShadowLayer()
     }
 
     /** Around some characters of one line. Text can run in both directions within it. */
@@ -258,7 +350,7 @@ class TextLayout(private val style: TextStyle, frameAspect: Float) {
         path.computeBounds(box, true)
         // Up to half of the space beside a word, and a line's edges as far as they go.
         val space = paint.measureText(" ") / 2
-        val far = padding * 2
+        val far = maxOf(beside, above) * 2
         fun open(offset: Int) = offset < 0 || offset >= style.text.length || style.text[offset].isWhitespace()
         val before = open(piece.first - 1)
         val after = open(piece.last + 1)
@@ -388,7 +480,6 @@ class TextPicture(private val style: TextStyle, private val layout: TextLayout, 
 
     /** The whole text at [clip]'s moment [timeUs], and where its motion takes it. */
     fun move(clip: SceneClip, timeUs: Long, look: LayerLook): LayerLook {
-        val length = minOf(style.motionUs, clip.durationUs / 2).toDouble()
         var next = look
         effects = emptyMap()
         var shown = TextLook(style.text.length, word = said(clip, timeUs))
@@ -399,7 +490,7 @@ class TextPicture(private val style: TextStyle, private val layout: TextLayout, 
             // Typing takes as long as the words need, within half of the clip.
             val full = if (motion == "type") {
                 minOf(style.text.length * TYPE_US, clip.durationUs / 2).toDouble()
-            } else length
+            } else minOf(if (sign < 0) style.motionUs else style.motionOutUs, clip.durationUs / 2).toDouble()
             val t = (time / full).coerceIn(0.0, 1.0)
             if (motion == "none" || t >= 1) continue
             val part = t.toFloat()

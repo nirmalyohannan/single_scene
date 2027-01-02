@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:scene_core/scene_core.dart';
 
 import '../widgets/choice_row.dart';
+import '../widgets/colour_row.dart';
 import '../widgets/scene_icons.dart';
 import '../widgets/setting_slider.dart';
 import 'editor_controller.dart';
@@ -61,15 +62,11 @@ class DrawPanel extends StatelessWidget {
                 onSelected: (_) => c.setDrawing(tool: tool),
               ),
           ]),
-          ChoiceRow(label: 'Colour', [
-            for (final color in swatchColors)
-              ColorDot(
-                label: 'Colour $color',
-                color: color,
-                selected: c.drawColor == color,
-                onTap: () => c.setDrawing(color: color),
-              ),
-          ]),
+          ColourRow(
+            label: 'Colour',
+            value: c.drawColor,
+            onPick: (color, _) => c.setDrawing(color: color),
+          ),
           SettingSlider(
             label: 'Thickness',
             value: c.drawWidth,

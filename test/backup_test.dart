@@ -7,6 +7,7 @@ import 'package:single_scene/ai/attachment.dart';
 import 'package:single_scene/ai/chat.dart';
 import 'package:single_scene/data/backup.dart';
 import 'package:single_scene/data/project_store.dart';
+import 'package:single_scene/editor/text_styles.dart';
 
 void main() {
   late Directory dir;
@@ -92,6 +93,18 @@ void main() {
     final history = await other.loadHistory(back.id);
     expect(Editor(back).restoreHistory(history!), isTrue);
     expect(backups.unpacked.existsSync(), isFalse);
+  });
+
+  test('saved styles come back, and own ones stay', () async {
+    SavedTextStyle style(String name, String color) =>
+        SavedTextStyle(name, TextContent('Aa', color: color));
+    await other.saveTextStyles([style('A', '#111111')]);
+    unpack();
+    await old.saveTextStyles([style('A', '#222222'), style('B', '#333333')]);
+    old.textStylesFile.copySync('${backups.unpacked.path}/textstyles.json');
+    await backups.takeIn();
+    final all = await other.loadTextStyles();
+    expect([for (final s in all) s.look.color], ['#111111', '#333333']);
   });
 
   test('restoring twice makes a copy and replaces nothing', () async {

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:scene_core/scene_core.dart';
 import 'package:single_scene/data/project_store.dart';
+import 'package:single_scene/editor/text_styles.dart';
 import 'package:single_scene/editor/editor_controller.dart';
 import 'package:single_scene/editor/timeline_math.dart';
 import 'package:single_scene/engine/media_engine.dart';
@@ -756,6 +757,40 @@ void main() {
       c.selected!.$2.grade.toJson(),
       builtInLooks[builtInLooks.length - 2].grade.toJson(),
     );
+  });
+
+  test('saved text styles are kept for every project', () async {
+    c.addText('First');
+    c.edit('text_set', {
+      'clipId': c.selected!.$2.id,
+      'color': '#123456',
+      'shadowBlur': 0.5,
+      'motionOut': 'fade',
+      'motionOutLength': 2,
+    });
+    final style = c.selected!.$2.text!;
+    await c.saveTextStyle('Mine', const TextContent('other'));
+    await c.saveTextStyle('Mine', style);
+    final store = ProjectStore(dir);
+    final [saved] = await store.loadTextStyles();
+    expect(saved.look.style, style.style);
+    expect(await store.list(), hasLength(1));
+    // A font of this project is not known in others.
+    await c.saveTextStyle(
+      'Font',
+      TextContent.fromJson({...style.toJson(), 'fontId': 'own'}),
+    );
+    expect(c.textStyles.last.look.fontId, isNull);
+    await c.deleteTextStyle(c.textStyles.first);
+    await c.deleteTextStyle(c.textStyles.single);
+    expect(await store.loadTextStyles(), isEmpty);
+    for (final style in builtInTextStyles) {
+      expect(style.look.problem, isNull, reason: style.name);
+      expect(
+        SavedTextStyle.fromJson(style.toJson()).look.style,
+        style.look.style,
+      );
+    }
   });
 
   test('saved looks are kept for every project', () async {

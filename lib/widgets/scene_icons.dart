@@ -363,6 +363,21 @@ abstract final class SceneIcons {
   /// text-t
   static const text = IconData(0xe48a, fontFamily: _lines);
 
+  /// selection-background
+  static const shadow = IconData(0xeaf8, fontFamily: _lines);
+
+  /// line-segments
+  static const volumeLine = IconData(0xe6d4, fontFamily: _lines);
+
+  /// play-circle
+  static const motion = IconData(0xe3d2, fontFamily: _lines);
+
+  /// bookmark-simple
+  static const savedStyles = IconData(0xe0ea, fontFamily: _lines);
+
+  /// check
+  static const done = IconData(0xe182, fontFamily: _lines);
+
   /// rows
   static const timeline = IconData(0xe5a2, fontFamily: _lines);
 
